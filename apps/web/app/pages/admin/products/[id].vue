@@ -108,6 +108,20 @@ const productKeys = computed(() => {
   return list?.filter((k) => k.productId === product.value?.id) ?? [];
 });
 
+const productLimitPolicies = computed(() => {
+  if (!product.value?.id) return [];
+  const list = admin.catalog.limitPolicies as
+    Array<Record<string, any>> | undefined;
+  return list?.filter((lp) => lp.productId === product.value?.id) ?? [];
+});
+
+const productEntitlementKeys = computed(() => {
+  if (!product.value?.id) return [];
+  const list = admin.catalog.entitlementKeys as
+    Array<Record<string, any>> | undefined;
+  return list?.filter((ek) => ek.productId === product.value?.id) ?? [];
+});
+
 // Tabs
 type TabKey = "overview" | "features" | "plans" | "ai" | "keys";
 const activeTab = ref<TabKey>("overview");
@@ -362,8 +376,14 @@ const isEditModalOpen = ref(false);
           </AppSettingRow>
         </AppSection>
 
-        <!-- Preview Tables in Overview -->
+        <!-- Limit Policies & Preview Tables in Overview -->
         <div class="space-y-6">
+          <AdminDataTable
+            section="limitPolicies"
+            :rows="productLimitPolicies"
+            :default-values="{ productId: product.id }"
+          />
+
           <AdminDataTable
             section="features"
             :rows="productFeatures"
@@ -383,6 +403,12 @@ const isEditModalOpen = ref(false);
         <AdminDataTable
           section="features"
           :rows="productFeatures"
+          :default-values="{ productId: product.id }"
+        />
+
+        <AdminDataTable
+          section="entitlementKeys"
+          :rows="productEntitlementKeys"
           :default-values="{ productId: product.id }"
         />
 

@@ -45,6 +45,23 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
         icon: "i-lucide-git-branch",
         sectionKey: "routes",
       },
+      {
+        labelKey: "admin.nav.margins",
+        to: "/admin/margins",
+        icon: "i-lucide-trending-up",
+        sectionKey: "margin",
+      },
+    ],
+  },
+  {
+    labelKey: "admin.nav.groups.customers",
+    icon: "i-lucide-users",
+    items: [
+      {
+        labelKey: "admin.nav.accounts",
+        to: "/admin/accounts",
+        icon: "i-lucide-user",
+      },
     ],
   },
   {
@@ -58,9 +75,9 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
         sectionKey: "tasks",
       },
       {
-        labelKey: "admin.nav.actions",
-        to: "/admin/actions",
-        icon: "i-lucide-play-circle",
+        labelKey: "admin.nav.audit",
+        to: "/admin/audit",
+        icon: "i-lucide-scroll-text",
       },
     ],
   },
@@ -86,11 +103,7 @@ export function findAdminNavItem(path: string): {
   }
 
   // Scoped subpages map to Products group item
-  if (
-    path.startsWith("/admin/pricing") ||
-    path.startsWith("/admin/margins") ||
-    path.startsWith("/admin/keys")
-  ) {
+  if (path.startsWith("/admin/pricing") || path.startsWith("/admin/keys")) {
     const catalogGroup = ADMIN_NAVIGATION.find(
       (g) => g.labelKey === "admin.nav.groups.catalog",
     );
@@ -124,7 +137,6 @@ export function isAdminNavActive(
       currentPath === "/admin/products" ||
       currentPath.startsWith("/admin/products/") ||
       currentPath.startsWith("/admin/pricing") ||
-      currentPath.startsWith("/admin/margins") ||
       currentPath.startsWith("/admin/keys")
     );
   }

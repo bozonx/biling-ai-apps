@@ -6,10 +6,13 @@ import {
   Controller,
   Get,
   Post,
+  Param,
+  Query,
   Headers,
   Inject,
   BadRequestException,
   ConflictException,
+  NotFoundException,
 } from "@nestjs/common";
 import { z } from "zod";
 import { createHash, randomBytes } from "node:crypto";
@@ -58,6 +61,36 @@ const actionSchema = z.discriminatedUnion("action", [
     window: limitRule.shape.window,
     meter: limitRule.shape.meter,
     max: limitRule.shape.max,
+  }),
+  z.object({
+    action: z.literal("updateLimitPolicy"),
+    id,
+    window: limitRule.shape.window.optional(),
+    meter: limitRule.shape.meter.optional(),
+    max: limitRule.shape.max.optional(),
+    isActive: z.boolean().optional(),
+  }),
+  z.object({
+    action: z.literal("entitlementKey"),
+    productId: id,
+    key: name,
+    type: z.enum(["bool", "int", "enum"]),
+    merge: z.enum(["max", "or"]),
+    enumValues: z.array(name).default([]),
+    keepOnReadOnly: z.boolean().default(false),
+    description: z.string().max(500).optional(),
+  }),
+  z.object({
+    action: z.literal("updateEntitlementKey"),
+    id,
+    enumValues: z.array(name).optional(),
+    keepOnReadOnly: z.boolean().optional(),
+    description: z.string().max(500).optional(),
+  }),
+  z.object({
+    action: z.literal("resolveTask"),
+    id,
+    status: z.enum(["resolved", "dismissed"]).optional(),
   }),
 
   z.object({
@@ -234,6 +267,8 @@ const actionSchema = z.discriminatedUnion("action", [
       "markup",
       "routePrice",
       "version",
+      "limitPolicy",
+      "entitlementKey",
     ]),
     id: id.optional(),
     productId: id.optional(),
@@ -303,6 +338,85 @@ export class AdminController {
     );
   }
 
+  @Get("accounts")
+  async accounts(
+    @Headers("authorization") auth?: string,
+    @Query("q") q?: string,
+  ) {
+    await this.staff.authorize(auth);
+    const search = q?.trim();
+    const isUuid = search ? id.safeParse(search).success : false;
+    const rows = await this.db.billingAccount.findMany({
+      take: 100,
+      orderBy: { createdAt: "desc" },
+      where: search
+        ? {
+            OR: [
+              ...(isUuid ? [{ id: search }] : []),
+              { email: { contains: search, mode: "insensitive" } },
+              { externalRef: { contains: search, mode: "insensitive" } },
+            ],
+          }
+        : undefined,
+      include: {
+        wallets: {
+          select: {
+            productId: true,
+            balanceMilli: true,
+            heldMilli: true,
+            debtMilli: true,
+            updatedAt: true,
+          },
+        },
+      },
+    });
+    return json(rows);
+  }
+
+  @Get("accounts/:id")
+  async accountDetail(
+    @Headers("authorization") auth: string | undefined,
+    @Param("id") accountId: string,
+  ) {
+    await this.staff.authorize(auth);
+    if (!id.safeParse(accountId).success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    const account = await this.db.billingAccount.findUnique({
+      where: { id: accountId },
+      include: {
+        wallets: true,
+        buckets: { take: 50, orderBy: { createdAt: "desc" } },
+        operations: { take: 50, orderBy: { createdAt: "desc" } },
+        planGrants: { take: 50, orderBy: { createdAt: "desc" } },
+      },
+    });
+    if (!account) {
+      throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND" });
+    }
+    return json(account);
+  }
+
+  @Get("audit")
+  async audit(@Headers("authorization") auth?: string) {
+    await this.staff.authorize(auth);
+    const rows = await this.db.adminAuditLog.findMany({
+      take: 200,
+      orderBy: { createdAt: "desc" },
+    });
+    return json(rows);
+  }
+
+  @Get("usage")
+  async usage(@Headers("authorization") auth?: string) {
+    await this.staff.authorize(auth);
+    const rows = await this.db.usageEvent.findMany({
+      take: 100,
+      orderBy: { occurredAt: "desc" },
+    });
+    return json(rows);
+  }
+
   @Get("catalog")
   async catalog(@Headers("authorization") auth?: string) {
     await this.staff.authorize(auth);
@@ -319,6 +433,8 @@ export class AdminController {
       markups,
       productRoutes,
       tasks,
+      limitPolicies,
+      entitlementKeys,
     ] = await Promise.all([
       this.db.product.findMany({ take: 100, orderBy: { createdAt: "desc" } }),
       this.db.productFeature.findMany({ take: 100 }),
@@ -345,6 +461,14 @@ export class AdminController {
       this.db.markupPolicyVersion.findMany({ take: 100 }),
       this.db.productModelRoute.findMany({ take: 100 }),
       this.db.adminTask.findMany({ take: 100, orderBy: { createdAt: "desc" } }),
+      this.db.limitPolicy.findMany({
+        take: 100,
+        orderBy: { createdAt: "desc" },
+      }),
+      this.db.productEntitlementKey.findMany({
+        take: 200,
+        orderBy: { key: "asc" },
+      }),
     ]);
     return json({
       products,
@@ -359,6 +483,8 @@ export class AdminController {
       markups,
       productRoutes,
       tasks,
+      limitPolicies,
+      entitlementKeys,
     });
   }
   @Post("catalog")
@@ -430,6 +556,57 @@ export class AdminController {
               window: input.window,
               meter: input.meter,
               max: BigInt(input.max),
+            },
+          });
+          break;
+        case "updateLimitPolicy":
+          result = await tx.limitPolicy.update({
+            where: { id: input.id },
+            data: {
+              ...(input.window ? { window: input.window } : {}),
+              ...(input.meter ? { meter: input.meter } : {}),
+              ...(input.max !== undefined ? { max: BigInt(input.max) } : {}),
+              ...(input.isActive !== undefined
+                ? { isActive: input.isActive }
+                : {}),
+            },
+          });
+          break;
+        case "entitlementKey":
+          result = await tx.productEntitlementKey.create({
+            data: {
+              productId: input.productId,
+              key: input.key,
+              type: input.type,
+              merge: input.merge,
+              enumValues: input.enumValues,
+              keepOnReadOnly: input.keepOnReadOnly,
+              description: input.description,
+            },
+          });
+          break;
+        case "updateEntitlementKey":
+          result = await tx.productEntitlementKey.update({
+            where: { id: input.id },
+            data: {
+              ...(input.enumValues !== undefined
+                ? { enumValues: input.enumValues }
+                : {}),
+              ...(input.keepOnReadOnly !== undefined
+                ? { keepOnReadOnly: input.keepOnReadOnly }
+                : {}),
+              ...(input.description !== undefined
+                ? { description: input.description }
+                : {}),
+            },
+          });
+          break;
+        case "resolveTask":
+          result = await tx.adminTask.update({
+            where: { id: input.id },
+            data: {
+              status: input.status ?? "resolved",
+              resolvedAt: now,
             },
           });
           break;
@@ -716,6 +893,16 @@ export class AdminController {
                 break;
               case "version":
                 result = await tx.planVersion.delete({
+                  where: { id: targetId },
+                });
+                break;
+              case "limitPolicy":
+                result = await tx.limitPolicy.delete({
+                  where: { id: targetId },
+                });
+                break;
+              case "entitlementKey":
+                result = await tx.productEntitlementKey.delete({
                   where: { id: targetId },
                 });
                 break;

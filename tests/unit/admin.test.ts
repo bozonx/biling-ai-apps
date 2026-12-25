@@ -176,3 +176,60 @@ test("dev-admin access authorizes in development when dev account is enabled and
     else process.env.NODE_ENV = prevEnv;
   }
 });
+
+test("supports limitPolicy update, entitlementKey CRUD, and resolveTask actions", async () => {
+  const updated: unknown[] = [];
+  const created: unknown[] = [];
+  const tx = {
+    limitPolicy: {
+      update: async (args: unknown) => {
+        updated.push(["limitPolicy", args]);
+        return { id: "019a85e0-2222-7222-8222-222222222222" };
+      },
+    },
+    productEntitlementKey: {
+      create: async (args: unknown) => {
+        created.push(["entitlementKey", args]);
+        return { id: "019a85e0-3333-7333-8333-333333333333" };
+      },
+    },
+    adminTask: {
+      update: async (args: unknown) => {
+        updated.push(["adminTask", args]);
+        return { id: "019a85e0-4444-7444-8444-444444444444" };
+      },
+    },
+    adminAuditLog: { create: async () => ({}) },
+  };
+  const controller = new AdminController(
+    {
+      $transaction: async (fn: (value: unknown) => unknown) => fn(tx),
+    } as unknown as Database,
+    {} as WalletService,
+    { authorize: async () => "staff" } as unknown as StaffAccess,
+  );
+
+  await controller.change("Bearer staff", {
+    action: "updateLimitPolicy",
+    id: "019a85e0-2222-7222-8222-222222222222",
+    isActive: false,
+    max: "500",
+  });
+  await controller.change("Bearer staff", {
+    action: "entitlementKey",
+    productId: "019a85e0-1111-7111-8111-111111111111",
+    key: "ai.tier",
+    type: "enum",
+    merge: "max",
+    enumValues: ["free", "pro"],
+    keepOnReadOnly: false,
+  });
+  await controller.change("Bearer staff", {
+    action: "resolveTask",
+    id: "019a85e0-4444-7444-8444-444444444444",
+    status: "resolved",
+  });
+
+  expect(created).toHaveLength(1);
+  expect(updated).toHaveLength(2);
+});

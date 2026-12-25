@@ -16,7 +16,8 @@
     "edit": "Edit",
     "delete": "Delete",
     "actions": "Actions",
-    "close": "Close"
+    "close": "Close",
+    "search": "Search"
   },
   "nav": {
     "menu": "Menu",
@@ -142,14 +143,16 @@
       "plans": "Plans & Versions",
       "pricing": "Features & Pricing",
       "routes": "AI Routes",
-      "margins": "Margins & Markups",
+      "margins": "Margins & Usage",
       "keys": "API Keys",
+      "accounts": "Accounts",
       "tasks": "Reconciliation Tasks",
-      "actions": "Actions",
+      "audit": "Audit Log",
       "settings": "Settings",
       "groups": {
         "catalog": "Catalog",
         "ai": "AI & Routing",
+        "customers": "Customers",
         "operations": "Operations",
         "system": "System"
       }
@@ -165,7 +168,8 @@
         "keys": "Active keys",
         "margin": "Total revenue"
       },
-      "info": "Billing system overview dashboard: key entity counts, catalog cache status, and fast access to administrative actions."
+      "info": "Billing system overview dashboard: key entity counts, catalog cache status, and fast access to administrative actions.",
+      "openTasksAlert": "There are {count} open reconciliation task(s)"
     },
     "settings": {
       "title": "Admin Settings",
@@ -197,7 +201,8 @@
       "publish": "Publish version",
       "revokeVersion": "Revoke plan version",
       "endVersion": "End version",
-      "limitPolicy": "Add product limit",
+      "limitPolicy": "Product limit policy",
+      "entitlementKey": "Product entitlement key",
       "route": "Create model route",
       "productRoute": "Enable product route",
       "markup": "Create markup policy",
@@ -254,6 +259,15 @@
         "requests": "Requests",
         "credits": "Credits",
         "cost_nanos": "Cost nanos"
+      },
+      "entitlementType": {
+        "bool": "Boolean (bool)",
+        "int": "Integer (int)",
+        "enum": "Enum (enum)"
+      },
+      "entitlementMerge": {
+        "max": "Maximum (max)",
+        "or": "Logical OR (or)"
       },
       "grantInterval": {
         "day": "Day",
@@ -326,7 +340,19 @@
       "createdAt": "Created",
       "source": "Source",
       "requires": "Requirements",
-      "marginNanos": "Estimated margin, nano-USD"
+      "marginNanos": "Estimated margin, nano-USD",
+      "type": "Value type",
+      "merge": "Merge rule",
+      "enumValues": "Enum values (comma-separated)",
+      "keepOnReadOnly": "Keep on read-only",
+      "description": "Description",
+      "resolvedAt": "Resolved at",
+      "actorIdentityId": "Staff actor",
+      "action": "Action",
+      "targetType": "Target type",
+      "targetId": "Target ID",
+      "after": "Result",
+      "occurredAt": "Occurred at"
     },
     "sections": {
       "products": "Products",
@@ -341,7 +367,48 @@
       "markups": "Markup policies",
       "productRoutes": "Product routes",
       "margin": "Revenue and cost",
-      "tasks": "Reconciliation tasks"
+      "tasks": "Reconciliation tasks",
+      "limitPolicies": "Limit policies",
+      "entitlementKeys": "Entitlement registry",
+      "audit": "Audit log",
+      "usage": "Recent AI usage"
+    },
+    "lifecycle": {
+      "publish": "Publish",
+      "publishTitle": "Publish version",
+      "publishDesc": "Once published, the version becomes immutable and takes effect at the specified timestamp.",
+      "endVersion": "End sales",
+      "endVersionTitle": "End version sales",
+      "endVersionDesc": "Specify when sales for this plan version should stop. Existing subscribers keep their snapshot.",
+      "revokeVersion": "Revoke version",
+      "revokeVersionTitle": "Revoke plan version",
+      "revokeVersionDesc": "Are you sure you want to revoke this plan version?",
+      "revokeKey": "Revoke",
+      "revokeKeyTitle": "Revoke API key",
+      "revokeKeyDesc": "This key will stop being accepted by the API immediately. This action cannot be undone.",
+      "resolveTask": "Resolve",
+      "dismissTask": "Dismiss task"
+    },
+    "accounts": {
+      "info": "Customer billing accounts: inspect product wallets, credit operation history, and grant manual credits.",
+      "searchPlaceholder": "Search by email or UUID...",
+      "email": "Email",
+      "wallets": "Wallets",
+      "grantCredits": "Grant credits",
+      "grantCreditsTitle": "Grant manual credits",
+      "backToAccounts": "All accounts",
+      "notFound": "Account not found",
+      "notFoundDesc": "No billing account was found with this identifier.",
+      "unnamedAccount": "Account without email",
+      "balance": "Balance",
+      "held": "Held",
+      "debt": "Debt",
+      "operations": "Recent operations",
+      "balanceAfter": "Balance after",
+      "operationKey": "Operation key"
+    },
+    "audit": {
+      "info": "Append-only log of all administrative changes across catalog and billing settings."
     },
     "products": {
       "info": "Catalog of products and services. Each product groups related features, pricing plans, and routing rules for isolated billing and metering."

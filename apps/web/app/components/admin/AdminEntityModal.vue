@@ -80,8 +80,12 @@ function initValues() {
             : String(existing);
       } else if (config.control === "multiselect") {
         values[field] = Array.isArray(existing) ? [...existing] : [existing];
-      } else if (field === "isActive") {
+      } else if (field === "isActive" || field === "keepOnReadOnly") {
         values[field] = existing ? "true" : "false";
+      } else if (field === "enumValues") {
+        values[field] = Array.isArray(existing)
+          ? existing.join(", ")
+          : String(existing);
       } else {
         values[field] = existing;
       }
@@ -243,6 +247,10 @@ function clearMultiselect(field: string) {
 function isMultiselected(field: string, val: string): boolean {
   if (!Array.isArray(values[field])) return false;
   return (values[field] as string[]).includes(val);
+}
+
+function isOptionalField(field: string): boolean {
+  return ["enumValues", "description"].includes(field);
 }
 
 function hasFieldHint(field: string): boolean {
@@ -479,7 +487,7 @@ function handleClose() {
               v-model="values[field]"
               :placeholder="getFieldConfig(action, field).placeholder"
               class="w-full"
-              required
+              :required="!isOptionalField(field)"
             />
           </template>
         </UFormField>

@@ -10,6 +10,10 @@ const productsCount = computed(() => admin.catalog.products?.length ?? 0);
 const plansCount = computed(() => admin.catalog.plans?.length ?? 0);
 const routesCount = computed(() => admin.catalog.routes?.length ?? 0);
 const keysCount = computed(() => admin.catalog.keys?.length ?? 0);
+const openTasksCount = computed(() => {
+  const tasks = admin.catalog.tasks as Array<Record<string, any>> | undefined;
+  return tasks?.filter((item) => item.status === "open").length ?? 0;
+});
 </script>
 
 <template>
@@ -66,8 +70,20 @@ const keysCount = computed(() => admin.catalog.keys?.length ?? 0);
       </UCard>
     </div>
 
-    <!-- Quick Action Execution -->
-    <AdminActionForm />
+    <!-- Open Tasks Alert -->
+    <UAlert
+      v-if="openTasksCount > 0"
+      color="warning"
+      variant="subtle"
+      icon="i-lucide-alert-triangle"
+      :title="t('admin.overview.openTasksAlert', { count: openTasksCount })"
+    >
+      <template #actions>
+        <UButton to="/admin/tasks" color="warning" variant="soft" size="xs">
+          {{ t("admin.nav.tasks") }}
+        </UButton>
+      </template>
+    </UAlert>
 
     <!-- Products Catalog Table -->
     <AdminDataTable section="products">

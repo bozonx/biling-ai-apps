@@ -17,6 +17,15 @@ describe("admin hierarchy navigation", () => {
     expect(findAdminNavItem("/admin/routes/route-789")?.item.labelKey).toBe(
       "admin.nav.routes",
     );
+    expect(findAdminNavItem("/admin/accounts/acc-123")?.item.labelKey).toBe(
+      "admin.nav.accounts",
+    );
+    expect(findAdminNavItem("/admin/margins")?.item.labelKey).toBe(
+      "admin.nav.margins",
+    );
+    expect(findAdminNavItem("/admin/audit")?.item.labelKey).toBe(
+      "admin.nav.audit",
+    );
   });
 
   test("marks parent sidebar link as active for detail subpaths", () => {
@@ -57,6 +66,15 @@ describe("admin hierarchy navigation", () => {
       "routeDetail.prices",
       "routeDetail.products",
       "routeDetail.notFound",
+      "nav.accounts",
+      "nav.audit",
+      "lifecycle.publish",
+      "lifecycle.revokeKey",
+      "lifecycle.revokeVersion",
+      "lifecycle.endVersion",
+      "lifecycle.resolveTask",
+      "accounts.grantCredits",
+      "audit.info",
     ];
 
     function getNestedValue(

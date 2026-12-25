@@ -69,7 +69,26 @@ const hasDelete = computed(() => {
   return Boolean(effectiveAction.value);
 });
 
-const hasRowActions = computed(() => hasEdit.value || hasDelete.value);
+const slots = useSlots();
+
+const publishTarget = computed<"version" | "rate" | "markup" | null>(() => {
+  if (props.section === "versions") return "version";
+  if (props.section === "rates") return "rate";
+  if (props.section === "markups") return "markup";
+  return null;
+});
+
+const hasBuiltInLifecycleActions = computed(() =>
+  ["keys", "versions", "rates", "markups", "tasks"].includes(props.section),
+);
+
+const hasRowActions = computed(
+  () =>
+    hasEdit.value ||
+    hasDelete.value ||
+    hasBuiltInLifecycleActions.value ||
+    Boolean(slots["row-actions"]),
+);
 
 // Modal states
 const isEntityModalOpen = ref(false);
@@ -78,6 +97,121 @@ const selectedRow = ref<Record<string, any>>({});
 
 const isDeleteConfirmOpen = ref(false);
 const rowToDelete = ref<Record<string, any> | null>(null);
+
+// Lifecycle action modal states
+const isPublishModalOpen = ref(false);
+const publishRow = ref<Record<string, any> | null>(null);
+const publishEffectiveFrom = ref("");
+const lifecycleError = ref("");
+
+const isEndVersionModalOpen = ref(false);
+const endVersionRow = ref<Record<string, any> | null>(null);
+const endVersionEffectiveTo = ref("");
+
+const isRevokeKeyConfirmOpen = ref(false);
+const keyToRevoke = ref<Record<string, any> | null>(null);
+
+const isRevokeVersionConfirmOpen = ref(false);
+const versionToRevoke = ref<Record<string, any> | null>(null);
+
+function defaultFutureIso(offsetMs = 60_000): string {
+  return new Date(Date.now() + offsetMs).toISOString();
+}
+
+function openPublishModal(row: unknown) {
+  publishRow.value = (row as Record<string, any>) ?? null;
+  publishEffectiveFrom.value = defaultFutureIso(60_000);
+  lifecycleError.value = "";
+  isPublishModalOpen.value = true;
+}
+
+async function confirmPublish() {
+  if (!publishRow.value?.id || !publishTarget.value) return;
+  lifecycleError.value = "";
+  const effectiveFrom = publishEffectiveFrom.value || defaultFutureIso(60_000);
+  const ok = await admin.executeAction(
+    "publish",
+    ["target", "id", "effectiveFrom"],
+    {
+      target: publishTarget.value,
+      id: publishRow.value.id,
+      effectiveFrom,
+    },
+  );
+  if (ok) {
+    isPublishModalOpen.value = false;
+    publishRow.value = null;
+  } else {
+    lifecycleError.value = admin.error ? t(admin.error) : t("admin.failed");
+  }
+}
+
+function openEndVersionModal(row: unknown) {
+  endVersionRow.value = (row as Record<string, any>) ?? null;
+  endVersionEffectiveTo.value =
+    (row as Record<string, any>)?.effectiveTo || defaultFutureIso(86_400_000);
+  lifecycleError.value = "";
+  isEndVersionModalOpen.value = true;
+}
+
+async function confirmEndVersion() {
+  if (!endVersionRow.value?.id || !endVersionEffectiveTo.value) return;
+  lifecycleError.value = "";
+  const ok = await admin.executeAction("endVersion", ["id", "effectiveTo"], {
+    id: endVersionRow.value.id,
+    effectiveTo: endVersionEffectiveTo.value,
+  });
+  if (ok) {
+    isEndVersionModalOpen.value = false;
+    endVersionRow.value = null;
+  } else {
+    lifecycleError.value = admin.error ? t(admin.error) : t("admin.failed");
+  }
+}
+
+function openRevokeKeyConfirm(row: unknown) {
+  keyToRevoke.value = (row as Record<string, any>) ?? null;
+  isRevokeKeyConfirmOpen.value = true;
+}
+
+async function confirmRevokeKey() {
+  if (!keyToRevoke.value?.id) return;
+  const ok = await admin.executeAction("revokeKey", ["id"], {
+    id: keyToRevoke.value.id,
+  });
+  if (ok) {
+    isRevokeKeyConfirmOpen.value = false;
+    keyToRevoke.value = null;
+  }
+}
+
+function openRevokeVersionConfirm(row: unknown) {
+  versionToRevoke.value = (row as Record<string, any>) ?? null;
+  isRevokeVersionConfirmOpen.value = true;
+}
+
+async function confirmRevokeVersion() {
+  if (!versionToRevoke.value?.id) return;
+  const ok = await admin.executeAction("revokeVersion", ["id"], {
+    id: versionToRevoke.value.id,
+  });
+  if (ok) {
+    isRevokeVersionConfirmOpen.value = false;
+    versionToRevoke.value = null;
+  }
+}
+
+async function resolveTask(
+  row: unknown,
+  status: "resolved" | "dismissed" = "resolved",
+) {
+  const r = row as Record<string, any>;
+  if (!r?.id) return;
+  await admin.executeAction("resolveTask", ["id", "status"], {
+    id: r.id,
+    status,
+  });
+}
 
 function openCreateModal() {
   selectedRow.value = props.defaultValues ? { ...props.defaultValues } : {};
@@ -212,24 +346,35 @@ async function confirmDelete() {
               class="max-w-xs break-words px-4 py-2.5 font-mono text-xs"
             >
               <slot :name="`cell-${col}`" :row="row">
-                <template v-if="col === 'isActive'">
+                <template v-if="col === 'isActive' || col === 'keepOnReadOnly'">
                   <UBadge
                     :color="(row as any)[col] ? 'success' : 'neutral'"
                     variant="subtle"
                     size="xs"
                   >
-                    {{ (row as any)[col] ? "active" : "inactive" }}
+                    {{
+                      col === "isActive"
+                        ? (row as any)[col]
+                          ? "active"
+                          : "inactive"
+                        : (row as any)[col]
+                          ? "true"
+                          : "false"
+                    }}
                   </UBadge>
                 </template>
                 <template v-else-if="col === 'status'">
                   <UBadge
                     :color="
-                      (row as any)[col] === 'active' ||
-                      (row as any)[col] === 'published'
+                      ['active', 'published', 'resolved', 'ok'].includes(
+                        (row as any)[col],
+                      )
                         ? 'success'
-                        : (row as any)[col] === 'revoked'
+                        : ['revoked', 'error'].includes((row as any)[col])
                           ? 'error'
-                          : 'neutral'
+                          : ['open', 'partial'].includes((row as any)[col])
+                            ? 'warning'
+                            : 'neutral'
                     "
                     variant="subtle"
                     size="xs"
@@ -245,10 +390,24 @@ async function confirmDelete() {
                       'publishedAt',
                       'revokedAt',
                       'createdAt',
+                      'resolvedAt',
+                      'occurredAt',
                     ].includes(col) && (row as any)[col]
                   "
                 >
                   <AppDateTime :value="String((row as any)[col])" />
+                </template>
+                <template v-else-if="col === 'accountId' && (row as any)[col]">
+                  <NuxtLink
+                    :to="`/admin/accounts/${(row as any)[col]}`"
+                    class="inline-flex items-center gap-1 text-primary hover:underline font-mono text-xs"
+                  >
+                    <span>{{ String((row as any)[col]).slice(0, 8) }}...</span>
+                    <UIcon
+                      name="i-lucide-arrow-right"
+                      class="size-3 text-muted shrink-0"
+                    />
+                  </NuxtLink>
                 </template>
                 <template
                   v-else-if="
@@ -360,6 +519,83 @@ async function confirmDelete() {
               class="px-4 py-2 text-right whitespace-nowrap"
             >
               <div class="flex items-center justify-end gap-1">
+                <slot name="row-actions" :row="row" />
+
+                <!-- Publish draft version / rate / markup -->
+                <UButton
+                  v-if="publishTarget && !(row as any).publishedAt"
+                  color="success"
+                  variant="soft"
+                  size="xs"
+                  icon="i-lucide-rocket"
+                  :title="t('admin.lifecycle.publish')"
+                  @click="openPublishModal(row)"
+                >
+                  {{ t("admin.lifecycle.publish") }}
+                </UButton>
+
+                <!-- End version sales -->
+                <UButton
+                  v-if="
+                    section === 'versions' &&
+                    (row as any).publishedAt &&
+                    !(row as any).revokedAt
+                  "
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  icon="i-lucide-calendar-off"
+                  :title="t('admin.lifecycle.endVersion')"
+                  @click="openEndVersionModal(row)"
+                />
+
+                <!-- Revoke plan version -->
+                <UButton
+                  v-if="section === 'versions' && !(row as any).revokedAt"
+                  color="warning"
+                  variant="ghost"
+                  size="xs"
+                  icon="i-lucide-ban"
+                  :title="t('admin.lifecycle.revokeVersion')"
+                  @click="openRevokeVersionConfirm(row)"
+                />
+
+                <!-- Revoke API key -->
+                <UButton
+                  v-if="section === 'keys' && (row as any).status !== 'revoked'"
+                  color="warning"
+                  variant="soft"
+                  size="xs"
+                  icon="i-lucide-shield-off"
+                  :title="t('admin.lifecycle.revokeKey')"
+                  @click="openRevokeKeyConfirm(row)"
+                >
+                  {{ t("admin.lifecycle.revokeKey") }}
+                </UButton>
+
+                <!-- Resolve / Dismiss AdminTask -->
+                <UButton
+                  v-if="section === 'tasks' && (row as any).status === 'open'"
+                  color="success"
+                  variant="soft"
+                  size="xs"
+                  icon="i-lucide-check"
+                  :loading="admin.busy"
+                  @click="resolveTask(row, 'resolved')"
+                >
+                  {{ t("admin.lifecycle.resolveTask") }}
+                </UButton>
+                <UButton
+                  v-if="section === 'tasks' && (row as any).status === 'open'"
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  icon="i-lucide-x"
+                  :title="t('admin.lifecycle.dismissTask')"
+                  :loading="admin.busy"
+                  @click="resolveTask(row, 'dismissed')"
+                />
+
                 <UButton
                   v-if="getDetailLink(row)"
                   :to="getDetailLink(row)!"
@@ -414,5 +650,97 @@ async function confirmDelete() {
     :confirm-text="t('common.delete')"
     :loading="admin.busy"
     @confirm="confirmDelete"
+  />
+
+  <!-- Publish Modal -->
+  <AppModal
+    v-model:open="isPublishModalOpen"
+    :title="t('admin.lifecycle.publishTitle')"
+  >
+    <form class="space-y-4" @submit.prevent="confirmPublish">
+      <p class="text-sm text-muted">
+        {{ t("admin.lifecycle.publishDesc") }}
+      </p>
+      <UAlert
+        v-if="lifecycleError"
+        color="error"
+        variant="subtle"
+        :title="lifecycleError"
+        icon="i-lucide-alert-circle"
+      />
+      <UFormField :label="t('admin.fields.effectiveFrom')">
+        <AppDateTimeInput v-model="publishEffectiveFrom" required />
+      </UFormField>
+      <div class="flex justify-end gap-2 pt-2">
+        <UButton
+          color="neutral"
+          variant="ghost"
+          @click="isPublishModalOpen = false"
+        >
+          {{ t("common.cancel") }}
+        </UButton>
+        <UButton type="submit" color="success" :loading="admin.busy">
+          {{ t("admin.lifecycle.publish") }}
+        </UButton>
+      </div>
+    </form>
+  </AppModal>
+
+  <!-- End Version Sales Modal -->
+  <AppModal
+    v-model:open="isEndVersionModalOpen"
+    :title="t('admin.lifecycle.endVersionTitle')"
+  >
+    <form class="space-y-4" @submit.prevent="confirmEndVersion">
+      <p class="text-sm text-muted">
+        {{ t("admin.lifecycle.endVersionDesc") }}
+      </p>
+      <UAlert
+        v-if="lifecycleError"
+        color="error"
+        variant="subtle"
+        :title="lifecycleError"
+        icon="i-lucide-alert-circle"
+      />
+      <UFormField :label="t('admin.fields.effectiveTo')">
+        <AppDateTimeInput v-model="endVersionEffectiveTo" required />
+      </UFormField>
+      <div class="flex justify-end gap-2 pt-2">
+        <UButton
+          color="neutral"
+          variant="ghost"
+          @click="isEndVersionModalOpen = false"
+        >
+          {{ t("common.cancel") }}
+        </UButton>
+        <UButton type="submit" color="primary" :loading="admin.busy">
+          {{ t("common.save") }}
+        </UButton>
+      </div>
+    </form>
+  </AppModal>
+
+  <!-- Revoke API Key Confirmation -->
+  <AppConfirmModal
+    v-model:open="isRevokeKeyConfirmOpen"
+    :title="t('admin.lifecycle.revokeKeyTitle')"
+    :description="t('admin.lifecycle.revokeKeyDesc')"
+    color="warning"
+    icon="i-lucide-shield-off"
+    :confirm-text="t('admin.lifecycle.revokeKey')"
+    :loading="admin.busy"
+    @confirm="confirmRevokeKey"
+  />
+
+  <!-- Revoke Plan Version Confirmation -->
+  <AppConfirmModal
+    v-model:open="isRevokeVersionConfirmOpen"
+    :title="t('admin.lifecycle.revokeVersionTitle')"
+    :description="t('admin.lifecycle.revokeVersionDesc')"
+    color="warning"
+    icon="i-lucide-ban"
+    :confirm-text="t('admin.lifecycle.revokeVersion')"
+    :loading="admin.busy"
+    @confirm="confirmRevokeVersion"
   />
 </template>

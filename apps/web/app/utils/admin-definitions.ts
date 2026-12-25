@@ -3,6 +3,15 @@ export const adminActionDefinitions: Record<string, string[]> = {
   productRoute: ["productId", "routeId"],
   markup: ["productId", "version", "tiers", "minChargeMilli", "effectiveFrom"],
   limitPolicy: ["productId", "window", "meter", "max"],
+  entitlementKey: [
+    "productId",
+    "key",
+    "type",
+    "merge",
+    "enumValues",
+    "keepOnReadOnly",
+    "description",
+  ],
   endVersion: ["id", "effectiveTo"],
   publish: ["target", "id", "effectiveFrom"],
   revokeVersion: ["id"],
@@ -27,7 +36,36 @@ export const adminActionDefinitions: Record<string, string[]> = {
 };
 
 export const adminSectionColumns: Record<string, string[]> = {
-  tasks: ["id", "kind", "accountId", "status", "details"],
+  tasks: ["id", "kind", "accountId", "status", "details", "resolvedAt"],
+  limitPolicies: ["id", "productId", "window", "meter", "max", "isActive"],
+  entitlementKeys: [
+    "id",
+    "productId",
+    "key",
+    "type",
+    "merge",
+    "enumValues",
+    "keepOnReadOnly",
+    "description",
+  ],
+  audit: [
+    "createdAt",
+    "actorIdentityId",
+    "action",
+    "targetType",
+    "targetId",
+    "after",
+  ],
+  usage: [
+    "occurredAt",
+    "productId",
+    "accountId",
+    "provider",
+    "model",
+    "creditsChargedMilli",
+    "costNanos",
+    "status",
+  ],
   routes: ["id", "provider", "model", "variant", "kind"],
   markups: [
     "id",
@@ -94,6 +132,8 @@ export const adminEditFieldDefinitions: Record<string, string[]> = {
   key: ["name", "scopes"],
   price: ["creditsMilli", "unit", "per"],
   rate: ["creditValueMicros"],
+  limitPolicy: ["window", "meter", "max", "isActive"],
+  entitlementKey: ["enumValues", "keepOnReadOnly", "description"],
 };
 
 export const sectionToActionMap: Record<string, string> = {
@@ -108,6 +148,8 @@ export const sectionToActionMap: Record<string, string> = {
   productRoutes: "productRoute",
   markups: "markup",
   keys: "key",
+  limitPolicies: "limitPolicy",
+  entitlementKeys: "entitlementKey",
 };
 
 export function formatAdminCell(row: unknown, field: string): string {

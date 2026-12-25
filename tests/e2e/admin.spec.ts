@@ -36,7 +36,7 @@ test("staff catalog opens independently of the dev account and clears the token 
   await expect(
     page.getByRole("cell", { name: "Test product", exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Выполнить" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Создать" })).toBeVisible();
   await page.getByRole("button", { name: "Выйти" }).click();
   await expect(page.getByLabel("Токен staff")).toHaveValue("");
   await expect(

@@ -30,6 +30,8 @@ export const ADMIN_ENUM_OPTIONS: Record<string, string[]> = {
   planKind: ["base", "addon"],
   limitWindow: ["minute", "hour", "day", "month"],
   limitMeter: ["requests", "credits", "cost_nanos"],
+  entitlementType: ["bool", "int", "enum"],
+  entitlementMerge: ["max", "or"],
   grantInterval: ["day", "week", "month", "year"],
   publishTarget: ["version", "rate", "routePrice", "markup"],
   keyScopes: [
@@ -349,11 +351,35 @@ export function getFieldConfig(
     };
   }
 
-  if (field === "isActive") {
+  if (field === "isActive" || field === "keepOnReadOnly") {
     return {
       control: "select",
       enumKey: "boolean",
-      options: ["true", "false"],
+      options:
+        field === "keepOnReadOnly" ? ["false", "true"] : ["true", "false"],
+    };
+  }
+
+  if (action === "entitlementKey" && field === "type") {
+    return {
+      control: "select",
+      enumKey: "entitlementType",
+      options: ADMIN_ENUM_OPTIONS.entitlementType,
+    };
+  }
+
+  if (action === "entitlementKey" && field === "merge") {
+    return {
+      control: "select",
+      enumKey: "entitlementMerge",
+      options: ADMIN_ENUM_OPTIONS.entitlementMerge,
+    };
+  }
+
+  if (action === "entitlementKey" && field === "enumValues") {
+    return {
+      control: "text",
+      placeholder: "free, pro, enterprise",
     };
   }
 

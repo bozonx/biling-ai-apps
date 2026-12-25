@@ -144,28 +144,30 @@ export const useAdminStore = defineStore("admin", () => {
         }
         body[field] = ["version", "creditGrantIntervalCount"].includes(field)
           ? Number(val)
-          : ["scopes", "productScope"].includes(field)
-            ? Array.isArray(val)
-              ? val
-              : typeof val === "string"
+          : ["isActive", "keepOnReadOnly"].includes(field)
+            ? val === true || val === "true"
+            : ["scopes", "productScope", "enumValues"].includes(field)
+              ? Array.isArray(val)
                 ? val
-                    .split(",")
-                    .map((v) => v.trim())
-                    .filter(Boolean)
-                : val
-            : [
-                  "creditGrants",
-                  "entitlements",
-                  "items",
-                  "limits",
-                  "tiers",
-                ].includes(field)
-              ? typeof val === "object"
-                ? val
-                : JSON.parse(String(val))
-              : typeof val === "number"
-                ? String(val)
-                : val;
+                : typeof val === "string"
+                  ? val
+                      .split(",")
+                      .map((v) => v.trim())
+                      .filter(Boolean)
+                  : val
+              : [
+                    "creditGrants",
+                    "entitlements",
+                    "items",
+                    "limits",
+                    "tiers",
+                  ].includes(field)
+                ? typeof val === "object"
+                  ? val
+                  : JSON.parse(String(val))
+                : typeof val === "number"
+                  ? String(val)
+                  : val;
       }
       if (actionName !== "credits") body.action = actionName;
       const result = await request(
@@ -204,11 +206,11 @@ export const useAdminStore = defineStore("admin", () => {
         if (val === undefined || val === null || val === "") {
           continue;
         }
-        if (field === "isActive") {
+        if (["isActive", "keepOnReadOnly"].includes(field)) {
           body[field] = val === true || val === "true";
         } else if (["version", "creditGrantIntervalCount"].includes(field)) {
           body[field] = Number(val);
-        } else if (["scopes", "productScope"].includes(field)) {
+        } else if (["scopes", "productScope", "enumValues"].includes(field)) {
           body[field] = Array.isArray(val)
             ? val
             : typeof val === "string"
@@ -266,6 +268,41 @@ export const useAdminStore = defineStore("admin", () => {
     }
   }
 
+  async function fetchAccounts(q?: string) {
+    if (!token.value) return [];
+    const query = q?.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
+    return $fetch<Array<Record<string, unknown>>>(
+      `/api/v1/admin/accounts${query}`,
+      {
+        headers: { Authorization: `Bearer ${token.value}` },
+      },
+    );
+  }
+
+  async function fetchAccountDetail(accountId: string) {
+    if (!token.value) return null;
+    return $fetch<Record<string, unknown>>(
+      `/api/v1/admin/accounts/${encodeURIComponent(accountId)}`,
+      {
+        headers: { Authorization: `Bearer ${token.value}` },
+      },
+    );
+  }
+
+  async function fetchAudit() {
+    if (!token.value) return [];
+    return $fetch<Array<Record<string, unknown>>>("/api/v1/admin/audit", {
+      headers: { Authorization: `Bearer ${token.value}` },
+    });
+  }
+
+  async function fetchUsage() {
+    if (!token.value) return [];
+    return $fetch<Array<Record<string, unknown>>>("/api/v1/admin/usage", {
+      headers: { Authorization: `Bearer ${token.value}` },
+    });
+  }
+
   async function resolve(): Promise<void> {
     if (resolved.value) return;
     const stored = readStoredToken();
@@ -296,6 +333,10 @@ export const useAdminStore = defineStore("admin", () => {
     executeAction,
     updateEntity,
     deleteEntity,
+    fetchAccounts,
+    fetchAccountDetail,
+    fetchAudit,
+    fetchUsage,
     resolve,
   };
 });

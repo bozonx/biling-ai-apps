@@ -19,6 +19,8 @@ describe("admin modals and entity mappings", () => {
     expect(sectionToActionMap.productRoutes).toBe("productRoute");
     expect(sectionToActionMap.markups).toBe("markup");
     expect(sectionToActionMap.keys).toBe("key");
+    expect(sectionToActionMap.limitPolicies).toBe("limitPolicy");
+    expect(sectionToActionMap.entitlementKeys).toBe("entitlementKey");
     expect(sectionToActionMap.tasks).toBeUndefined();
     expect(sectionToActionMap.margin).toBeUndefined();
   });
@@ -39,6 +41,17 @@ describe("admin modals and entity mappings", () => {
     ]);
     expect(adminEditFieldDefinitions.productRoute).toEqual(["isActive"]);
     expect(adminEditFieldDefinitions.key).toEqual(["name", "scopes"]);
+    expect(adminEditFieldDefinitions.limitPolicy).toEqual([
+      "window",
+      "meter",
+      "max",
+      "isActive",
+    ]);
+    expect(adminEditFieldDefinitions.entitlementKey).toEqual([
+      "enumValues",
+      "keepOnReadOnly",
+      "description",
+    ]);
   });
 
   test("action definitions include all required fields for creation", () => {
