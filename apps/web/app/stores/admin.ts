@@ -142,11 +142,17 @@ export const useAdminStore = defineStore("admin", () => {
         if (val === undefined || val === null || val === "") {
           continue;
         }
-        body[field] = ["version", "creditGrantIntervalCount"].includes(field)
+        body[field] = [
+          "version",
+          "creditGrantIntervalCount",
+          "defaultHoldTtlSec",
+          "lateCommitWindowSec",
+          "validityDays",
+        ].includes(field)
           ? Number(val)
           : ["isActive", "keepOnReadOnly"].includes(field)
             ? val === true || val === "true"
-            : ["scopes", "productScope", "enumValues"].includes(field)
+            : ["scopes", "productScope", "enumValues", "events"].includes(field)
               ? Array.isArray(val)
                 ? val
                 : typeof val === "string"
@@ -161,6 +167,10 @@ export const useAdminStore = defineStore("admin", () => {
                     "items",
                     "limits",
                     "tiers",
+                    "requires",
+                    "overPolicy",
+                    "settings",
+                    "display",
                   ].includes(field)
                 ? typeof val === "object"
                   ? val
@@ -208,9 +218,19 @@ export const useAdminStore = defineStore("admin", () => {
         }
         if (["isActive", "keepOnReadOnly"].includes(field)) {
           body[field] = val === true || val === "true";
-        } else if (["version", "creditGrantIntervalCount"].includes(field)) {
+        } else if (
+          [
+            "version",
+            "creditGrantIntervalCount",
+            "defaultHoldTtlSec",
+            "lateCommitWindowSec",
+            "validityDays",
+          ].includes(field)
+        ) {
           body[field] = Number(val);
-        } else if (["scopes", "productScope", "enumValues"].includes(field)) {
+        } else if (
+          ["scopes", "productScope", "enumValues", "events"].includes(field)
+        ) {
           body[field] = Array.isArray(val)
             ? val
             : typeof val === "string"
@@ -220,9 +240,17 @@ export const useAdminStore = defineStore("admin", () => {
                   .filter(Boolean)
               : val;
         } else if (
-          ["creditGrants", "entitlements", "items", "limits", "tiers"].includes(
-            field,
-          )
+          [
+            "creditGrants",
+            "entitlements",
+            "items",
+            "limits",
+            "tiers",
+            "requires",
+            "overPolicy",
+            "settings",
+            "display",
+          ].includes(field)
         ) {
           body[field] = typeof val === "object" ? val : JSON.parse(String(val));
         } else if (typeof val === "number") {

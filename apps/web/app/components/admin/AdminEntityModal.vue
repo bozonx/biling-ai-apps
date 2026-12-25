@@ -3,17 +3,25 @@ import {
   adminActionDefinitions,
   adminEditFieldDefinitions,
 } from "~/utils/admin-definitions";
-import { getFieldConfig, type SelectOption } from "~/utils/admin-field-config";
+import {
+  getFieldConfig,
+  type AdminFieldScope,
+  type SelectOption,
+} from "~/utils/admin-field-config";
 
 const props = withDefaults(
   defineProps<{
     action: string;
     mode?: "create" | "edit";
     initialData?: Record<string, any>;
+    lockedFields?: string[];
+    scope?: AdminFieldScope;
   }>(),
   {
     mode: "create",
     initialData: () => ({}),
+    lockedFields: () => [],
+    scope: undefined,
   },
 );
 
@@ -82,7 +90,7 @@ function initValues() {
         values[field] = Array.isArray(existing) ? [...existing] : [existing];
       } else if (field === "isActive" || field === "keepOnReadOnly") {
         values[field] = existing ? "true" : "false";
-      } else if (field === "enumValues") {
+      } else if (field === "enumValues" || field === "events") {
         values[field] = Array.isArray(existing)
           ? existing.join(", ")
           : String(existing);
@@ -100,18 +108,22 @@ function initValues() {
         ? JSON.stringify(config.template, null, 2)
         : "";
     } else if (config.control === "number") {
-      values[field] = config.min ?? 1;
+      values[field] = config.defaultValue ?? config.min ?? 1;
     } else if (config.control === "select") {
       if (config.options && config.options.length > 0) {
         values[field] = config.options[0];
       } else if (config.getCatalogOptions) {
-        const opts = config.getCatalogOptions(admin.catalog, values);
+        const opts = config.getCatalogOptions(
+          admin.catalog,
+          values,
+          props.scope,
+        );
         values[field] = opts[0]?.value ?? "";
       } else {
         values[field] = "";
       }
     } else {
-      values[field] = "";
+      values[field] = config.defaultValue ?? "";
     }
   }
 }
@@ -178,7 +190,7 @@ watch(
 function getSelectOptions(field: string): SelectOption[] {
   const config = getFieldConfig(props.action, field);
   if (config.getCatalogOptions) {
-    const opts = config.getCatalogOptions(admin.catalog, values);
+    const opts = config.getCatalogOptions(admin.catalog, values, props.scope);
     if (config.enumKey) {
       return opts.map((opt) => ({
         value: opt.value,
@@ -209,7 +221,7 @@ function getSelectOptions(field: string): SelectOption[] {
 function getMultiselectOptions(field: string): SelectOption[] {
   const config = getFieldConfig(props.action, field);
   if (config.getCatalogOptions) {
-    return config.getCatalogOptions(admin.catalog, values);
+    return config.getCatalogOptions(admin.catalog, values, props.scope);
   }
   if (config.options && config.enumKey) {
     return config.options.map((opt) => ({
@@ -249,8 +261,25 @@ function isMultiselected(field: string, val: string): boolean {
   return (values[field] as string[]).includes(val);
 }
 
+const visibleFields = computed(() => {
+  if (props.mode !== "create" || !props.lockedFields.length) {
+    return fields.value;
+  }
+  const locked = new Set(props.lockedFields);
+  return fields.value.filter(
+    (f) => !(locked.has(f) && values[f] !== undefined && values[f] !== ""),
+  );
+});
+
 function isOptionalField(field: string): boolean {
-  return ["enumValues", "description"].includes(field);
+  return [
+    "enumValues",
+    "description",
+    "requires",
+    "defaultRouteId",
+    "defaultHoldTtlSec",
+    "overPolicy",
+  ].includes(field);
 }
 
 function hasFieldHint(field: string): boolean {
@@ -357,7 +386,7 @@ function handleClose() {
         />
 
         <!-- Dynamic fields -->
-        <UFormField v-for="field in fields" :key="field">
+        <UFormField v-for="field in visibleFields" :key="field">
           <template #label>
             <span class="inline-flex items-center gap-1.5">
               <span>{{ t(`admin.fields.${field}`) }}</span>

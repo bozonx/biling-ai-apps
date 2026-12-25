@@ -70,9 +70,15 @@ const filteredRates = computed(() => {
       :default-values="
         selectedProductId ? { productId: selectedProductId } : undefined
       "
+      :locked-fields="selectedProductId ? ['productId'] : undefined"
+      :scope="selectedProductId ? { productId: selectedProductId } : undefined"
     />
 
-    <AdminDataTable section="prices" :rows="filteredPrices" />
+    <AdminDataTable
+      section="prices"
+      :rows="filteredPrices"
+      :scope="selectedProductId ? { productId: selectedProductId } : undefined"
+    />
 
     <AdminDataTable
       section="rates"
@@ -80,6 +86,8 @@ const filteredRates = computed(() => {
       :default-values="
         selectedProductId ? { productId: selectedProductId } : undefined
       "
+      :locked-fields="selectedProductId ? ['productId'] : undefined"
+      :scope="selectedProductId ? { productId: selectedProductId } : undefined"
     />
   </div>
 </template>

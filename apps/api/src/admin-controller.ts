@@ -101,7 +101,7 @@ const actionSchema = z.discriminatedUnion("action", [
 
   z.object({
     action: z.literal("publish"),
-    target: z.enum(["version", "rate", "routePrice", "markup"]),
+    target: z.enum(["version", "rate", "routePrice", "markup", "price"]),
     id,
     effectiveFrom: z.iso.datetime(),
   }),
@@ -144,6 +144,31 @@ const actionSchema = z.discriminatedUnion("action", [
     productId: id,
     key: name,
     pricing: z.enum(["fixed", "metered"]),
+    requires: z.record(z.string(), z.unknown()).optional(),
+    defaultRouteId: id.nullable().optional(),
+    defaultHoldTtlSec: z.number().int().min(1).optional(),
+    display: z.record(z.string(), z.unknown()).optional(),
+  }),
+  z.object({
+    action: z.literal("creditPack"),
+    productId: id,
+    code: name,
+    creditsMilli: amount,
+    validityDays: z.number().int().min(1).default(365),
+    visibility: z.enum(["public", "unlisted", "archived"]).default("public"),
+  }),
+  z.object({
+    action: z.literal("quotaKey"),
+    productId: id,
+    key: name,
+    unit: name,
+    overPolicy: z.record(z.string(), z.unknown()).default({ mode: "deny" }),
+  }),
+  z.object({
+    action: z.literal("webhookEndpoint"),
+    productId: id,
+    url: z.string().url().max(500),
+    events: z.array(name).min(1),
   }),
   z.object({
     action: z.literal("rate"),
@@ -209,6 +234,30 @@ const actionSchema = z.discriminatedUnion("action", [
     id,
     pricing: z.enum(["fixed", "metered"]).optional(),
     status: z.enum(["active", "disabled"]).optional(),
+    requires: z.record(z.string(), z.unknown()).optional(),
+    defaultRouteId: id.nullable().optional(),
+    defaultHoldTtlSec: z.number().int().min(1).optional(),
+    display: z.record(z.string(), z.unknown()).optional(),
+  }),
+  z.object({
+    action: z.literal("updateCreditPack"),
+    id,
+    creditsMilli: amount.optional(),
+    validityDays: z.number().int().min(1).optional(),
+    visibility: z.enum(["public", "unlisted", "archived"]).optional(),
+  }),
+  z.object({
+    action: z.literal("updateQuotaKey"),
+    id,
+    unit: name.optional(),
+    overPolicy: z.record(z.string(), z.unknown()).optional(),
+  }),
+  z.object({
+    action: z.literal("updateWebhookEndpoint"),
+    id,
+    url: z.string().url().max(500).optional(),
+    events: z.array(name).min(1).optional(),
+    status: z.enum(["active", "disabled"]).optional(),
   }),
   z.object({
     action: z.literal("updateRoute"),
@@ -272,6 +321,9 @@ const actionSchema = z.discriminatedUnion("action", [
       "version",
       "limitPolicy",
       "entitlementKey",
+      "creditPack",
+      "quotaKey",
+      "webhookEndpoint",
     ]),
     id: id.optional(),
     productId: id.optional(),
@@ -442,14 +494,14 @@ export class AdminController {
       creditPacks,
       webhookEndpoints,
     ] = await Promise.all([
-      this.db.product.findMany({ take: 100, orderBy: { createdAt: "desc" } }),
-      this.db.productFeature.findMany({ take: 100 }),
-      this.db.featurePrice.findMany({ take: 100 }),
-      this.db.creditRateVersion.findMany({ take: 100 }),
-      this.db.plan.findMany({ take: 100 }),
-      this.db.planVersion.findMany({ take: 100 }),
+      this.db.product.findMany({ take: 500, orderBy: { createdAt: "desc" } }),
+      this.db.productFeature.findMany({ take: 500 }),
+      this.db.featurePrice.findMany({ take: 500 }),
+      this.db.creditRateVersion.findMany({ take: 500 }),
+      this.db.plan.findMany({ take: 500 }),
+      this.db.planVersion.findMany({ take: 500 }),
       this.db.productApiKey.findMany({
-        take: 100,
+        take: 500,
         select: {
           id: true,
           productId: true,
@@ -663,7 +715,9 @@ export class AdminController {
                 ? await tx.creditRateVersion.updateMany(args)
                 : input.target === "markup"
                   ? await tx.markupPolicyVersion.updateMany(args)
-                  : await tx.routePriceVersion.updateMany(args);
+                  : input.target === "price"
+                    ? await tx.featurePrice.updateMany(args)
+                    : await tx.routePriceVersion.updateMany(args);
           if (rows.count !== 1)
             throw new ConflictException({ code: "VERSION_NOT_DRAFT" });
           result = { id: input.id };
@@ -697,7 +751,17 @@ export class AdminController {
             },
           });
           break;
-        case "price":
+        case "price": {
+          const targetFeature = await tx.productFeature.findUnique({
+            where: { id: input.featureId },
+            select: { id: true, pricing: true },
+          });
+          if (!targetFeature) {
+            throw new BadRequestException({ code: "FEATURE_NOT_FOUND" });
+          }
+          if (targetFeature.pricing !== "fixed") {
+            throw new BadRequestException({ code: "FEATURE_NOT_FIXED" });
+          }
           result = await tx.featurePrice.create({
             data: {
               featureId: input.featureId,
@@ -705,11 +769,11 @@ export class AdminController {
               creditsMilli: BigInt(input.creditsMilli),
               unit: input.unit,
               per: BigInt(input.per),
-              publishedAt: now,
               effectiveFrom: now,
             },
           });
           break;
+        }
         case "product":
           result = await tx.product.create({
             data: { code: input.code, name: input.name },
@@ -721,9 +785,54 @@ export class AdminController {
               productId: input.productId,
               key: input.key,
               pricing: input.pricing,
+              ...(input.requires !== undefined
+                ? { requires: input.requires as Prisma.InputJsonValue }
+                : {}),
+              ...(input.defaultRouteId !== undefined
+                ? { defaultRouteId: input.defaultRouteId }
+                : {}),
+              ...(input.defaultHoldTtlSec !== undefined
+                ? { defaultHoldTtlSec: input.defaultHoldTtlSec }
+                : {}),
+              ...(input.display !== undefined
+                ? { display: input.display as Prisma.InputJsonValue }
+                : {}),
             },
           });
           break;
+        case "creditPack":
+          result = await tx.creditPack.create({
+            data: {
+              productId: input.productId,
+              code: input.code,
+              creditsMilli: BigInt(input.creditsMilli),
+              validityDays: input.validityDays,
+              visibility: input.visibility,
+            },
+          });
+          break;
+        case "quotaKey":
+          result = await tx.productQuotaKey.create({
+            data: {
+              productId: input.productId,
+              key: input.key,
+              unit: input.unit,
+              overPolicy: input.overPolicy as Prisma.InputJsonValue,
+            },
+          });
+          break;
+        case "webhookEndpoint": {
+          secret = `whsec_${randomBytes(24).toString("base64url")}`;
+          result = await tx.productWebhookEndpoint.create({
+            data: {
+              productId: input.productId,
+              url: input.url,
+              events: input.events,
+              secretEncrypted: secret,
+            },
+          });
+          break;
+        }
         case "rate":
           result = await tx.creditRateVersion.create({
             data: {
@@ -807,6 +916,55 @@ export class AdminController {
             data: {
               ...(input.pricing ? { pricing: input.pricing } : {}),
               ...(input.status ? { status: input.status } : {}),
+              ...(input.requires !== undefined
+                ? { requires: input.requires as Prisma.InputJsonValue }
+                : {}),
+              ...(input.defaultRouteId !== undefined
+                ? { defaultRouteId: input.defaultRouteId }
+                : {}),
+              ...(input.defaultHoldTtlSec !== undefined
+                ? { defaultHoldTtlSec: input.defaultHoldTtlSec }
+                : {}),
+              ...(input.display !== undefined
+                ? { display: input.display as Prisma.InputJsonValue }
+                : {}),
+            },
+          });
+          break;
+        case "updateCreditPack":
+          result = await tx.creditPack.update({
+            where: { id: input.id },
+            data: {
+              ...(input.creditsMilli !== undefined
+                ? { creditsMilli: BigInt(input.creditsMilli) }
+                : {}),
+              ...(input.validityDays !== undefined
+                ? { validityDays: input.validityDays }
+                : {}),
+              ...(input.visibility !== undefined
+                ? { visibility: input.visibility }
+                : {}),
+            },
+          });
+          break;
+        case "updateQuotaKey":
+          result = await tx.productQuotaKey.update({
+            where: { id: input.id },
+            data: {
+              ...(input.unit !== undefined ? { unit: input.unit } : {}),
+              ...(input.overPolicy !== undefined
+                ? { overPolicy: input.overPolicy as Prisma.InputJsonValue }
+                : {}),
+            },
+          });
+          break;
+        case "updateWebhookEndpoint":
+          result = await tx.productWebhookEndpoint.update({
+            where: { id: input.id },
+            data: {
+              ...(input.url !== undefined ? { url: input.url } : {}),
+              ...(input.events !== undefined ? { events: input.events } : {}),
+              ...(input.status !== undefined ? { status: input.status } : {}),
             },
           });
           break;
@@ -942,6 +1100,21 @@ export class AdminController {
                 break;
               case "entitlementKey":
                 result = await tx.productEntitlementKey.delete({
+                  where: { id: targetId },
+                });
+                break;
+              case "creditPack":
+                result = await tx.creditPack.delete({
+                  where: { id: targetId },
+                });
+                break;
+              case "quotaKey":
+                result = await tx.productQuotaKey.delete({
+                  where: { id: targetId },
+                });
+                break;
+              case "webhookEndpoint":
+                result = await tx.productWebhookEndpoint.delete({
                   where: { id: targetId },
                 });
                 break;

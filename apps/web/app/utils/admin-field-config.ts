@@ -6,18 +6,25 @@ export interface SelectOption {
   value: string;
 }
 
+export interface AdminFieldScope {
+  productId?: string;
+  productCode?: string;
+}
+
 export interface AdminFieldConfig {
   control: AdminFieldControl;
   min?: number;
   max?: number;
   step?: number;
   placeholder?: string;
+  defaultValue?: string | number;
   enumKey?: string;
   options?: string[];
   catalogKey?: string;
   getCatalogOptions?: (
     catalog: Record<string, unknown[]>,
     actionValues?: Record<string, unknown>,
+    scope?: AdminFieldScope,
   ) => SelectOption[];
   template?: object | string;
 }
@@ -33,7 +40,8 @@ export const ADMIN_ENUM_OPTIONS: Record<string, string[]> = {
   entitlementType: ["bool", "int", "enum"],
   entitlementMerge: ["max", "or"],
   grantInterval: ["day", "week", "month", "year"],
-  publishTarget: ["version", "rate", "routePrice", "markup"],
+  publishTarget: ["version", "rate", "routePrice", "markup", "price"],
+  visibility: ["public", "unlisted", "archived"],
   keyScopes: [
     "wallets:read",
     "entitlements:read",
@@ -114,6 +122,10 @@ export const JSON_TEMPLATES: Record<string, object> = {
       max_parallel_requests: 5,
     },
   },
+  requires: {},
+  overPolicy: {
+    mode: "deny",
+  },
 };
 
 export function getFieldConfig(
@@ -122,7 +134,15 @@ export function getFieldConfig(
 ): AdminFieldConfig {
   // 1. JSON fields
   if (
-    ["creditGrants", "entitlements", "items", "limits", "tiers"].includes(field)
+    [
+      "creditGrants",
+      "entitlements",
+      "items",
+      "limits",
+      "tiers",
+      "requires",
+      "overPolicy",
+    ].includes(field)
   ) {
     return {
       control: "json",
@@ -156,6 +176,34 @@ export function getFieldConfig(
   if (field === "per") {
     return { control: "number", min: 1, step: 1 };
   }
+  if (field === "defaultHoldTtlSec") {
+    return { control: "number", min: 1, step: 1, defaultValue: 300 };
+  }
+  if (field === "validityDays") {
+    return { control: "number", min: 1, step: 1, defaultValue: 365 };
+  }
+  if (action === "price" && field === "unit") {
+    return { control: "text", placeholder: "action", defaultValue: "action" };
+  }
+  if (field === "visibility") {
+    return {
+      control: "select",
+      enumKey: "visibility",
+      options: ADMIN_ENUM_OPTIONS.visibility,
+    };
+  }
+  if (action === "webhookEndpoint" && field === "events") {
+    return {
+      control: "text",
+      placeholder: "subscription.activated, balance.low",
+    };
+  }
+  if (action === "webhookEndpoint" && field === "url") {
+    return {
+      control: "text",
+      placeholder: "https://example.com/webhooks/billing",
+    };
+  }
 
   // 4. Catalog selections by ID
   if (field === "productId") {
@@ -176,7 +224,7 @@ export function getFieldConfig(
     };
   }
 
-  if (field === "routeId") {
+  if (field === "routeId" || field === "defaultRouteId") {
     return {
       control: "select",
       catalogKey: "routes",
@@ -188,10 +236,14 @@ export function getFieldConfig(
           variant: string;
           kind: string;
         }>;
-        return routes.map((r) => ({
+        const options = routes.map((r) => ({
           label: `${r.provider} / ${r.model} [${r.variant}] (${r.kind})`,
           value: r.id,
         }));
+        if (field === "defaultRouteId") {
+          return [{ label: "—", value: "" }, ...options];
+        }
+        return options;
       },
     };
   }
@@ -200,13 +252,21 @@ export function getFieldConfig(
     return {
       control: "select",
       catalogKey: "plans",
-      getCatalogOptions: (catalog) => {
+      getCatalogOptions: (catalog, _values, scope) => {
         const plans = (catalog.plans ?? []) as Array<{
           id: string;
           name: string;
           code: string;
+          productScope?: string[];
         }>;
-        return plans.map((p) => ({
+        const filtered = scope?.productCode
+          ? plans.filter(
+              (p) =>
+                Array.isArray(p.productScope) &&
+                p.productScope.includes(scope.productCode!),
+            )
+          : plans;
+        return filtered.map((p) => ({
           label: `${p.name} (${p.code})`,
           value: p.id,
         }));
@@ -218,16 +278,34 @@ export function getFieldConfig(
     return {
       control: "select",
       catalogKey: "features",
-      getCatalogOptions: (catalog) => {
+      getCatalogOptions: (catalog, _values, scope) => {
         const features = (catalog.features ?? []) as Array<{
           id: string;
           key: string;
           productId: string;
+          pricing?: string;
         }>;
-        return features.map((f) => ({
-          label: `${f.key} (${f.productId})`,
-          value: f.id,
-        }));
+        const products = (catalog.products ?? []) as Array<{
+          id: string;
+          name: string;
+          code: string;
+        }>;
+        const productById = new Map(products.map((p) => [p.id, p]));
+        const filtered = features.filter((f) => {
+          if (scope?.productId && f.productId !== scope.productId) return false;
+          if (action === "price" && f.pricing && f.pricing !== "fixed") {
+            return false;
+          }
+          return true;
+        });
+        return filtered.map((f) => {
+          const prod = productById.get(f.productId);
+          const suffix = prod ? `${prod.name} (${prod.code})` : f.productId;
+          return {
+            label: scope?.productId ? f.key : `${f.key} — ${suffix}`,
+            value: f.id,
+          };
+        });
       },
     };
   }
@@ -330,6 +408,16 @@ export function getFieldConfig(
           return markups
             .filter((m) => !m.publishedAt)
             .map((m) => ({ label: `Markup v${m.version}`, value: m.id }));
+        }
+        if (target === "price") {
+          const prices = (catalog.prices ?? []) as Array<{
+            id: string;
+            version: number;
+            publishedAt: string | null;
+          }>;
+          return prices
+            .filter((p) => !p.publishedAt)
+            .map((p) => ({ label: `FeaturePrice v${p.version}`, value: p.id }));
         }
         const versions = (catalog.versions ?? []) as Array<{
           id: string;

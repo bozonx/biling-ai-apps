@@ -270,6 +270,69 @@ async function confirmToggleStatus() {
     isUpdatingStatus.value = false;
   }
 }
+
+const productModalScope = computed(() =>
+  product.value
+    ? { productId: product.value.id, productCode: product.value.code }
+    : undefined,
+);
+
+// Edit product settings modal state
+const isEditSettingsModalOpen = ref(false);
+const editLateCommitWindowSec = ref(604800);
+const editSettingsJson = ref("{}");
+const editDisplayJson = ref("{}");
+const settingsError = ref("");
+const isSavingSettings = ref(false);
+
+function openEditSettingsModal() {
+  if (!product.value) return;
+  settingsError.value = "";
+  editLateCommitWindowSec.value = Number(
+    product.value.lateCommitWindowSec ?? 604800,
+  );
+  editSettingsJson.value = JSON.stringify(
+    product.value.settings ?? {},
+    null,
+    2,
+  );
+  editDisplayJson.value = JSON.stringify(product.value.display ?? {}, null, 2);
+  isEditSettingsModalOpen.value = true;
+}
+
+async function submitEditSettings() {
+  if (!product.value?.id) return;
+  settingsError.value = "";
+  let parsedSettings: Record<string, unknown>;
+  let parsedDisplay: Record<string, unknown>;
+  try {
+    parsedSettings = JSON.parse(editSettingsJson.value || "{}");
+    parsedDisplay = JSON.parse(editDisplayJson.value || "{}");
+  } catch {
+    settingsError.value = t("admin.invalidJson");
+    return;
+  }
+  isSavingSettings.value = true;
+  try {
+    const ok = await admin.updateEntity(
+      "product",
+      product.value.id,
+      ["lateCommitWindowSec", "settings", "display"],
+      {
+        lateCommitWindowSec: Number(editLateCommitWindowSec.value),
+        settings: parsedSettings,
+        display: parsedDisplay,
+      },
+    );
+    if (ok) {
+      isEditSettingsModalOpen.value = false;
+    } else {
+      settingsError.value = admin.error ? t(admin.error) : t("admin.failed");
+    }
+  } finally {
+    isSavingSettings.value = false;
+  }
+}
 </script>
 
 <template>
@@ -408,6 +471,17 @@ async function confirmToggleStatus() {
       <!-- Tab Content: Overview -->
       <div v-if="activeTab === 'overview'" class="space-y-6">
         <AppSection :title="t('admin.productDetail.settings')">
+          <template #actions>
+            <UButton
+              color="neutral"
+              variant="soft"
+              size="xs"
+              icon="i-lucide-pencil"
+              @click="openEditSettingsModal"
+            >
+              {{ t("common.edit") }}
+            </UButton>
+          </template>
           <AppSettingRow
             :title="t('admin.productDetail.lateCommitWindow')"
             :description="t('admin.productDetail.lateCommitWindowHint')"
@@ -458,6 +532,8 @@ async function confirmToggleStatus() {
           :rows="productFeatures"
           :hide-columns="['id', 'productId']"
           :default-values="{ productId: product.id }"
+          :locked-fields="['productId']"
+          :scope="productModalScope"
         />
 
         <AdminDataTable
@@ -465,12 +541,15 @@ async function confirmToggleStatus() {
           :rows="productEntitlementKeys"
           :hide-columns="['id', 'productId']"
           :default-values="{ productId: product.id }"
+          :locked-fields="['productId']"
+          :scope="productModalScope"
         />
 
         <AdminDataTable
           section="prices"
           :rows="productPrices"
           :hide-columns="['id']"
+          :scope="productModalScope"
         />
 
         <AdminDataTable
@@ -478,15 +557,17 @@ async function confirmToggleStatus() {
           :rows="productRates"
           :hide-columns="['id', 'productId']"
           :default-values="{ productId: product.id }"
+          :locked-fields="['productId']"
+          :scope="productModalScope"
         />
 
         <AdminDataTable
           section="creditPacks"
           :rows="productCreditPacks"
           :hide-columns="['id', 'productId']"
-          :can-create="false"
-          :can-edit="false"
-          :can-delete="false"
+          :default-values="{ productId: product.id }"
+          :locked-fields="['productId']"
+          :scope="productModalScope"
         />
       </div>
 
@@ -497,15 +578,17 @@ async function confirmToggleStatus() {
           :rows="productLimitPolicies"
           :hide-columns="['id', 'productId']"
           :default-values="{ productId: product.id }"
+          :locked-fields="['productId']"
+          :scope="productModalScope"
         />
 
         <AdminDataTable
           section="quotaKeys"
           :rows="productQuotaKeys"
           :hide-columns="['id', 'productId']"
-          :can-create="false"
-          :can-edit="false"
-          :can-delete="false"
+          :default-values="{ productId: product.id }"
+          :locked-fields="['productId']"
+          :scope="productModalScope"
         />
       </div>
 
@@ -516,12 +599,14 @@ async function confirmToggleStatus() {
           :rows="productPlans"
           :hide-columns="['id']"
           :default-values="{ productScope: [product.code] }"
+          :scope="productModalScope"
         />
 
         <AdminDataTable
           section="versions"
           :rows="productVersions"
           :hide-columns="['id']"
+          :scope="productModalScope"
         />
       </div>
 
@@ -532,6 +617,8 @@ async function confirmToggleStatus() {
           :rows="productRoutes"
           :hide-columns="['productId']"
           :default-values="{ productId: product.id }"
+          :locked-fields="['productId']"
+          :scope="productModalScope"
         />
 
         <AdminDataTable
@@ -539,6 +626,8 @@ async function confirmToggleStatus() {
           :rows="productMarkups"
           :hide-columns="['id', 'productId']"
           :default-values="{ productId: product.id }"
+          :locked-fields="['productId']"
+          :scope="productModalScope"
         />
 
         <AdminDataTable
@@ -558,15 +647,17 @@ async function confirmToggleStatus() {
           :rows="productKeys"
           :hide-columns="['id', 'productId']"
           :default-values="{ productId: product.id }"
+          :locked-fields="['productId']"
+          :scope="productModalScope"
         />
 
         <AdminDataTable
           section="webhookEndpoints"
           :rows="productWebhooks"
           :hide-columns="['id', 'productId']"
-          :can-create="false"
-          :can-edit="false"
-          :can-delete="false"
+          :default-values="{ productId: product.id }"
+          :locked-fields="['productId']"
+          :scope="productModalScope"
         />
       </div>
 
@@ -603,6 +694,64 @@ async function confirmToggleStatus() {
               :disabled="
                 !editNameValue.trim() || editNameValue.trim() === product.name
               "
+            >
+              {{ t("common.save") }}
+            </UButton>
+          </div>
+        </template>
+      </UModal>
+
+      <!-- Modal for editing product settings -->
+      <UModal
+        v-model:open="isEditSettingsModalOpen"
+        :title="t('admin.productDetail.settings')"
+      >
+        <template #body>
+          <form
+            id="edit-product-settings-form"
+            class="space-y-4"
+            @submit.prevent="submitEditSettings"
+          >
+            <UAlert
+              v-if="settingsError"
+              color="error"
+              variant="subtle"
+              :title="settingsError"
+              icon="i-lucide-alert-circle"
+            />
+            <UFormField
+              :label="t('admin.productDetail.lateCommitWindow')"
+              required
+            >
+              <AppNumberInput
+                v-model="editLateCommitWindowSec"
+                :min="0"
+                :step="60"
+                required
+              />
+            </UFormField>
+            <UFormField :label="t('admin.productDetail.customSettings')">
+              <AppJsonTextarea v-model="editSettingsJson" :template="{}" />
+            </UFormField>
+            <UFormField :label="t('admin.productDetail.displaySettings')">
+              <AppJsonTextarea v-model="editDisplayJson" :template="{}" />
+            </UFormField>
+          </form>
+        </template>
+        <template #footer>
+          <div class="flex justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              @click="isEditSettingsModalOpen = false"
+            >
+              {{ t("common.cancel") }}
+            </UButton>
+            <UButton
+              type="submit"
+              form="edit-product-settings-form"
+              color="primary"
+              :loading="isSavingSettings"
             >
               {{ t("common.save") }}
             </UButton>

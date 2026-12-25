@@ -206,7 +206,10 @@
       "route": "Создать маршрут модели",
       "productRoute": "Разрешить маршрут продукту",
       "markup": "Создать политику наценки",
-      "info": "Интерактивный запуск административных операций и мутаций: создание продуктов, выпуск ключей, начисление кредитов и публикация тарифов."
+      "info": "Интерактивный запуск административных операций и мутаций: создание продуктов, выпуск ключей, начисление кредитов и публикация тарифов.",
+      "creditPack": "Пакет кредитов",
+      "quotaKey": "Ключ квоты",
+      "webhookEndpoint": "Вебхук-эндпоинт"
     },
     "selectPlaceholder": "Выберите...",
     "noItemsInCatalog": "Нет доступных записей в каталоге",
@@ -217,76 +220,43 @@
     "selectAll": "Выбрать все",
     "clearAll": "Снять все",
     "enums": {
-      "status": {
-        "active": "Активен",
-        "disabled": "Отключен",
-        "revoked": "Отозван"
-      },
-      "boolean": {
-        "true": "Да",
-        "false": "Нет"
-      },
-      "routeKind": {
-        "llm": "LLM (Текстовые модели)",
-        "stt": "STT (Распознавание речи)",
-        "tts": "TTS (Синтез речи)",
-        "image": "Image (Генерация изображений)",
-        "video": "Video (Генерация видео)",
-        "mt": "MT (Машинный перевод)",
-        "embed": "Embeddings (Векторизация)"
-      },
-      "routeVariant": {
-        "standard": "Стандартный (standard)",
-        "reasoning": "Рассуждения (reasoning)",
-        "batch": "Пакетный со скидкой (batch)",
-        "flex": "Гибкая очередь (flex)"
-      },
-      "featurePricing": {
-        "fixed": "Фиксированная",
-        "metered": "По потреблению"
-      },
-      "planKind": {
-        "base": "Базовый тариф",
-        "addon": "Дополнительный (Addon)"
-      },
-      "limitWindow": {
-        "minute": "Минута",
-        "hour": "Час",
-        "day": "День",
-        "month": "Месяц"
-      },
-      "limitMeter": {
-        "requests": "Запросы (requests)",
-        "credits": "Кредиты (credits)",
-        "cost_nanos": "Себестоимость (cost_nanos)"
-      },
-      "entitlementType": {
-        "bool": "Флаг (bool)",
-        "int": "Число (int)",
-        "enum": "Перечисление (enum)"
-      },
-      "entitlementMerge": {
-        "max": "Максимум (max)",
-        "or": "Логическое ИЛИ (or)"
-      },
-      "grantInterval": {
-        "day": "День",
-        "week": "Неделя",
-        "month": "Месяц",
-        "year": "Год"
-      },
+      "active": "Активен",
+      "inactive": "Неактивен",
+      "disabled": "Отключён",
+      "revoked": "Отозван",
+      "published": "Опубликован",
+      "draft": "Черновик",
+      "resolved": "Решена",
+      "dismissed": "Отклонена",
+      "open": "Открыта",
+      "fixed": "Фиксированная",
+      "metered": "По потреблению",
+      "base": "Базовый",
+      "addon": "Дополнение",
+      "public": "Публичный",
+      "private": "Приватный",
+      "hidden": "Скрытый",
+      "true": "Да",
+      "false": "Нет",
+      "bool": "Логический",
+      "int": "Число",
+      "enum": "Список",
+      "string": "Строка",
+      "max": "Максимум",
+      "min": "Минимум",
+      "or": "ИЛИ",
+      "and": "И",
+      "minute": "Минута",
+      "hour": "Час",
+      "day": "День",
+      "month": "Месяц",
       "publishTarget": {
-        "version": "Версия тарифа",
-        "rate": "Курс кредита",
-        "routePrice": "Таблица себестоимости",
-        "markup": "Политика наценки"
+        "price": "Цена функции"
       },
-      "keyScopes": {
-        "wallets:read": "Чтение балансов кошельков (wallets:read)",
-        "entitlements:read": "Чтение прав и функций (entitlements:read)",
-        "usage:read": "Чтение аналитики расхода (usage:read)",
-        "holds:write": "Создание и списание холдов (holds:write)",
-        "credits:grant": "Ручное начисление кредитов (credits:grant)"
+      "visibility": {
+        "public": "Публичный",
+        "unlisted": "По ссылке",
+        "archived": "Архивный"
       }
     },
     "fields": {
@@ -358,7 +328,9 @@
       "targetType": "Тип цели",
       "targetId": "ID цели",
       "after": "Результат",
-      "occurredAt": "Время события"
+      "occurredAt": "Время события",
+      "defaultRouteId": "Маршрут по умолчанию",
+      "defaultHoldTtlSec": "TTL холда (сек)"
     },
     "sections": {
       "products": "Продукты",
@@ -381,38 +353,6 @@
       "webhookEndpoints": "Вебхуки",
       "audit": "Журнал аудита",
       "usage": "Последние списания AI"
-    },
-    "enums": {
-      "active": "Активен",
-      "inactive": "Неактивен",
-      "disabled": "Отключён",
-      "revoked": "Отозван",
-      "published": "Опубликован",
-      "draft": "Черновик",
-      "resolved": "Решена",
-      "dismissed": "Отклонена",
-      "open": "Открыта",
-      "fixed": "Фиксированная",
-      "metered": "По потреблению",
-      "base": "Базовый",
-      "addon": "Дополнение",
-      "public": "Публичный",
-      "private": "Приватный",
-      "hidden": "Скрытый",
-      "true": "Да",
-      "false": "Нет",
-      "bool": "Логический",
-      "int": "Число",
-      "enum": "Список",
-      "string": "Строка",
-      "max": "Максимум",
-      "min": "Минимум",
-      "or": "ИЛИ",
-      "and": "И",
-      "minute": "Минута",
-      "hour": "Час",
-      "day": "День",
-      "month": "Месяц"
     },
     "lifecycle": {
       "publish": "Опубликовать",
@@ -663,6 +603,7 @@
       "kind": "Тип вызова",
       "notFound": "Маршрут не найден",
       "notFoundDesc": "ИИ-маршрут с указанным идентификатором отсутствует в каталоге."
-    }
+    },
+    "invalidJson": "Некорректный формат JSON"
   }
 }

@@ -32,7 +32,13 @@ describe("admin modals and entity mappings", () => {
       "kind",
       "productScope",
     ]);
-    expect(adminEditFieldDefinitions.feature).toEqual(["pricing", "status"]);
+    expect(adminEditFieldDefinitions.feature).toEqual([
+      "pricing",
+      "requires",
+      "defaultRouteId",
+      "defaultHoldTtlSec",
+      "status",
+    ]);
     expect(adminEditFieldDefinitions.route).toEqual([
       "kind",
       "provider",

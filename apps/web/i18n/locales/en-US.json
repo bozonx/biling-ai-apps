@@ -206,7 +206,10 @@
       "route": "Create model route",
       "productRoute": "Enable product route",
       "markup": "Create markup policy",
-      "info": "Interactive administrative operation runner: create products, issue keys, grant credits, and publish pricing versions."
+      "info": "Interactive administrative operation runner: create products, issue keys, grant credits, and publish pricing versions.",
+      "creditPack": "Credit pack",
+      "quotaKey": "Quota key",
+      "webhookEndpoint": "Webhook endpoint"
     },
     "selectPlaceholder": "Choose...",
     "noItemsInCatalog": "No entries available in catalog",
@@ -217,76 +220,43 @@
     "selectAll": "Select all",
     "clearAll": "Clear all",
     "enums": {
-      "status": {
-        "active": "Active",
-        "disabled": "Disabled",
-        "revoked": "Revoked"
-      },
-      "boolean": {
-        "true": "Yes",
-        "false": "No"
-      },
-      "routeKind": {
-        "llm": "LLM (Language models)",
-        "stt": "STT (Speech-to-text)",
-        "tts": "TTS (Text-to-speech)",
-        "image": "Image (Image generation)",
-        "video": "Video (Video generation)",
-        "mt": "MT (Machine translation)",
-        "embed": "Embeddings"
-      },
-      "routeVariant": {
-        "standard": "Standard",
-        "reasoning": "Reasoning (Thinking)",
-        "batch": "Batch (Discounted)",
-        "flex": "Flex Queue"
-      },
-      "featurePricing": {
-        "fixed": "Fixed",
-        "metered": "Metered"
-      },
-      "planKind": {
-        "base": "Base plan",
-        "addon": "Add-on"
-      },
-      "limitWindow": {
-        "minute": "Minute",
-        "hour": "Hour",
-        "day": "Day",
-        "month": "Month"
-      },
-      "limitMeter": {
-        "requests": "Requests",
-        "credits": "Credits",
-        "cost_nanos": "Cost nanos"
-      },
-      "entitlementType": {
-        "bool": "Boolean (bool)",
-        "int": "Integer (int)",
-        "enum": "Enum (enum)"
-      },
-      "entitlementMerge": {
-        "max": "Maximum (max)",
-        "or": "Logical OR (or)"
-      },
-      "grantInterval": {
-        "day": "Day",
-        "week": "Week",
-        "month": "Month",
-        "year": "Year"
-      },
+      "active": "Active",
+      "inactive": "Inactive",
+      "disabled": "Disabled",
+      "revoked": "Revoked",
+      "published": "Published",
+      "draft": "Draft",
+      "resolved": "Resolved",
+      "dismissed": "Dismissed",
+      "open": "Open",
+      "fixed": "Fixed",
+      "metered": "Metered",
+      "base": "Base",
+      "addon": "Add-on",
+      "public": "Public",
+      "private": "Private",
+      "hidden": "Hidden",
+      "true": "Yes",
+      "false": "No",
+      "bool": "Boolean",
+      "int": "Integer",
+      "enum": "Enum",
+      "string": "String",
+      "max": "Max",
+      "min": "Min",
+      "or": "OR",
+      "and": "AND",
+      "minute": "Minute",
+      "hour": "Hour",
+      "day": "Day",
+      "month": "Month",
       "publishTarget": {
-        "version": "Plan version",
-        "rate": "Credit rate",
-        "routePrice": "Route price table",
-        "markup": "Markup policy"
+        "price": "Feature price"
       },
-      "keyScopes": {
-        "wallets:read": "Read wallets balances (wallets:read)",
-        "entitlements:read": "Read entitlements and features (entitlements:read)",
-        "usage:read": "Read usage analytics (usage:read)",
-        "holds:write": "Create and commit holds (holds:write)",
-        "credits:grant": "Grant manual credits (credits:grant)"
+      "visibility": {
+        "public": "Public",
+        "unlisted": "Unlisted",
+        "archived": "Archived"
       }
     },
     "fields": {
@@ -358,7 +328,9 @@
       "targetType": "Target type",
       "targetId": "Target ID",
       "after": "Result",
-      "occurredAt": "Occurred at"
+      "occurredAt": "Occurred at",
+      "defaultRouteId": "Default route",
+      "defaultHoldTtlSec": "Default hold TTL (sec)"
     },
     "sections": {
       "products": "Products",
@@ -381,38 +353,6 @@
       "webhookEndpoints": "Webhooks",
       "audit": "Audit log",
       "usage": "Recent AI usage"
-    },
-    "enums": {
-      "active": "Active",
-      "inactive": "Inactive",
-      "disabled": "Disabled",
-      "revoked": "Revoked",
-      "published": "Published",
-      "draft": "Draft",
-      "resolved": "Resolved",
-      "dismissed": "Dismissed",
-      "open": "Open",
-      "fixed": "Fixed",
-      "metered": "Metered",
-      "base": "Base",
-      "addon": "Add-on",
-      "public": "Public",
-      "private": "Private",
-      "hidden": "Hidden",
-      "true": "Yes",
-      "false": "No",
-      "bool": "Boolean",
-      "int": "Integer",
-      "enum": "Enum",
-      "string": "String",
-      "max": "Max",
-      "min": "Min",
-      "or": "OR",
-      "and": "AND",
-      "minute": "Minute",
-      "hour": "Hour",
-      "day": "Day",
-      "month": "Month"
     },
     "lifecycle": {
       "publish": "Publish",
@@ -663,6 +603,7 @@
       "kind": "Route kind",
       "notFound": "Route not found",
       "notFoundDesc": "AI route with the specified ID does not exist in the catalog."
-    }
+    },
+    "invalidJson": "Invalid JSON format"
   }
 }

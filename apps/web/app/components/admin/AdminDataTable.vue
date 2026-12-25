@@ -6,6 +6,8 @@ import {
   formatAdminCell,
 } from "~/utils/admin-definitions";
 
+import type { AdminFieldScope } from "~/utils/admin-field-config";
+
 const props = withDefaults(
   defineProps<{
     section: string;
@@ -15,6 +17,8 @@ const props = withDefaults(
     title?: string;
     createAction?: string;
     defaultValues?: Record<string, any>;
+    lockedFields?: string[];
+    scope?: AdminFieldScope;
     canCreate?: boolean;
     canEdit?: boolean;
     canDelete?: boolean;
@@ -27,6 +31,8 @@ const props = withDefaults(
     title: undefined,
     createAction: undefined,
     defaultValues: undefined,
+    lockedFields: undefined,
+    scope: undefined,
     canCreate: undefined,
     canEdit: undefined,
     canDelete: undefined,
@@ -87,15 +93,31 @@ const hasDelete = computed(() => {
 
 const slots = useSlots();
 
-const publishTarget = computed<"version" | "rate" | "markup" | null>(() => {
-  if (props.section === "versions") return "version";
-  if (props.section === "rates") return "rate";
-  if (props.section === "markups") return "markup";
-  return null;
-});
+const publishTarget = computed<"version" | "rate" | "markup" | "price" | null>(
+  () => {
+    if (props.section === "versions") return "version";
+    if (props.section === "rates") return "rate";
+    if (props.section === "markups") return "markup";
+    if (props.section === "prices") return "price";
+    return null;
+  },
+);
+
+const isImmutablePublishedRow = (row: unknown): boolean => {
+  if (
+    !["versions", "rates", "markups", "prices", "routePrices"].includes(
+      props.section,
+    )
+  ) {
+    return false;
+  }
+  return Boolean((row as Record<string, any>)?.publishedAt);
+};
 
 const hasBuiltInLifecycleActions = computed(() =>
-  ["keys", "versions", "rates", "markups", "tasks"].includes(props.section),
+  ["keys", "versions", "rates", "markups", "prices", "tasks"].includes(
+    props.section,
+  ),
 );
 
 const hasRowActions = computed(
@@ -676,7 +698,7 @@ async function confirmDelete() {
                   :title="t('common.moreInfo')"
                 />
                 <UButton
-                  v-if="hasEdit"
+                  v-if="hasEdit && !isImmutablePublishedRow(row)"
                   color="neutral"
                   variant="ghost"
                   size="xs"
@@ -685,7 +707,7 @@ async function confirmDelete() {
                   @click="openEditModal(row)"
                 />
                 <UButton
-                  v-if="hasDelete"
+                  v-if="hasDelete && !isImmutablePublishedRow(row)"
                   color="error"
                   variant="ghost"
                   size="xs"
@@ -708,6 +730,8 @@ async function confirmDelete() {
     :action="effectiveAction"
     :mode="modalMode"
     :initial-data="selectedRow"
+    :locked-fields="lockedFields"
+    :scope="scope"
   />
 
   <!-- Delete Confirmation Modal -->
