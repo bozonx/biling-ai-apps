@@ -16,11 +16,6 @@ const selectedKind = ref("all");
 const selectedProvider = ref("all");
 
 const isCreateModalOpen = ref(false);
-const isEditModalOpen = ref(false);
-const selectedRoute = ref<Record<string, any> | null>(null);
-
-const isDeleteConfirmOpen = ref(false);
-const routeToDelete = ref<Record<string, any> | null>(null);
 
 const allRoutes = computed(() => {
   return (admin.catalog.routes ?? []) as Array<Record<string, any>>;
@@ -36,17 +31,6 @@ const allProductRoutes = computed(() => {
 
 const allProducts = computed(() => {
   return (admin.catalog.products ?? []) as Array<Record<string, any>>;
-});
-
-// Stats
-const totalRoutes = computed(() => allRoutes.value.length);
-const uniqueProviders = computed(() => {
-  const set = new Set(allRoutes.value.map((r) => r.provider));
-  return set.size;
-});
-const routesWithPrices = computed(() => {
-  const pricedRouteIds = new Set(allRoutePrices.value.map((rp) => rp.routeId));
-  return allRoutes.value.filter((r) => pricedRouteIds.has(r.id)).length;
 });
 
 // Filter Options
@@ -99,40 +83,8 @@ const filteredRoutes = computed(() => {
   });
 });
 
-function openEditModal(route: Record<string, any>) {
-  selectedRoute.value = route;
-  isEditModalOpen.value = true;
-}
-
-function openDeleteConfirm(route: Record<string, any>) {
-  routeToDelete.value = route;
-  isDeleteConfirmOpen.value = true;
-}
-
-async function confirmDelete() {
-  if (!routeToDelete.value?.id) return;
-  const success = await admin.deleteEntity("route", routeToDelete.value.id);
-  if (success) {
-    isDeleteConfirmOpen.value = false;
-    routeToDelete.value = null;
-  }
-}
-
-function getProviderIcon(provider: string): string {
-  switch (provider.toLowerCase()) {
-    case "openai":
-      return "i-lucide-sparkles";
-    case "anthropic":
-      return "i-lucide-bot";
-    case "google":
-      return "i-lucide-cpu";
-    case "groq":
-      return "i-lucide-zap";
-    case "deepgram":
-      return "i-lucide-mic";
-    default:
-      return "i-lucide-brain-circuit";
-  }
+function openRoute(routeId: string) {
+  navigateTo(`/admin/routes/${routeId}`);
 }
 </script>
 
@@ -153,36 +105,6 @@ function getProviderIcon(provider: string): string {
         </UButton>
       </template>
     </AppPageHeader>
-
-    <!-- Stats summary -->
-    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-      <UCard>
-        <div class="space-y-1">
-          <p class="text-xs font-medium text-muted uppercase tracking-wider">
-            {{ t("admin.routes.statsTotal") }}
-          </p>
-          <p class="text-2xl font-bold tracking-tight">{{ totalRoutes }}</p>
-        </div>
-      </UCard>
-      <UCard>
-        <div class="space-y-1">
-          <p class="text-xs font-medium text-muted uppercase tracking-wider">
-            {{ t("admin.routes.statsProviders") }}
-          </p>
-          <p class="text-2xl font-bold tracking-tight">{{ uniqueProviders }}</p>
-        </div>
-      </UCard>
-      <UCard>
-        <div class="space-y-1">
-          <p class="text-xs font-medium text-muted uppercase tracking-wider">
-            {{ t("admin.routes.statsPriced") }}
-          </p>
-          <p class="text-2xl font-bold tracking-tight">
-            {{ routesWithPrices }}
-          </p>
-        </div>
-      </UCard>
-    </div>
 
     <!-- Main Card & Filters -->
     <UCard :ui="{ body: 'p-0' }">
@@ -244,47 +166,31 @@ function getProviderIcon(provider: string): string {
               <th class="px-4 py-3 whitespace-nowrap">
                 {{ t("admin.routes.colProducts") }}
               </th>
-              <th class="px-4 py-3 text-right whitespace-nowrap">
-                {{ t("admin.actionsColumn") }}
-              </th>
             </tr>
           </thead>
           <tbody class="divide-y divide-default">
             <tr v-if="filteredRoutes.length === 0">
-              <td colspan="6" class="px-4 py-10 text-center text-muted text-sm">
+              <td colspan="5" class="px-4 py-10 text-center text-muted text-sm">
                 {{ t("common.noData") }}
               </td>
             </tr>
             <tr
               v-for="route in filteredRoutes"
               :key="route.id"
-              class="hover:bg-muted/20 transition-colors"
+              tabindex="0"
+              class="hover:bg-muted/20 focus-visible:bg-muted/20 focus-visible:outline-none transition-colors cursor-pointer"
+              @click="openRoute(route.id)"
+              @keydown.enter="openRoute(route.id)"
+              @keydown.space.prevent="openRoute(route.id)"
             >
               <!-- Model & Provider -->
               <td class="px-4 py-3">
-                <div class="flex items-center gap-3">
-                  <div
-                    class="p-1.5 rounded-lg bg-primary/10 text-primary shrink-0"
-                  >
-                    <UIcon
-                      :name="getProviderIcon(route.provider)"
-                      class="size-4"
-                    />
+                <div>
+                  <div class="font-semibold text-highlighted font-mono text-xs">
+                    {{ route.provider }}/{{ route.model }}
                   </div>
-                  <div>
-                    <NuxtLink
-                      :to="`/admin/routes/${route.id}`"
-                      class="font-semibold text-primary hover:underline inline-flex items-center gap-1 font-mono text-xs"
-                    >
-                      <span>{{ route.provider }}/{{ route.model }}</span>
-                      <UIcon
-                        name="i-lucide-arrow-right"
-                        class="size-3 text-muted shrink-0"
-                      />
-                    </NuxtLink>
-                    <div class="text-[11px] text-muted font-mono">
-                      ID: {{ route.id.slice(0, 8) }}...
-                    </div>
+                  <div class="text-[11px] text-muted font-mono">
+                    ID: {{ route.id.slice(0, 8) }}...
                   </div>
                 </div>
               </td>
@@ -373,36 +279,6 @@ function getProviderIcon(provider: string): string {
                   {{ t("admin.routes.noProductsAssigned") }}
                 </span>
               </td>
-
-              <!-- Actions -->
-              <td class="px-4 py-3 text-right whitespace-nowrap">
-                <div class="flex items-center justify-end gap-1">
-                  <UButton
-                    :to="`/admin/routes/${route.id}`"
-                    color="neutral"
-                    variant="ghost"
-                    size="xs"
-                    icon="i-lucide-external-link"
-                    :title="t('admin.routes.openDetails')"
-                  />
-                  <UButton
-                    color="neutral"
-                    variant="ghost"
-                    size="xs"
-                    icon="i-lucide-pencil"
-                    :title="t('common.edit')"
-                    @click="openEditModal(route)"
-                  />
-                  <UButton
-                    color="error"
-                    variant="ghost"
-                    size="xs"
-                    icon="i-lucide-trash-2"
-                    :title="t('common.delete')"
-                    @click="openDeleteConfirm(route)"
-                  />
-                </div>
-              </td>
             </tr>
           </tbody>
         </table>
@@ -416,49 +292,5 @@ function getProviderIcon(provider: string): string {
       mode="create"
       @success="admin.load()"
     />
-
-    <!-- Edit Route Modal -->
-    <AdminEntityModal
-      v-if="selectedRoute"
-      v-model:open="isEditModalOpen"
-      action="route"
-      mode="edit"
-      :initial-data="selectedRoute"
-      @success="admin.load()"
-    />
-
-    <!-- Delete Confirm Modal -->
-    <AppModal
-      v-model:open="isDeleteConfirmOpen"
-      :title="t('admin.deleteConfirmTitle')"
-      :ui="{ content: 'sm:max-w-md' }"
-    >
-      <div class="space-y-4">
-        <p class="text-sm text-muted">
-          {{ t("admin.deleteConfirmDesc") }}
-        </p>
-        <div
-          v-if="routeToDelete"
-          class="p-3 bg-muted/15 rounded-lg font-mono text-xs"
-        >
-          {{ routeToDelete.provider }} / {{ routeToDelete.model }} [{{
-            routeToDelete.variant
-          }}]
-        </div>
-        <div class="flex items-center justify-end gap-2 pt-2">
-          <UButton
-            color="neutral"
-            variant="outline"
-            size="sm"
-            @click="isDeleteConfirmOpen = false"
-          >
-            {{ t("common.cancel") }}
-          </UButton>
-          <UButton color="error" size="sm" @click="confirmDelete">
-            {{ t("common.delete") }}
-          </UButton>
-        </div>
-      </div>
-    </AppModal>
   </div>
 </template>
