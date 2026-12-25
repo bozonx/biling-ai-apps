@@ -5,6 +5,7 @@ import {
   holdSchema,
   entitlementsSchema,
   usageSchema,
+  gatewayCatalogSchema,
 } from "@billing/contracts";
 export class BillingClient {
   constructor(private readonly baseUrl: string) {}
@@ -128,6 +129,11 @@ export class BillingClient {
         apiKey,
         {},
       ),
+    );
+  }
+  async catalogRoutes(apiKey: string) {
+    return gatewayCatalogSchema.parse(
+      await this.read("/api/v1/s2s/catalog/routes", apiKey),
     );
   }
   async entitlements(accountId: string, apiKey: string) {

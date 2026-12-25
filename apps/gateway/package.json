@@ -21,12 +21,14 @@
     "@billing/contracts": "workspace:*",
     "zod": "catalog:",
     "@bozonx/ai-kit": "catalog:",
+    "ai": "catalog:",
     "@billing/client": "workspace:*",
     "pg": "catalog:",
     "@types/pg": "catalog:",
     "@ai-sdk/openai": "catalog:",
     "@ai-sdk/google": "catalog:",
     "@ai-sdk/anthropic": "catalog:",
+    "@ai-sdk/deepseek": "catalog:",
     "@openrouter/ai-sdk-provider": "catalog:"
   },
   "type": "module"

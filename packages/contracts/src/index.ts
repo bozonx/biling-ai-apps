@@ -75,3 +75,23 @@ export const usageSchema = z.array(
     status: z.string(),
   }),
 );
+
+export const gatewayCatalogSchema = z.object({
+  routes: z.array(
+    z.object({
+      id: z.uuid(),
+      provider: z.string(),
+      model: z.string(),
+      variant: z.string(),
+      kind: z.string(),
+    }),
+  ),
+  features: z.array(
+    z.object({
+      id: z.uuid(),
+      key: z.string(),
+      defaultRouteId: z.uuid().nullable(),
+    }),
+  ),
+});
+export type GatewayCatalog = z.infer<typeof gatewayCatalogSchema>;

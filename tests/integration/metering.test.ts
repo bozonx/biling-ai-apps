@@ -389,3 +389,241 @@ test("gateway reserves, records provider usage durably and retries commit across
     Object.assign(process.env, previous);
   }
 }, 120000);
+
+test("gateway OpenAI-compatible /models and /chat/completions (JSON + SSE) bill credits in dev mode", async () => {
+  if (nock.isActive()) nock.restore();
+  const postgres = await new PostgreSqlContainer("postgres:18-alpine").start();
+  const previous = { ...process.env };
+  process.env.DATABASE_URL = postgres.getConnectionUri();
+  process.env.REDIS_HOST = "localhost";
+  process.env.REDIS_PORT = "6379";
+  process.env.GATEWAY_PORT = "3011";
+  process.env.NODE_ENV = "development";
+  process.env.DEV_ACCOUNT_ENABLED = "true";
+  process.env.BILLING_API_KEY = "test-product-key";
+  process.env.GATEWAY_API_KEY = "test-gateway-key";
+  process.env.GEMINI_API_KEY = "test-google-key";
+  process.env.OPENROUTER_API_KEY = "test-openrouter-key";
+  let api: NestFastifyApplication | undefined;
+  let gateway: NestFastifyApplication | undefined;
+  try {
+    execFileSync("pnpm", ["db:deploy"], { env: process.env, stdio: "pipe" });
+    api = await NestFactory.create<NestFastifyApplication>(
+      TestApiModule,
+      new FastifyAdapter(),
+      { logger: false },
+    );
+    api.setGlobalPrefix("api/v1");
+    await api.listen(0, "127.0.0.1");
+    process.env.BILLING_API_URL = await api.getUrl();
+    const db = api.get(Database);
+    const wallets = api.get(WalletService);
+    const product = await db.product.create({
+      data: { code: "tyco-openai-compat", name: "TyCo" },
+    });
+    await db.productApiKey.create({
+      data: {
+        productId: product.id,
+        prefix: "test",
+        keyHash: createHash("sha256").update("test-product-key").digest("hex"),
+        scopes: ["holds:write"],
+      },
+    });
+    const identity = await db.identity.create({ data: {} });
+    const account = await db.billingAccount.create({
+      data: { ownerIdentityId: identity.id, personalOwnerId: identity.id },
+    });
+    process.env.DEV_ACCOUNT_ID = account.id;
+
+    const now = new Date();
+    const rate = await db.creditRateVersion.create({
+      data: {
+        productId: product.id,
+        version: 1,
+        creditValueMicros: 1000n,
+        effectiveFrom: now,
+        publishedAt: now,
+      },
+    });
+    await db.markupPolicyVersion.create({
+      data: {
+        productId: product.id,
+        version: 1,
+        tiers: [{ fromCostNanos: "0", multiplierBps: 20000 }],
+        effectiveFrom: now,
+        publishedAt: now,
+      },
+    });
+    const googleRoute = await db.modelRoute.create({
+      data: { provider: "google", model: "gemini-2.5-flash", kind: "llm" },
+    });
+    const openRouterRoute = await db.modelRoute.create({
+      data: { provider: "openrouter", model: "test/model", kind: "llm" },
+    });
+    await db.productModelRoute.createMany({
+      data: [
+        { productId: product.id, routeId: googleRoute.id, isActive: true },
+        { productId: product.id, routeId: openRouterRoute.id, isActive: true },
+      ],
+    });
+    for (const r of [googleRoute, openRouterRoute]) {
+      const pv = await db.routePriceVersion.create({
+        data: {
+          routeId: r.id,
+          version: 1,
+          source: "manual",
+          effectiveFrom: now,
+          items: {
+            create: [
+              { meter: "input_tokens", unitNanos: 1000n, per: 1n },
+              { meter: "output_tokens", unitNanos: 2000n, per: 1n },
+            ],
+          },
+        },
+      });
+      await db.routePriceVersion.update({
+        where: { id: pv.id },
+        data: { publishedAt: now },
+      });
+    }
+    await db.productFeature.create({
+      data: {
+        productId: product.id,
+        key: "llm.chat",
+        pricing: "metered",
+        defaultRouteId: googleRoute.id,
+      },
+    });
+    await wallets.grant(product.id, "seed-openai-compat", {
+      accountId: account.id,
+      amountMilli: "50000",
+      creditRateVersionId: rate.id,
+    });
+
+    const { AppModule: GatewayModule, GatewayService } =
+      await import("../../apps/gateway/src/module.js");
+    gateway = await NestFactory.create<NestFastifyApplication>(
+      GatewayModule,
+      new FastifyAdapter(),
+      { logger: false },
+    );
+    gateway.setGlobalPrefix("api/v1", { exclude: ["health"] });
+    await gateway.listen(0, "127.0.0.1");
+    const gatewayUrl = await gateway.getUrl();
+
+    // 1. List models
+    const modelsRes = await fetch(`${gatewayUrl}/api/v1/models`, {
+      headers: { Authorization: "Bearer test-gateway-key" },
+    });
+    expect(modelsRes.status).toBe(200);
+    const modelsBody = (await modelsRes.json()) as {
+      object: string;
+      data: Array<{ id: string; configured: boolean }>;
+    };
+    expect(modelsBody.object).toBe("list");
+    expect(modelsBody.data.map((m) => m.id)).toEqual([
+      "google/gemini-2.5-flash",
+      "openrouter/test/model",
+    ]);
+
+    // 2. Non-streaming chat completion (uses DEV_ACCOUNT_ID + auto llm.chat feature)
+    nock.activate();
+    nock("https://generativelanguage.googleapis.com")
+      .post(/generateContent/)
+      .reply(200, {
+        candidates: [
+          {
+            content: { role: "model", parts: [{ text: "Hi from Gemini" }] },
+            finishReason: "STOP",
+          },
+        ],
+        usageMetadata: {
+          promptTokenCount: 10,
+          candidatesTokenCount: 5,
+          totalTokenCount: 15,
+        },
+      });
+
+    const chatRes = await fetch(`${gatewayUrl}/api/v1/chat/completions`, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer test-gateway-key",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "google/gemini-2.5-flash",
+        messages: [
+          { role: "system", content: "Be brief" },
+          { role: "user", content: "Hi" },
+        ],
+        max_tokens: 50,
+      }),
+    });
+    expect(chatRes.status).toBe(200);
+    const chatBody = (await chatRes.json()) as {
+      object: string;
+      choices: Array<{
+        message: { content: string };
+        finish_reason: string;
+      }>;
+      usage: { prompt_tokens: number; completion_tokens: number };
+    };
+    expect(chatBody.object).toBe("chat.completion");
+    expect(chatBody.choices[0]?.message.content).toBe("Hi from Gemini");
+    expect(chatBody.usage.prompt_tokens).toBe(10);
+    expect(chatBody.usage.completion_tokens).toBe(5);
+
+    // 3. Streaming SSE chat completion via OpenRouter
+    const ssePayload = [
+      'data: {"id":"or-1","object":"chat.completion.chunk","created":1,"model":"test/model","choices":[{"index":0,"delta":{"role":"assistant","content":"Streamed "},"finish_reason":null}]}\n\n',
+      'data: {"id":"or-1","object":"chat.completion.chunk","created":1,"model":"test/model","choices":[{"index":0,"delta":{"content":"answer"},"finish_reason":"stop"}]}\n\n',
+      'data: {"id":"or-1","object":"chat.completion.chunk","created":1,"model":"test/model","choices":[],"usage":{"prompt_tokens":8,"completion_tokens":2,"total_tokens":10,"cost":0.00001}}\n\n',
+      "data: [DONE]\n\n",
+    ].join("");
+    nock("https://openrouter.ai")
+      .post("/api/v1/chat/completions")
+      .reply(200, ssePayload, { "content-type": "text/event-stream" });
+
+    const streamRes = await fetch(`${gatewayUrl}/api/v1/chat/completions`, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer test-gateway-key",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "openrouter/test/model",
+        messages: [{ role: "user", content: "Stream please" }],
+        max_tokens: 50,
+        stream: true,
+        stream_options: { include_usage: true },
+      }),
+    });
+    expect(streamRes.status).toBe(200);
+    expect(streamRes.headers.get("content-type")).toContain(
+      "text/event-stream",
+    );
+    const sseText = await streamRes.text();
+    expect(sseText).toContain("Streamed ");
+    expect(sseText).toContain("answer");
+    expect(sseText).toContain('"prompt_tokens":8');
+    expect(sseText).toContain("data: [DONE]");
+
+    await gateway.get(GatewayService).outbox.flush();
+    // Google: (10*1000 + 5*2000) = 20000 nanos * 2 / 1000 = 40 milli
+    // OpenRouter: 10000 nanos * 2 / 1000 = 20 milli
+    expect(await wallets.balance(account.id, product.id)).toMatchObject({
+      balanceMilli: 49940n,
+      heldMilli: 0n,
+      debtMilli: 0n,
+    });
+  } finally {
+    nock.cleanAll();
+    if (nock.isActive()) nock.restore();
+    if (gateway) await gateway.close();
+    if (api) await api.close();
+    await postgres.stop();
+    for (const key of Object.keys(process.env))
+      if (!(key in previous)) delete process.env[key];
+    Object.assign(process.env, previous);
+  }
+}, 120000);

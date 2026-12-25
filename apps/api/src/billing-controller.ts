@@ -14,7 +14,11 @@ import {
   BadRequestException,
 } from "@nestjs/common";
 import { createHash } from "node:crypto";
-import { walletSchema, operationsSchema } from "@billing/contracts";
+import {
+  walletSchema,
+  operationsSchema,
+  gatewayCatalogSchema,
+} from "@billing/contracts";
 import { z } from "zod";
 import { Database } from "./database.js";
 import { WalletService } from "./wallet.js";
@@ -88,6 +92,35 @@ export class BillingController {
   }
   private key(value: unknown) {
     return parse(z.string().min(1).max(200), value);
+  }
+  @Get("catalog/routes")
+  async catalogRoutes(@Headers("authorization") auth: string | undefined) {
+    const productId = await this.authorize(auth, "holds:write");
+    const [productRoutes, features] = await Promise.all([
+      this.db.productModelRoute.findMany({
+        where: { productId, isActive: true },
+        include: { route: true },
+        orderBy: [{ route: { provider: "asc" } }, { route: { model: "asc" } }],
+      }),
+      this.db.productFeature.findMany({
+        where: { productId, status: "active", pricing: "metered" },
+        orderBy: { key: "asc" },
+      }),
+    ]);
+    return gatewayCatalogSchema.parse({
+      routes: productRoutes.map(({ route }) => ({
+        id: route.id,
+        provider: route.provider,
+        model: route.model,
+        variant: route.variant,
+        kind: route.kind,
+      })),
+      features: features.map((feature) => ({
+        id: feature.id,
+        key: feature.key,
+        defaultRouteId: feature.defaultRouteId,
+      })),
+    });
   }
   @Get("entitlements/:accountId")
   async entitlements(

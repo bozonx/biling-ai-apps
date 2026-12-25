@@ -231,3 +231,18 @@ outbox; операции биллинга выполняет через HTTP SDK
 Раздел админки «Выручка и себестоимость» показывает накопленные
 милли-кредиты и нано-USD по продукту и модели. Эти показатели имеют разные
 единицы и выводятся отдельно; их нельзя напрямую вычитать.
+
+### OpenAI-совместимый LLM-шлюз (подключение TyCo в dev-режиме)
+
+`apps/gateway` также предоставляет OpenAI-совместимые endpoints для подключения `../tyco` (через провайдер типа `openaiCompatible`) и любых стандартных SDK:
+
+- `GET /api/v1/models` — список активных LLM-маршрутов продукта (`<provider>/<model>`).
+- `POST /api/v1/chat/completions` — текстовая и мультимодальная генерация (streaming SSE и JSON, `system`, `temperature`, `max_tokens`, изображения, `tools`/`tool_calls`, `response_format` JSON Schema, `thinking` для DeepSeek).
+
+Поддерживаемые ключи LLM-провайдеров в корневом `.env`: `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, `GROQ_API_KEY`. Для работы в браузере/webview при необходимости задайте `GATEWAY_CORS_ORIGIN` (в dev-режиме при `DEV_ACCOUNT_ENABLED=true` CORS включён автоматически).
+
+Быстрый запуск для `../tyco` локально:
+
+1. Выполните `pnpm db:deploy && pnpm db:seed` — вне production seed автоматически создаёт dev-аккаунт (1000 кредитов), `ProductApiKey` (`tyco_dev_billing_key_local`), наценку v1, фичу `llm.chat` и базовые маршруты с ценами (`google/gemini-2.5-flash`, `openrouter/openai/gpt-4o-mini`, `deepseek/deepseek-chat`, `deepseek/deepseek-reasoner`, `openai/gpt-4o-mini`, `anthropic/claude-sonnet-4-20250514`).
+2. Пропишите в корневом `.env`: `DEV_ACCOUNT_ENABLED=true`, `DEV_ACCOUNT_ID`, `DEV_PRODUCT_ID`, `BILLING_API_KEY=tyco_dev_billing_key_local`, произвольный локальный `GATEWAY_API_KEY` и нужные ключи провайдеров (например, `GEMINI_API_KEY` или `OPENROUTER_API_KEY`).
+3. Запустите `pnpm dev`. В `../tyco` добавьте провайдер `openaiCompatible` с `baseUrl: http://localhost:3011/api/v1`, ключом `GATEWAY_API_KEY` и моделью из `GET /api/v1/models` (например, `google/gemini-2.5-flash`). Вне production при отсутствии заголовка `X-Billing-Account-Id` шлюз автоматически использует `DEV_ACCOUNT_ID` и фичу `llm.chat`.

@@ -1,0 +1,302 @@
+import nock from "nock";
+import {
+  estimateOpenAiInputTokens,
+  formatOpenAiUsage,
+  mapFinishReason,
+  openAiChatRequestSchema,
+  toAiToolChoice,
+  toAiTools,
+  toModelMessages,
+  toProviderOptions,
+} from "../../apps/gateway/src/openai-chat.js";
+import {
+  inspectProviderResponse,
+  providerUsage,
+  tokenUsageToMetered,
+} from "../../apps/gateway/src/provider-usage.js";
+import { executeLlm, streamLlm } from "../../apps/gateway/src/generation.js";
+
+afterEach(() => {
+  nock.cleanAll();
+});
+
+test("converts OpenAI messages with system, images, tool_calls, and tool results", () => {
+  const parsed = openAiChatRequestSchema.parse({
+    model: "google/gemini-2.5-flash",
+    messages: [
+      { role: "system", content: "You are concise." },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "Describe this" },
+          {
+            type: "image_url",
+            image_url: { url: "data:image/png;base64,iVBORw0KGgo=" },
+          },
+        ],
+      },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          {
+            id: "call_1",
+            type: "function",
+            function: { name: "read_file", arguments: '{"path":"a.txt"}' },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        tool_call_id: "call_1",
+        content: "file contents",
+      },
+    ],
+    tools: [
+      {
+        type: "function",
+        function: {
+          name: "read_file",
+          description: "Read a local file",
+          parameters: {
+            type: "object",
+            properties: { path: { type: "string" } },
+            required: ["path"],
+          },
+        },
+      },
+    ],
+    tool_choice: { type: "function", function: { name: "read_file" } },
+    thinking: { type: "enabled" },
+  });
+
+  const { system, messages, hasImages } = toModelMessages(parsed.messages);
+  expect(system).toBe("You are concise.");
+  expect(hasImages).toBe(true);
+  expect(messages).toHaveLength(3);
+  expect(messages[1]).toEqual({
+    role: "assistant",
+    content: [
+      {
+        type: "tool-call",
+        toolCallId: "call_1",
+        toolName: "read_file",
+        input: { path: "a.txt" },
+      },
+    ],
+  });
+  expect(messages[2]).toEqual({
+    role: "tool",
+    content: [
+      {
+        type: "tool-result",
+        toolCallId: "call_1",
+        toolName: "read_file",
+        output: { type: "text", value: "file contents" },
+      },
+    ],
+  });
+
+  const tools = toAiTools(parsed.tools);
+  expect(tools && Object.keys(tools)).toEqual(["read_file"]);
+  expect(toAiToolChoice(parsed.tool_choice)).toEqual({
+    type: "tool",
+    toolName: "read_file",
+  });
+  expect(toProviderOptions("deepseek", parsed)).toEqual({
+    deepseek: { thinking: { type: "enabled" } },
+  });
+  expect(estimateOpenAiInputTokens(parsed)).toBeGreaterThan(2048);
+  expect(mapFinishReason("tool-calls")).toBe("tool_calls");
+  expect(
+    formatOpenAiUsage({
+      input_tokens: "10",
+      cached_input_tokens: "5",
+      output_tokens: "4",
+    }),
+  ).toEqual({
+    prompt_tokens: 15,
+    completion_tokens: 4,
+    total_tokens: 19,
+    prompt_tokens_details: { cached_tokens: 5 },
+  });
+});
+
+test("normalizes DeepSeek cache hits and SSE merged usage", async () => {
+  expect(
+    providerUsage("deepseek", {
+      prompt_tokens: 100,
+      completion_tokens: 20,
+      prompt_cache_hit_tokens: 40,
+    }).meters,
+  ).toEqual({
+    input_tokens: "60",
+    cached_input_tokens: "40",
+    output_tokens: "20",
+  });
+
+  expect(
+    tokenUsageToMetered("google", {
+      inputTokens: 50,
+      outputTokens: 12,
+      cachedInputTokens: 10,
+      reasoningTokens: 4,
+    }).meters,
+  ).toEqual({
+    input_tokens: "40",
+    output_tokens: "12",
+    cached_input_tokens: "10",
+  });
+
+  const encoder = new TextEncoder();
+  const sseChunks = [
+    'data: {"type":"message_start","message":{"usage":{"input_tokens":20,"cache_read_input_tokens":5}}}\n\n',
+    'data: {"type":"message_delta","us',
+    'age":{"output_tokens":7}}\n\n',
+    "data: [DONE]\n\n",
+  ];
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of sseChunks) controller.enqueue(encoder.encode(chunk));
+      controller.close();
+    },
+  });
+  let captured: Record<string, unknown> | undefined;
+  const inspected = await inspectProviderResponse(
+    new Response(body, {
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+    }),
+    (raw) => {
+      captured = raw;
+    },
+  );
+  // Drain the wrapped stream so flush() runs
+  await inspected.text();
+  expect(captured).toEqual({
+    input_tokens: 20,
+    cache_read_input_tokens: 5,
+    output_tokens: 7,
+  });
+  expect(providerUsage("anthropic", captured!).meters).toEqual({
+    input_tokens: "20",
+    output_tokens: "7",
+    cached_input_tokens: "5",
+  });
+});
+
+test("streams OpenRouter SSE chunks and captures actual usage.cost", async () => {
+  const sseBody = [
+    'data: {"id":"gen-1","object":"chat.completion.chunk","created":1,"model":"test/model","choices":[{"index":0,"delta":{"role":"assistant","content":"Hel"},"finish_reason":null}]}\n\n',
+    'data: {"id":"gen-1","object":"chat.completion.chunk","created":1,"model":"test/model","choices":[{"index":0,"delta":{"content":"lo"},"finish_reason":"stop"}]}\n\n',
+    'data: {"id":"gen-1","object":"chat.completion.chunk","created":1,"model":"test/model","choices":[],"usage":{"prompt_tokens":12,"completion_tokens":4,"total_tokens":16,"cost":0.000025}}\n\n',
+    "data: [DONE]\n\n",
+  ].join("");
+
+  const scope = nock("https://openrouter.ai")
+    .post("/api/v1/chat/completions")
+    .reply(200, sseBody, { "content-type": "text/event-stream" });
+
+  const captured: unknown[] = [];
+  const deltas: string[] = [];
+  const gen = streamLlm(
+    {
+      provider: "openrouter",
+      model: "test/model",
+      kind: "llm",
+      variant: "standard",
+    },
+    { messages: [{ role: "user", content: "Hi" }], maxOutputTokens: 50 },
+    { openrouter: "test-key" },
+    fetch,
+    async (usage) => {
+      captured.push(usage);
+    },
+  );
+
+  let finalUsage;
+  while (true) {
+    const next = await gen.next();
+    if (next.done) {
+      finalUsage = next.value;
+      break;
+    }
+    if (next.value.type === "text-delta") deltas.push(next.value.text);
+  }
+
+  expect(deltas.join("")).toBe("Hello");
+  expect(captured).toHaveLength(1);
+  expect(finalUsage?.providerCostNanos).toBe("25000");
+  expect(finalUsage?.meters).toEqual({
+    input_tokens: "12",
+    output_tokens: "4",
+  });
+  expect(scope.isDone()).toBe(true);
+});
+
+test("executes non-streaming tool calls and returns them without executing", async () => {
+  const scope = nock("https://api.openai.com")
+    .post("/v1/responses")
+    .reply(200, {
+      id: "resp_1",
+      object: "response",
+      created_at: 1,
+      status: "completed",
+      model: "gpt-4o-mini",
+      output: [
+        {
+          id: "fc_1",
+          type: "function_call",
+          call_id: "call_abc",
+          name: "lookup",
+          arguments: '{"q":"billing"}',
+          status: "completed",
+        },
+      ],
+      usage: {
+        input_tokens: 15,
+        output_tokens: 8,
+        total_tokens: 23,
+      },
+    });
+
+  const tools = toAiTools([
+    {
+      type: "function",
+      function: {
+        name: "lookup",
+        description: "Search docs",
+        parameters: {
+          type: "object",
+          properties: { q: { type: "string" } },
+          required: ["q"],
+        },
+      },
+    },
+  ]);
+
+  const result = await executeLlm(
+    {
+      provider: "openai",
+      model: "gpt-4o-mini",
+      kind: "llm",
+      variant: "standard",
+    },
+    {
+      messages: [{ role: "user", content: "Search billing" }],
+      tools,
+      maxOutputTokens: 100,
+    },
+    { openai: "test-key" },
+  );
+
+  expect(result.finishReason).toBe("tool-calls");
+  expect(result.toolCalls).toEqual([
+    { toolCallId: "call_abc", toolName: "lookup", args: { q: "billing" } },
+  ]);
+  expect(result.usage.meters).toEqual({
+    input_tokens: "15",
+    output_tokens: "8",
+  });
+  expect(scope.isDone()).toBe(true);
+});
