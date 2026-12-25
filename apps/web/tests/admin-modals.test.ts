@@ -4,7 +4,10 @@ import {
   adminEditFieldDefinitions,
   adminActionDefinitions,
 } from "../app/utils/admin-definitions";
-import { getFieldConfig } from "../app/utils/admin-field-config";
+import {
+  EMPTY_SELECT_VALUE,
+  getFieldConfig,
+} from "../app/utils/admin-field-config";
 
 describe("admin modals and entity mappings", () => {
   test("maps catalog sections to create actions", () => {
@@ -106,5 +109,25 @@ describe("admin modals and entity mappings", () => {
       { provider: "elevenlabs" },
     ).map((o) => o.value);
     expect(elevenlabsOpts).toEqual(["standard"]);
+  });
+
+  test("uses a non-empty sentinel value for optional defaultRouteId select option", () => {
+    const config = getFieldConfig("feature", "defaultRouteId");
+    expect(config.control).toBe("select");
+    expect(config.getCatalogOptions).toBeDefined();
+
+    const opts = config.getCatalogOptions!({
+      routes: [
+        {
+          id: "route-1",
+          provider: "openai",
+          model: "gpt-4o",
+          variant: "standard",
+          kind: "llm",
+        },
+      ],
+    });
+    expect(opts[0]).toEqual({ label: "—", value: EMPTY_SELECT_VALUE });
+    expect(opts.every((o) => o.value !== "")).toBe(true);
   });
 });

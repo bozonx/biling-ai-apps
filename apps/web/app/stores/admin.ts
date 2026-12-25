@@ -1,4 +1,5 @@
 import { defineStore } from "pinia";
+import { EMPTY_SELECT_VALUE } from "~/utils/admin-field-config";
 
 const TOKEN_KEY = "billing.adminToken";
 
@@ -139,7 +140,12 @@ export const useAdminStore = defineStore("admin", () => {
       const body: Record<string, unknown> = {};
       for (const field of fieldNames) {
         const val = fieldValues[field];
-        if (val === undefined || val === null || val === "") {
+        if (
+          val === undefined ||
+          val === null ||
+          val === "" ||
+          val === EMPTY_SELECT_VALUE
+        ) {
           continue;
         }
         body[field] = [
@@ -213,7 +219,12 @@ export const useAdminStore = defineStore("admin", () => {
       };
       for (const field of fieldNames) {
         const val = fieldValues[field];
-        if (val === undefined || val === null || val === "") {
+        if (
+          val === undefined ||
+          val === null ||
+          val === "" ||
+          val === EMPTY_SELECT_VALUE
+        ) {
           continue;
         }
         if (["isActive", "keepOnReadOnly"].includes(field)) {

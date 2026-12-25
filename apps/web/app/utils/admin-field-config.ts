@@ -1,3 +1,5 @@
+export const EMPTY_SELECT_VALUE = "__none__";
+
 export type AdminFieldControl =
   "text" | "number" | "select" | "multiselect" | "datetime" | "json";
 
@@ -241,7 +243,7 @@ export function getFieldConfig(
           value: r.id,
         }));
         if (field === "defaultRouteId") {
-          return [{ label: "—", value: "" }, ...options];
+          return [{ label: "—", value: EMPTY_SELECT_VALUE }, ...options];
         }
         return options;
       },
