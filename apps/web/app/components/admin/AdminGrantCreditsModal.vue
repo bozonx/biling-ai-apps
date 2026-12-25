@@ -139,7 +139,7 @@ async function onSubmit() {
       </UFormField>
 
       <UFormField :label="t('admin.fields.amountMilli')">
-        <AppNumberInput v-model="amountMilli" :min="1" :step="1000" required />
+        <AppNumberInput v-model="amountMilli" :min="1" :step="1" required />
       </UFormField>
 
       <div class="flex justify-end gap-2 pt-2">

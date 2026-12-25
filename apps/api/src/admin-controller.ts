@@ -161,6 +161,7 @@ const actionSchema = z.discriminatedUnion("action", [
     creditsMilli: amount,
     validityDays: z.number().int().min(1).default(365),
     visibility: z.enum(["public", "unlisted", "archived"]).default("public"),
+    display: z.record(z.string(), z.unknown()).optional(),
   }),
   z.object({
     action: z.literal("quotaKey"),
@@ -250,6 +251,7 @@ const actionSchema = z.discriminatedUnion("action", [
     creditsMilli: amount.optional(),
     validityDays: z.number().int().min(1).optional(),
     visibility: z.enum(["public", "unlisted", "archived"]).optional(),
+    display: z.record(z.string(), z.unknown()).optional(),
   }),
   z.object({
     action: z.literal("updateQuotaKey"),
@@ -970,6 +972,9 @@ export class AdminController {
               creditsMilli: BigInt(input.creditsMilli),
               validityDays: input.validityDays,
               visibility: input.visibility,
+              ...(input.display !== undefined
+                ? { display: input.display as Prisma.InputJsonValue }
+                : {}),
             },
           });
           break;
@@ -1105,6 +1110,9 @@ export class AdminController {
                 : {}),
               ...(input.visibility !== undefined
                 ? { visibility: input.visibility }
+                : {}),
+              ...(input.display !== undefined
+                ? { display: input.display as Prisma.InputJsonValue }
                 : {}),
             },
           });

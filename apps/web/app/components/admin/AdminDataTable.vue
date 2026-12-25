@@ -581,6 +581,21 @@ async function confirmDelete() {
                   </NuxtLink>
                   <span v-else>{{ formatAdminCell(row, col) }}</span>
                 </template>
+                <template
+                  v-else-if="['creditsMilli', 'amountMilli'].includes(col)"
+                >
+                  <span class="font-mono">
+                    {{
+                      (Number((row as any)[col] ?? 0) / 1000).toLocaleString(
+                        undefined,
+                        { maximumFractionDigits: 3 },
+                      )
+                    }}
+                  </span>
+                  <span class="text-xs text-muted ml-1">
+                    ({{ formatAdminCell(row, col) }})
+                  </span>
+                </template>
                 <template v-else-if="col === 'routeId'">
                   <NuxtLink
                     v-if="findRoute((row as any)[col])"

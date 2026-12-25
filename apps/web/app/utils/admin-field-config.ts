@@ -167,13 +167,13 @@ export function getFieldConfig(
     return { control: "number", min: 1, max: 120, step: 1 };
   }
   if (["creditsMilli", "amountMilli"].includes(field)) {
-    return { control: "number", min: 1, step: 1000 };
+    return { control: "number", min: 1, step: 1 };
   }
   if (["minChargeMilli", "max"].includes(field)) {
     return { control: "number", min: 0, step: 1 };
   }
   if (field === "creditValueMicros") {
-    return { control: "number", min: 1, step: 1000 };
+    return { control: "number", min: 1, step: 1 };
   }
   if (field === "per") {
     return { control: "number", min: 1, step: 1 };
@@ -183,6 +183,12 @@ export function getFieldConfig(
   }
   if (field === "validityDays") {
     return { control: "number", min: 1, step: 1, defaultValue: 365 };
+  }
+  if (field === "display") {
+    return {
+      control: "json",
+      template: { title: "", description: "" },
+    };
   }
   if (action === "price" && field === "unit") {
     return { control: "text", placeholder: "action", defaultValue: "action" };
