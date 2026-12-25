@@ -17,17 +17,17 @@ npx prisma deploy --help
 npx prisma dev --help
 ```
 
-| You want to | Run |
-|-------------|-----|
-| Deploy one service (no Composer config) | `npx prisma deploy`; it installs and builds first |
-| Deploy a preview environment | `npx prisma deploy --environment <name>` |
-| Deploy production | `npx prisma deploy` |
-| Deploy a Composer app with an `entry` | `npm run build && npx prisma deploy` (entry from `entry` in the `deploy` section, or `--entry module.ts`) |
-| Deploy a `config()` section given an object | `npx prisma deploy`; it builds each service |
-| Run a Composer app locally, no credentials | `npm run build && npx prisma dev` |
-| Deploy under another app name | `npx prisma deploy --name <name>` |
-| Write the outcome as JSON | `npx prisma deploy --report deploy-report.json` |
-| List what a Composer app deployed | `npx prisma deploy list --environment <name>` |
+| You want to                                 | Run                                                                                                       |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Deploy one service (no Composer config)     | `npx prisma deploy`; it installs and builds first                                                         |
+| Deploy a preview environment                | `npx prisma deploy --environment <name>`                                                                  |
+| Deploy production                           | `npx prisma deploy`                                                                                       |
+| Deploy a Composer app with an `entry`       | `npm run build && npx prisma deploy` (entry from `entry` in the `deploy` section, or `--entry module.ts`) |
+| Deploy a `config()` section given an object | `npx prisma deploy`; it builds each service                                                               |
+| Run a Composer app locally, no credentials  | `npm run build && npx prisma dev`                                                                         |
+| Deploy under another app name               | `npx prisma deploy --name <name>`                                                                         |
+| Write the outcome as JSON                   | `npx prisma deploy --report deploy-report.json`                                                           |
+| List what a Composer app deployed           | `npx prisma deploy list --environment <name>`                                                             |
 
 What `deploy` does depends on the repository:
 
@@ -61,10 +61,10 @@ The deploy finds the project in the workspace by the app's name and creates it i
 
 ## Credentials
 
-| Where | How |
-|-------|-----|
-| Workstation | `npx prisma auth login` once; later commands, including an agent's, reuse the stored session |
-| CI or headless | `PRISMA_SERVICE_TOKEN` (a workspace service token from Console settings) and `PRISMA_WORKSPACE_ID` |
+| Where                       | How                                                                                                                                                                     |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workstation                 | `npx prisma auth login` once; later commands, including an agent's, reuse the stored session                                                                            |
+| CI or headless              | `PRISMA_SERVICE_TOKEN` (a workspace service token from Console settings) and `PRISMA_WORKSPACE_ID`                                                                      |
 | Connected GitHub repository | Prisma Builds deploys every push; no credential in the repository. The `prisma/cloud-deploy-action` alternative uses OIDC. See [`deploy-on-push.md`](deploy-on-push.md) |
 
 A non-empty `PRISMA_SERVICE_TOKEN` takes priority over stored sessions. A set-but-empty value is an error. Never print the token; check presence with `test -n "${PRISMA_SERVICE_TOKEN:-}"`.
@@ -122,7 +122,8 @@ const result = await destroy({
   config: { value: prismaConfig.deploy, file: "prisma.config.ts" },
   environment: "pr-42",
 });
-if (!result.ok) throw new Error(`${result.failure.code}: ${result.failure.message}`);
+if (!result.ok)
+  throw new Error(`${result.failure.code}: ${result.failure.message}`);
 ```
 
 `config` is the `deploy` section (`prismaConfig.composer` if the app still uses the old name) and the file that declares it. Pass `entry` when the section has none, and `name` when the app was deployed with `--name`. Destroying an environment removes its resources, branch, and data; destroying production removes its resources and deletes the project once it is empty. To remove a whole app with every environment, use `npx prisma project delete <project-id> --confirm <project-id>`. Get the user's confirmation first.

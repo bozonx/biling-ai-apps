@@ -48,6 +48,16 @@ export const adminSectionColumns: Record<string, string[]> = {
     "keepOnReadOnly",
     "description",
   ],
+  quotaKeys: ["id", "productId", "key", "unit", "overPolicy"],
+  creditPacks: [
+    "id",
+    "productId",
+    "code",
+    "creditsMilli",
+    "validityDays",
+    "visibility",
+  ],
+  webhookEndpoints: ["id", "productId", "url", "events", "status", "createdAt"],
   audit: [
     "createdAt",
     "actorIdentityId",

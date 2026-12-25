@@ -12,28 +12,28 @@ Low-level deploy clients from the earlier flow create resources outside the depl
 
 ## Choose the Surface
 
-| Goal | Use |
-|------|-----|
-| Deploy or tear down an app | `prisma deploy`, or `deploy`/`destroy` from `@prisma/composer/control` for a Composer app |
-| Deploy from GitHub | Connect the repository (Prisma Builds), or deploy from your own CI with a service token ([`deploy-on-push.md`](deploy-on-push.md)) |
-| Read services, versions, builds, logs from your own tool | REST API |
-| A coding agent with its own credential and approval policy | [Agent enrollment](https://www.prisma.io/docs/prisma-compute/agent-enrollment) (REST API) |
+| Goal                                                       | Use                                                                                                                                |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Deploy or tear down an app                                 | `prisma deploy`, or `deploy`/`destroy` from `@prisma/composer/control` for a Composer app                                          |
+| Deploy from GitHub                                         | Connect the repository (Prisma Builds), or deploy from your own CI with a service token ([`deploy-on-push.md`](deploy-on-push.md)) |
+| Read services, versions, builds, logs from your own tool   | REST API                                                                                                                           |
+| A coding agent with its own credential and approval policy | [Agent enrollment](https://www.prisma.io/docs/prisma-compute/agent-enrollment) (REST API)                                          |
 
 ## REST API
 
 Base URL `https://api.prisma.io/v1`. The current OpenAPI document is at `https://api.prisma.io/v1/doc`; read it for exact payloads instead of copying shapes from memory. Authenticate with `Authorization: Bearer <workspace service token>` or an OAuth token. The Compute endpoints are marked experimental and can change.
 
-| Resource | Paths |
-|----------|-------|
-| Projects | `GET/POST /v1/projects`, `GET/PATCH/DELETE /v1/projects/{id}` |
-| Branches | `GET/POST /v1/projects/{projectId}/branches` (`gitName` filter), `GET/PATCH/DELETE /v1/branches/{branchId}` |
-| Services | `GET/POST /v1/services` (filter by `projectId`, `branchId`, `branchGitName`), `GET/PATCH/DELETE /v1/services/{serviceId}` |
+| Resource               | Paths                                                                                                                                                                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Projects               | `GET/POST /v1/projects`, `GET/PATCH/DELETE /v1/projects/{id}`                                                                                                                         |
+| Branches               | `GET/POST /v1/projects/{projectId}/branches` (`gitName` filter), `GET/PATCH/DELETE /v1/branches/{branchId}`                                                                           |
+| Services               | `GET/POST /v1/services` (filter by `projectId`, `branchId`, `branchGitName`), `GET/PATCH/DELETE /v1/services/{serviceId}`                                                             |
 | Versions (deployments) | `GET/POST /v1/services/{serviceId}/deployments`, `GET/DELETE /v1/deployments/{deploymentId}`, `POST /v1/deployments/{deploymentId}/start`, `POST /v1/deployments/{deploymentId}/stop` |
-| Promote and rollback | `POST /v1/services/{serviceId}/promote`, `POST /v1/services/{serviceId}/rollback` |
-| Logs | `GET /v1/deployments/{deploymentId}/logs` |
-| Builds | `GET/POST /v1/builds` (filter by `projectId`, `branchId`, `state`), `GET/PATCH /v1/builds/{buildId}` |
-| Domains | `GET/POST /v1/services/{serviceId}/domains`, `GET/DELETE /v1/domains/{domainId}`, `POST /v1/domains/{domainId}/retry` |
-| Environment variables | `GET/POST /v1/environment-variables` (filter by `projectId`, `class`, `key`, `branchId`), `GET/PATCH/DELETE /v1/environment-variables/{envVarId}` |
+| Promote and rollback   | `POST /v1/services/{serviceId}/promote`, `POST /v1/services/{serviceId}/rollback`                                                                                                     |
+| Logs                   | `GET /v1/deployments/{deploymentId}/logs`                                                                                                                                             |
+| Builds                 | `GET/POST /v1/builds` (filter by `projectId`, `branchId`, `state`), `GET/PATCH /v1/builds/{buildId}`                                                                                  |
+| Domains                | `GET/POST /v1/services/{serviceId}/domains`, `GET/DELETE /v1/domains/{domainId}`, `POST /v1/domains/{domainId}/retry`                                                                 |
+| Environment variables  | `GET/POST /v1/environment-variables` (filter by `projectId`, `class`, `key`, `branchId`), `GET/PATCH/DELETE /v1/environment-variables/{envVarId}`                                     |
 
 The `/v1/apps` paths (`/v1/apps`, `/v1/apps/{appId}/deployments`, `/promote`, `/rollback`, `/domains`) are deprecated. Use the `/v1/services` equivalents.
 
@@ -61,7 +61,8 @@ const result = await deploy({
   config: { value: prismaConfig.deploy, file: "prisma.config.ts" },
   environment: "pr-42",
 });
-if (!result.ok) throw new Error(`${result.failure.code}: ${result.failure.message}`);
+if (!result.ok)
+  throw new Error(`${result.failure.code}: ${result.failure.message}`);
 ```
 
 - Operations: `deploy`, `destroy`, `dev`, `log`. `config` is required: the `deploy` section (`prismaConfig.composer` under the old name) and its file. Composer 0.28.0 took `entry` and `stage` instead of `environment`. A successful `deploy` returns `{ summary, durationMs }` in `value`; since Composer 0.45.0 a failure is a `DeployFailure`, with `code` and `message`.

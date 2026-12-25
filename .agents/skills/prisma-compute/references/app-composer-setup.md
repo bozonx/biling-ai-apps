@@ -35,8 +35,18 @@ import { definePrismaConfig } from "prisma/config";
 
 export default definePrismaConfig({
   deploy: config("shop", {
-    api: service({ dir: "./api", install: "npm ci", build: "npm run build", start: "node dist/server.js" }),
-    web: service({ dir: "./web", install: "npm ci", build: "npm run build", start: "node dist/server.js" }),
+    api: service({
+      dir: "./api",
+      install: "npm ci",
+      build: "npm run build",
+      start: "node dist/server.js",
+    }),
+    web: service({
+      dir: "./web",
+      install: "npm ci",
+      build: "npm run build",
+      start: "node dist/server.js",
+    }),
   }),
 });
 ```
@@ -84,7 +94,10 @@ export default appRoot("my-app", ({ provision }) => {
 // prisma.config.ts
 import { defineConfig as composer } from "@prisma/composer/config";
 import { nodeBuild } from "@prisma/composer/node/control";
-import { prismaCloud, prismaState } from "@prisma/composer-prisma-cloud/control";
+import {
+  prismaCloud,
+  prismaState,
+} from "@prisma/composer-prisma-cloud/control";
 import { definePrismaConfig } from "prisma/config";
 
 export default definePrismaConfig({
@@ -176,16 +189,16 @@ Services written against Composer's API do not read `process.env`. Declare the s
 
 ## Porting From `prisma.compute.ts`
 
-| `prisma.compute.ts` field | Composer equivalent |
-|---------------------------|---------------------|
-| `app.name` / `apps.<key>` | `compute({ name })`; the root module name is the project name |
-| `framework`, `build.command` | Your own `build` script, run before `deploy` (a deploy without Composer runs it itself) |
-| `entry`, `build.outputDirectory`, `build.entrypoint` | `node({ module, entry })` or `node({ module, dir, entry })` pointing at built output, or `nextjs({ module, appDir })` |
-| `httpPort` | Removed. Listen on `service.port()` |
-| `env` file | Platform variables through `project variable add --file .env --group <name>`, declared with `variable()` in the root; a database becomes a declared dependency |
-| `region` | `prismaCloud({ region })`, used only when the first deploy creates the project |
-| `apps` (monorepo) | One `compute()` per deployable app, all provisioned in one `module.ts` |
-| `--branch <name>` on deploy | `deploy --environment <name>` |
+| `prisma.compute.ts` field                            | Composer equivalent                                                                                                                                            |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app.name` / `apps.<key>`                            | `compute({ name })`; the root module name is the project name                                                                                                  |
+| `framework`, `build.command`                         | Your own `build` script, run before `deploy` (a deploy without Composer runs it itself)                                                                        |
+| `entry`, `build.outputDirectory`, `build.entrypoint` | `node({ module, entry })` or `node({ module, dir, entry })` pointing at built output, or `nextjs({ module, appDir })`                                          |
+| `httpPort`                                           | Removed. Listen on `service.port()`                                                                                                                            |
+| `env` file                                           | Platform variables through `project variable add --file .env --group <name>`, declared with `variable()` in the root; a database becomes a declared dependency |
+| `region`                                             | `prismaCloud({ region })`, used only when the first deploy creates the project                                                                                 |
+| `apps` (monorepo)                                    | One `compute()` per deployable app, all provisioned in one `module.ts`                                                                                         |
+| `--branch <name>` on deploy                          | `deploy --environment <name>`                                                                                                                                  |
 
 A single app with no declared resources needs none of this table: delete the old files and deploy it as one service. Otherwise, delete `prisma.compute.ts`, the `compute:deploy` script, and the `@prisma/compute-sdk` dev dependency if nothing else imports it. `.prisma/cli/state.json` from the old CLI is no longer used.
 

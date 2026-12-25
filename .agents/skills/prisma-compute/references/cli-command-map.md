@@ -14,36 +14,36 @@ Verified with `prisma` 8.0.0-rc.43 and `@prisma/cli` 8.0.0-rc.43 (same commands;
 
 ## Which Binary Runs
 
-| Situation | Run |
-|-----------|-----|
+| Situation                                      | Run                                                           |
+| ---------------------------------------------- | ------------------------------------------------------------- |
 | Project with `prisma` 8.x in `devDependencies` | `npx prisma <command>` (or `bunx prisma`, `pnpm exec prisma`) |
-| No local `prisma`, or a Prisma 6/7 project | `npx @prisma/cli@latest <command>` |
+| No local `prisma`, or a Prisma 6/7 project     | `npx @prisma/cli@latest <command>`                            |
 
 A Prisma 6 or 7 `prisma` binary has no `auth`, `project`, `service`, `branch`, `build`, `git`, or `deploy` commands. In Prisma 7, `dev` starts a local Prisma Postgres server and `postgres` only links an existing database. `npx prisma --version` prints the version; `npx prisma --version --json` prints it as `result.version`.
 
 ## Commands
 
-| Command | Subcommands and flags | Notes |
-|---------|-----------------------|-------|
-| `auth` | `login`, `logout`, `whoami`, `workspace list`, `workspace use [id-or-name]`, `workspace logout <id-or-name>` | `login` opens a browser. `logout` ends every stored session |
-| `project` | `list`, `show [id-or-name]`, `create <name> [--region]`, `link [id-or-name]`, `rename <name>`, `delete <id-or-name>`, `transfer <id-or-name>` | `create` and `link` write `.prisma/local.json` and gitignore it |
-| `project variable` | `add [KEY=VALUE\|KEY]`, `update`, `delete <key>`, each with `--group <name>`; `list [--group] [--branch [--service]]`; `group list\|create\|update\|delete`; `--file <dotenv>` for `add`/`update` | Values are write-only. Replaces `project env` |
-| `project env` | `add`, `update`, `list`, `delete <key>`; scope with `--role production\|preview` or `--branch <git-name>` | Soon deprecated; runs warn `PROJECT.ENV_SOON_DEPRECATED` (`PROJECT.ENV_OVERRIDE_SOON_DEPRECATED` for `--branch`, which writes branch overrides that are being removed) |
-| `postgres` | `list`, `show`, `create <name> [--region] [--branch]`, `usage`, `delete`, `pitr show\|restore`, `backup list\|restore`, `connection list\|create\|rotate\|delete` | Connection URLs print once. `pitr restore <database> --to <time> --name <new>` restores into a new database |
-| `bucket` | `list`, `create [--name] [--branch]`, `delete <bucket-id>`, `key list\|create <bucket-id>`, `key delete <bucket-id> <key-id>` | Keys print once |
-| `branch` | `list` | No create or delete |
-| `build` | `list [--state] [--limit]`, `logs [build] [--tail] [--errors]` | `list` shows Prisma Builds and workflow runs; `logs` reads only GitHub Actions runs |
-| `git` | `connect [git-url]`, `disconnect` | `connect` links with Prisma Builds. It needs a browser only while the Prisma GitHub App does not cover the repository |
-| `service` | `list`, `create <name> [--region] [--branch]`, `show [service]`, `open [service]`, `logs [service]`, `delete [service]` | `--project`, `--branch` on each. A service is an id, a name, or an address such as `@shop.api` or `@pr-42:shop.api` |
-| `service version` | `list <service>`, `show <id>`, `promote <id>`, `rollback <service> [--to <id>]`, `start <id>`, `stop <id>`, `delete <id>` | Version ids look like `cpv_...` |
-| `service domain` | `add`, `show`, `wait [--timeout]`, `retry`, `delete`, each `<hostname> --service <service>` | Production branch only |
-| `deploy` | `--entry <path>`, `--name`, `--environment <name>`, `--report <path>`, `--build-id <id>` | No Composer config: deploys one service and runs install and build. Composer app: deploys the module named by `entry` or `--entry`, and does not run your build script |
-| `deploy list` | `--entry`, `--name`, `--environment` | What the last deploy of a Composer app recorded, with platform ids and URLs |
-| `emulator list` | | The local emulators `prisma dev` shares across apps |
-| `dev` | `--entry <path>`, `--name`, `--environment`, `--fresh`, `--detach` | Composer app only, local, no credentials. `dev url <address>`, `dev stop` |
-| `init` | `--skills <agents>`, `--postinstall/--no-postinstall` | Local only; never edits an existing `prisma.config.ts` |
-| `skills` | `sync [--disable\|--enable]`, `list` | Copies package-shipped skills |
-| `feedback <message>` | `--email <address>` | Anonymous unless `--email` |
+| Command              | Subcommands and flags                                                                                                                                                                             | Notes                                                                                                                                                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auth`               | `login`, `logout`, `whoami`, `workspace list`, `workspace use [id-or-name]`, `workspace logout <id-or-name>`                                                                                      | `login` opens a browser. `logout` ends every stored session                                                                                                            |
+| `project`            | `list`, `show [id-or-name]`, `create <name> [--region]`, `link [id-or-name]`, `rename <name>`, `delete <id-or-name>`, `transfer <id-or-name>`                                                     | `create` and `link` write `.prisma/local.json` and gitignore it                                                                                                        |
+| `project variable`   | `add [KEY=VALUE\|KEY]`, `update`, `delete <key>`, each with `--group <name>`; `list [--group] [--branch [--service]]`; `group list\|create\|update\|delete`; `--file <dotenv>` for `add`/`update` | Values are write-only. Replaces `project env`                                                                                                                          |
+| `project env`        | `add`, `update`, `list`, `delete <key>`; scope with `--role production\|preview` or `--branch <git-name>`                                                                                         | Soon deprecated; runs warn `PROJECT.ENV_SOON_DEPRECATED` (`PROJECT.ENV_OVERRIDE_SOON_DEPRECATED` for `--branch`, which writes branch overrides that are being removed) |
+| `postgres`           | `list`, `show`, `create <name> [--region] [--branch]`, `usage`, `delete`, `pitr show\|restore`, `backup list\|restore`, `connection list\|create\|rotate\|delete`                                 | Connection URLs print once. `pitr restore <database> --to <time> --name <new>` restores into a new database                                                            |
+| `bucket`             | `list`, `create [--name] [--branch]`, `delete <bucket-id>`, `key list\|create <bucket-id>`, `key delete <bucket-id> <key-id>`                                                                     | Keys print once                                                                                                                                                        |
+| `branch`             | `list`                                                                                                                                                                                            | No create or delete                                                                                                                                                    |
+| `build`              | `list [--state] [--limit]`, `logs [build] [--tail] [--errors]`                                                                                                                                    | `list` shows Prisma Builds and workflow runs; `logs` reads only GitHub Actions runs                                                                                    |
+| `git`                | `connect [git-url]`, `disconnect`                                                                                                                                                                 | `connect` links with Prisma Builds. It needs a browser only while the Prisma GitHub App does not cover the repository                                                  |
+| `service`            | `list`, `create <name> [--region] [--branch]`, `show [service]`, `open [service]`, `logs [service]`, `delete [service]`                                                                           | `--project`, `--branch` on each. A service is an id, a name, or an address such as `@shop.api` or `@pr-42:shop.api`                                                    |
+| `service version`    | `list <service>`, `show <id>`, `promote <id>`, `rollback <service> [--to <id>]`, `start <id>`, `stop <id>`, `delete <id>`                                                                         | Version ids look like `cpv_...`                                                                                                                                        |
+| `service domain`     | `add`, `show`, `wait [--timeout]`, `retry`, `delete`, each `<hostname> --service <service>`                                                                                                       | Production branch only                                                                                                                                                 |
+| `deploy`             | `--entry <path>`, `--name`, `--environment <name>`, `--report <path>`, `--build-id <id>`                                                                                                          | No Composer config: deploys one service and runs install and build. Composer app: deploys the module named by `entry` or `--entry`, and does not run your build script |
+| `deploy list`        | `--entry`, `--name`, `--environment`                                                                                                                                                              | What the last deploy of a Composer app recorded, with platform ids and URLs                                                                                            |
+| `emulator list`      |                                                                                                                                                                                                   | The local emulators `prisma dev` shares across apps                                                                                                                    |
+| `dev`                | `--entry <path>`, `--name`, `--environment`, `--fresh`, `--detach`                                                                                                                                | Composer app only, local, no credentials. `dev url <address>`, `dev stop`                                                                                              |
+| `init`               | `--skills <agents>`, `--postinstall/--no-postinstall`                                                                                                                                             | Local only; never edits an existing `prisma.config.ts`                                                                                                                 |
+| `skills`             | `sync [--disable\|--enable]`, `list`                                                                                                                                                              | Copies package-shipped skills                                                                                                                                          |
+| `feedback <message>` | `--email <address>`                                                                                                                                                                               | Anonymous unless `--email`                                                                                                                                             |
 
 `contract`, `db`, `migration`, `orm`, `lsp`, `studio`, and `telemetry` belong to Prisma ORM and the CLI itself; they are outside this skill.
 
@@ -67,7 +67,26 @@ Without `--json`, a piped command prints tab-separated data lines to stdout, not
 Most commands print exactly one JSON object, the envelope:
 
 ```json
-{"formatVersion":1,"ok":false,"commandId":"","exitCode":2,"error":{"code":"CLI.UNKNOWN_COMMAND","severity":"error","summary":"No command registered for `app`","nextActions":[{"kind":"run-command","label":"List every command","command":"prisma --help"}]},"diagnostics":[],"nextActions":[]}
+{
+  "formatVersion": 1,
+  "ok": false,
+  "commandId": "",
+  "exitCode": 2,
+  "error": {
+    "code": "CLI.UNKNOWN_COMMAND",
+    "severity": "error",
+    "summary": "No command registered for `app`",
+    "nextActions": [
+      {
+        "kind": "run-command",
+        "label": "List every command",
+        "command": "prisma --help"
+      }
+    ]
+  },
+  "diagnostics": [],
+  "nextActions": []
+}
 ```
 
 Read JSON from stdout only: notices (telemetry, out-of-date skills) go to stderr, so do not pipe `2>&1` into `jq`. On success, `ok` is `true` and `result` holds the data; read it with `jq '.result'`. A platform list's `result` (`project list`, `branch list`, `service list` and the like) is `{context, items, count}`: `items` holds the resources, `context` the project (and branch) they belong to. Related resources are objects such as `branch: {id, name}`. Warnings are in `diagnostics`. On failure, branch on `error.code`; codes are a stable contract and messages are not.
@@ -80,20 +99,20 @@ Example: `npx prisma branch list --json | jq -r '.result.items[] | select(.role 
 
 Codes you will meet:
 
-| Code | Meaning |
-|------|---------|
-| `CLI.UNKNOWN_COMMAND` | The command does not exist in this CLI version |
-| `CLI.INVALID_ARGUMENTS` | Unknown flag or bad argument |
-| `CLI.COMMAND_MOVED` | A renamed command or flag, such as `--stage`; `nextActions` names the replacement |
-| `CLI.CONSENT_REQUIRED` | A destructive action needs `--confirm <token>` |
-| `CLI.INTERACTION_REQUIRED` | The command needs an interactive terminal (`git connect`, `auth login`) |
-| `CLI.CREDENTIALS_REQUIRED` | No stored session and no `PRISMA_SERVICE_TOKEN` |
-| `PROJECT.SETUP_REQUIRED` | No `--project` and no `.prisma/local.json` link |
-| `SERVICE.TARGET_REQUIRED` | The service argument is missing |
-| `SERVICE.NO_PREVIOUS_VERSION` | `rollback` without `--to` found nothing to roll back to |
-| `CLI.CONFIG_UNREADABLE` | `prisma.config.ts` failed to evaluate (often an `effect` version conflict) |
+| Code                                                           | Meaning                                                                                                             |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `CLI.UNKNOWN_COMMAND`                                          | The command does not exist in this CLI version                                                                      |
+| `CLI.INVALID_ARGUMENTS`                                        | Unknown flag or bad argument                                                                                        |
+| `CLI.COMMAND_MOVED`                                            | A renamed command or flag, such as `--stage`; `nextActions` names the replacement                                   |
+| `CLI.CONSENT_REQUIRED`                                         | A destructive action needs `--confirm <token>`                                                                      |
+| `CLI.INTERACTION_REQUIRED`                                     | The command needs an interactive terminal (`git connect`, `auth login`)                                             |
+| `CLI.CREDENTIALS_REQUIRED`                                     | No stored session and no `PRISMA_SERVICE_TOKEN`                                                                     |
+| `PROJECT.SETUP_REQUIRED`                                       | No `--project` and no `.prisma/local.json` link                                                                     |
+| `SERVICE.TARGET_REQUIRED`                                      | The service argument is missing                                                                                     |
+| `SERVICE.NO_PREVIOUS_VERSION`                                  | `rollback` without `--to` found nothing to roll back to                                                             |
+| `CLI.CONFIG_UNREADABLE`                                        | `prisma.config.ts` failed to evaluate (often an `effect` version conflict)                                          |
 | `DEPLOY.SERVICE_INSTALL_FAILED`, `DEPLOY.SERVICE_BUILD_FAILED` | A deploy without Composer ran the install or build command and it failed; `meta.output` holds the end of its output |
-| `DEPLOY.SERVICE_NO_START` | A deploy without Composer found no way to start the service |
+| `DEPLOY.SERVICE_NO_START`                                      | A deploy without Composer found no way to start the service                                                         |
 
 The last line of `deploy --json` holds `envelope.result`: `app.name`, `environment`, and `nodes[]`, each with an `address` (such as `my-app.web`) and `entities[]`. Each entity has `kind` (`compute-service`, `postgres-database`, `bucket`, `public-url`; expect others), `id`, and, when public, `url`. A deploy without Composer reports its one service the same way, at `<name>.web`. The `--report` file (version 3) has the same `app`, `environment` and `nodes`, plus `outcome` and, on failure, `failure.code`.
 
@@ -110,23 +129,23 @@ Environment variables the CLI reads for the Platform: `PRISMA_SERVICE_TOKEN` (ov
 
 These commands stop at a consent prompt. In a non-interactive run, pass the token with `--confirm`; `--yes` fails with `CLI.CONSENT_REQUIRED`.
 
-| Command | Token |
-|---------|-------|
-| `project delete <project>` | Project id |
-| `project transfer <project>` | Project id |
-| `postgres delete <database>` | Database id |
-| `postgres backup restore <database> --backup <id>` | Target database id |
-| `postgres connection rotate <connection-id>` | Connection id |
-| `postgres connection delete <connection-id>` | Connection id |
-| `bucket delete <bucket-id>` | Bucket id |
-| `bucket key delete <bucket-id> <key-id>` | Key id |
-| `project variable delete <key> --group <name>` | Key |
-| `project variable group delete <name>` | Group name |
-| `project env delete <key>` | Key |
-| `service delete <service>` | Service name |
-| `service version delete <version-id>` | Version id |
-| `service version rollback <service> --to <version-id>` | Target version id |
-| `service domain delete <hostname>` | Hostname |
+| Command                                                | Token              |
+| ------------------------------------------------------ | ------------------ |
+| `project delete <project>`                             | Project id         |
+| `project transfer <project>`                           | Project id         |
+| `postgres delete <database>`                           | Database id        |
+| `postgres backup restore <database> --backup <id>`     | Target database id |
+| `postgres connection rotate <connection-id>`           | Connection id      |
+| `postgres connection delete <connection-id>`           | Connection id      |
+| `bucket delete <bucket-id>`                            | Bucket id          |
+| `bucket key delete <bucket-id> <key-id>`               | Key id             |
+| `project variable delete <key> --group <name>`         | Key                |
+| `project variable group delete <name>`                 | Group name         |
+| `project env delete <key>`                             | Key                |
+| `service delete <service>`                             | Service name       |
+| `service version delete <version-id>`                  | Version id         |
+| `service version rollback <service> --to <version-id>` | Target version id  |
+| `service domain delete <hostname>`                     | Hostname           |
 
 ```bash
 npx prisma service version rollback api --project my-app --to cpv_123 --confirm cpv_123 --json

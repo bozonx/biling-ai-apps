@@ -193,6 +193,9 @@ const actionSchema = z.discriminatedUnion("action", [
     id,
     name: name.optional(),
     status: z.enum(["active", "disabled"]).optional(),
+    lateCommitWindowSec: z.number().int().min(0).optional(),
+    settings: z.record(z.string(), z.unknown()).optional(),
+    display: z.record(z.string(), z.unknown()).optional(),
   }),
   z.object({
     action: z.literal("updatePlan"),
@@ -435,6 +438,9 @@ export class AdminController {
       tasks,
       limitPolicies,
       entitlementKeys,
+      quotaKeys,
+      creditPacks,
+      webhookEndpoints,
     ] = await Promise.all([
       this.db.product.findMany({ take: 100, orderBy: { createdAt: "desc" } }),
       this.db.productFeature.findMany({ take: 100 }),
@@ -469,6 +475,27 @@ export class AdminController {
         take: 200,
         orderBy: { key: "asc" },
       }),
+      this.db.productQuotaKey.findMany({
+        take: 200,
+        orderBy: { key: "asc" },
+      }),
+      this.db.creditPack.findMany({
+        take: 200,
+        orderBy: { code: "asc" },
+      }),
+      this.db.productWebhookEndpoint.findMany({
+        take: 200,
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          productId: true,
+          url: true,
+          events: true,
+          status: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      }),
     ]);
     return json({
       products,
@@ -485,6 +512,9 @@ export class AdminController {
       tasks,
       limitPolicies,
       entitlementKeys,
+      quotaKeys,
+      creditPacks,
+      webhookEndpoints,
     });
   }
   @Post("catalog")
@@ -747,6 +777,15 @@ export class AdminController {
             data: {
               ...(input.name ? { name: input.name } : {}),
               ...(input.status ? { status: input.status } : {}),
+              ...(input.lateCommitWindowSec !== undefined
+                ? { lateCommitWindowSec: input.lateCommitWindowSec }
+                : {}),
+              ...(input.settings !== undefined
+                ? { settings: input.settings as Prisma.InputJsonValue }
+                : {}),
+              ...(input.display !== undefined
+                ? { display: input.display as Prisma.InputJsonValue }
+                : {}),
             },
           });
           break;

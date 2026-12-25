@@ -66,13 +66,13 @@ export default definePrismaConfig({
 });
 ```
 
-| Field | Meaning |
-|-------|---------|
-| `install` | The install command |
-| `build` | The build command; `null` skips the build |
-| `start` | The command that starts the server |
-| `static` | A folder of static files to serve, in place of `start` |
-| `port` | The port the server listens on; without it, the server reads `PORT` |
+| Field     | Meaning                                                             |
+| --------- | ------------------------------------------------------------------- |
+| `install` | The install command                                                 |
+| `build`   | The build command; `null` skips the build                           |
+| `start`   | The command that starts the server                                  |
+| `static`  | A folder of static files to serve, in place of `start`              |
+| `port`    | The port the server listens on; without it, the server reads `PORT` |
 
 No way to start the service stops the deploy with `DEPLOY.SERVICE_NO_START` before anything is created. A failed install or build stops it too: with `DEPLOY.SERVICE_INSTALL_FAILED` or `DEPLOY.SERVICE_BUILD_FAILED` (whose `meta.output` holds the end of the command's output) when the CLI builds the folder to find the start command, otherwise with Composer's deploy error, which prints the command's output. Run the same command locally to fix it.
 
@@ -133,6 +133,7 @@ When there is no setup pull request, write these, then apply fixes 1 to 6.
 
   Leave the region for the user (`prismaCloud({ region })` or `PRISMA_REGION`); see
   `app-region`.
+
 - `module.mjs`, which provisions the database from the same contract the service uses:
 
   ```javascript
@@ -141,7 +142,13 @@ When there is no setup pull request, write these, then apply fixes 1 to 6.
   import web, { data } from "./dist/service.mjs";
 
   export default module("<app name>", ({ provision }) => {
-    const database = provision(postgres({ name: "database", contract: data, config: "prisma.config.ts" }));
+    const database = provision(
+      postgres({
+        name: "database",
+        contract: data,
+        config: "prisma.config.ts",
+      }),
+    );
     provision(web, { deps: { db: database } });
   });
   ```
@@ -169,11 +176,17 @@ When there is no setup pull request, write these, then apply fixes 1 to 6.
    export default compute({
      name: "<keep the name the setup wrote>",
      deps: { db: postgres(data) },
-     build: node({ module: import.meta.url, dir: ".", entry: "server.js", dependencies: "external" }),
+     build: node({
+       module: import.meta.url,
+       dir: ".",
+       entry: "server.js",
+       dependencies: "external",
+     }),
    });
    ```
 
    In `module.mjs`, import `./dist/service.mjs` instead of `./service.mjs`.
+
 2. **Check `entry`.** The setup guesses it and can be wrong (it wrote `index.js` for an app
    whose `npm start` runs `server.js`); it is the file in `dist/` that `npm start` runs.
 3. **`dependencies: "external"`.** `tsc` does not bundle, so the deploy must ship `node_modules`
@@ -196,6 +209,7 @@ When there is no setup pull request, write these, then apply fixes 1 to 6.
      empty.
    - A seed script must not import `db.ts`. Keep its own `postgres({ contract, url })` client,
      and seed with `DATABASE_URL="$(npx prisma dev url database)" npx tsx prisma/seed.ts`.
+
 5. **Ship runtime files.** Copy `views/`, `public/` or similar into `dist/` in `build`
    (`tsc && cp -R views public dist/`) and resolve them from `__dirname`. Otherwise every
    rendered page fails with `Failed to lookup view`.
@@ -204,9 +218,12 @@ When there is no setup pull request, write these, then apply fixes 1 to 6.
 
    ```typescript
    // src/service.mts: add to compute({ ... })
-   input: type({ sessionSecret: secretString() }), // type from "arktype", secretString from "@prisma/composer/arktype"
-   // module.mjs: envSecret from "@prisma/composer-prisma-cloud"
-   provision(web, { deps: { db: database }, input: { sessionSecret: envSecret("SESSION_SECRET") } });
+   input: (type({ sessionSecret: secretString() }), // type from "arktype", secretString from "@prisma/composer/arktype"
+     // module.mjs: envSecret from "@prisma/composer-prisma-cloud"
+     provision(web, {
+       deps: { db: database },
+       input: { sessionSecret: envSecret("SESSION_SECRET") },
+     }));
    // src/server.ts
    const SESSION_SECRET = service.input().sessionSecret.expose();
    ```

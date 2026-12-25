@@ -26,27 +26,27 @@ The installed packages ship their own agent skills, matched to the installed ver
 
 The Compute CLI from before Composer is gone. Its commands fail with `CLI.UNKNOWN_COMMAND` (removed flags with `CLI.INVALID_ARGUMENTS` or `CLI.COMMAND_MOVED`), its config files are not read, and its environment variables are ignored:
 
-| Removed | Use instead |
-|---------|-------------|
-| `@prisma/cli app deploy`, `app build`, `app run` | `npx prisma deploy`: without a Composer configuration it installs, builds and starts the app itself. A Composer app runs its build script first, and `npx prisma dev` runs it locally |
-| `prisma.compute.ts`, `prisma.compute.json`, `defineComputeConfig` | Nothing for one service (an optional `service` section in `prisma.config.ts`); `module.ts` and a `service.ts` per server for a Composer app |
-| `init` writing a compute config | `npx prisma init` now writes a `prisma.config.ts` with only a `skills` section, adds `prisma` as a dev dependency, and syncs skills |
-| `compute:deploy` script | `npx prisma deploy`, or the `deploy` script current `create-prisma` generates |
-| `app deploy --branch <name>` | `npx prisma deploy --environment <name>` |
-| `app deploy --prod`, `--no-promote`, `app promote` | No `--environment` deploys production; `service version promote <version-id>` |
-| `prisma deploy module.ts`, `prisma dev module.ts` (positional entry) | `entry: "./module.ts"` in the `deploy` section, or `--entry module.ts`. A positional entry fails with `CLI.INVALID_ARGUMENTS` |
-| `prisma deploy --stage <name>` | `--environment <name>`. `--stage` fails with `CLI.COMMAND_MOVED` |
-| `app show`, `app open`, `app list-deploys`, `app show-deploy` | `service show <service>`, `service open <service>`, `service version list <service>`, `service version show <version-id>` |
-| `app logs` | `service logs <service>` |
-| `app rollback --to <id> --yes` | `service version rollback <service> --to <id> --confirm <id>` |
-| `app domain ...` | `service domain ... --service <service>` |
-| `app remove` | Remove the `provision()` from `module.ts` and deploy, or `service delete <service> --confirm <service>` |
-| `database ...` | `postgres ...` |
-| `project env remove` | `project variable delete <key> --group <name> --confirm <key>` (`project env delete` still works and is soon deprecated) |
-| `auth logout --workspace <id>` | `auth workspace logout <id>` |
-| `agent install`, `agent update`, `agent status` | `npx skills add prisma/skills --skill prisma-compute`; `npx prisma skills sync` for package skills |
-| `PRISMA_PROJECT_ID`, `PRISMA_APP_ID`, `PRISMA_SERVICE_ID` | `--project <id-or-name>`, the service as a positional argument, and `.prisma/local.json` from `project link` |
-| `/v1/apps` REST endpoints | `/v1/services` (the `/v1/apps` paths are deprecated) |
+| Removed                                                              | Use instead                                                                                                                                                                           |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@prisma/cli app deploy`, `app build`, `app run`                     | `npx prisma deploy`: without a Composer configuration it installs, builds and starts the app itself. A Composer app runs its build script first, and `npx prisma dev` runs it locally |
+| `prisma.compute.ts`, `prisma.compute.json`, `defineComputeConfig`    | Nothing for one service (an optional `service` section in `prisma.config.ts`); `module.ts` and a `service.ts` per server for a Composer app                                           |
+| `init` writing a compute config                                      | `npx prisma init` now writes a `prisma.config.ts` with only a `skills` section, adds `prisma` as a dev dependency, and syncs skills                                                   |
+| `compute:deploy` script                                              | `npx prisma deploy`, or the `deploy` script current `create-prisma` generates                                                                                                         |
+| `app deploy --branch <name>`                                         | `npx prisma deploy --environment <name>`                                                                                                                                              |
+| `app deploy --prod`, `--no-promote`, `app promote`                   | No `--environment` deploys production; `service version promote <version-id>`                                                                                                         |
+| `prisma deploy module.ts`, `prisma dev module.ts` (positional entry) | `entry: "./module.ts"` in the `deploy` section, or `--entry module.ts`. A positional entry fails with `CLI.INVALID_ARGUMENTS`                                                         |
+| `prisma deploy --stage <name>`                                       | `--environment <name>`. `--stage` fails with `CLI.COMMAND_MOVED`                                                                                                                      |
+| `app show`, `app open`, `app list-deploys`, `app show-deploy`        | `service show <service>`, `service open <service>`, `service version list <service>`, `service version show <version-id>`                                                             |
+| `app logs`                                                           | `service logs <service>`                                                                                                                                                              |
+| `app rollback --to <id> --yes`                                       | `service version rollback <service> --to <id> --confirm <id>`                                                                                                                         |
+| `app domain ...`                                                     | `service domain ... --service <service>`                                                                                                                                              |
+| `app remove`                                                         | Remove the `provision()` from `module.ts` and deploy, or `service delete <service> --confirm <service>`                                                                               |
+| `database ...`                                                       | `postgres ...`                                                                                                                                                                        |
+| `project env remove`                                                 | `project variable delete <key> --group <name> --confirm <key>` (`project env delete` still works and is soon deprecated)                                                              |
+| `auth logout --workspace <id>`                                       | `auth workspace logout <id>`                                                                                                                                                          |
+| `agent install`, `agent update`, `agent status`                      | `npx skills add prisma/skills --skill prisma-compute`; `npx prisma skills sync` for package skills                                                                                    |
+| `PRISMA_PROJECT_ID`, `PRISMA_APP_ID`, `PRISMA_SERVICE_ID`            | `--project <id-or-name>`, the service as a positional argument, and `.prisma/local.json` from `project link`                                                                          |
+| `/v1/apps` REST endpoints                                            | `/v1/services` (the `/v1/apps` paths are deprecated)                                                                                                                                  |
 
 A repository with `prisma.compute.ts` or a `compute:deploy` script was set up for the removed flow. Delete those and deploy with `npx prisma deploy`, or port it to Composer ([`app-composer-setup.md`](references/app-composer-setup.md)) when it has several services, instead of running the old commands.
 
@@ -63,15 +63,15 @@ A repository with `prisma.compute.ts` or a `compute:deploy` script was set up fo
 
 ## Rule Categories by Priority
 
-| Priority | Category | Impact | Prefix |
-|----------|----------|--------|--------|
-| 1 | CLI surface | CRITICAL | `cli-` |
-| 2 | App declaration | CRITICAL | `app-` |
-| 3 | Runtime | CRITICAL | `runtime-` |
-| 4 | Deploy | HIGH | `deploy-` |
-| 5 | Operations | HIGH | `ops-` |
-| 6 | Debugging | HIGH | `debug-` |
-| 7 | Automation | MEDIUM | `automation-` |
+| Priority | Category        | Impact   | Prefix        |
+| -------- | --------------- | -------- | ------------- |
+| 1        | CLI surface     | CRITICAL | `cli-`        |
+| 2        | App declaration | CRITICAL | `app-`        |
+| 3        | Runtime         | CRITICAL | `runtime-`    |
+| 4        | Deploy          | HIGH     | `deploy-`     |
+| 5        | Operations      | HIGH     | `ops-`        |
+| 6        | Debugging       | HIGH     | `debug-`      |
+| 7        | Automation      | MEDIUM   | `automation-` |
 
 ## Quick Reference
 

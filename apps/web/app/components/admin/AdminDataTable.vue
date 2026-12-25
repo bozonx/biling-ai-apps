@@ -11,6 +11,7 @@ const props = withDefaults(
     section: string;
     rows?: unknown[];
     columns?: string[];
+    hideColumns?: string[];
     title?: string;
     createAction?: string;
     defaultValues?: Record<string, any>;
@@ -22,6 +23,7 @@ const props = withDefaults(
   {
     rows: undefined,
     columns: undefined,
+    hideColumns: undefined,
     title: undefined,
     createAction: undefined,
     defaultValues: undefined,
@@ -32,8 +34,15 @@ const props = withDefaults(
   },
 );
 
-const { t } = useI18n();
+const { t, te } = useI18n();
 const admin = useAdminStore();
+
+function formatEnum(value: unknown): string {
+  const str = String(value ?? "");
+  if (!str) return "";
+  const key = `admin.enums.${str}`;
+  return te(key) ? t(key) : str;
+}
 
 const effectiveRows = computed(() => {
   if (props.rows !== undefined) return props.rows;
@@ -41,8 +50,13 @@ const effectiveRows = computed(() => {
 });
 
 const effectiveColumns = computed(() => {
-  if (props.columns !== undefined) return props.columns;
-  return adminSectionColumns[props.section] ?? [];
+  const base =
+    props.columns !== undefined
+      ? props.columns
+      : (adminSectionColumns[props.section] ?? []);
+  if (!props.hideColumns?.length) return base;
+  const hidden = new Set(props.hideColumns);
+  return base.filter((col) => !hidden.has(col));
 });
 
 const sectionTitle = computed(() => {
@@ -371,12 +385,8 @@ async function confirmDelete() {
                   >
                     {{
                       col === "isActive"
-                        ? (row as any)[col]
-                          ? "active"
-                          : "inactive"
-                        : (row as any)[col]
-                          ? "true"
-                          : "false"
+                        ? formatEnum((row as any)[col] ? "active" : "inactive")
+                        : formatEnum((row as any)[col] ? "true" : "false")
                     }}
                   </UBadge>
                 </template>
@@ -396,8 +406,47 @@ async function confirmDelete() {
                     variant="subtle"
                     size="xs"
                   >
-                    {{ (row as any)[col] }}
+                    {{ formatEnum((row as any)[col]) }}
                   </UBadge>
+                </template>
+                <template
+                  v-else-if="
+                    [
+                      'pricing',
+                      'kind',
+                      'visibility',
+                      'type',
+                      'merge',
+                      'window',
+                    ].includes(col)
+                  "
+                >
+                  <span class="font-sans">
+                    {{ formatEnum((row as any)[col]) }}
+                  </span>
+                </template>
+                <template
+                  v-else-if="
+                    ['productScope', 'events', 'scopes', 'enumValues'].includes(
+                      col,
+                    ) && Array.isArray((row as any)[col])
+                  "
+                >
+                  <div
+                    v-if="((row as any)[col] as unknown[]).length > 0"
+                    class="flex flex-wrap gap-1"
+                  >
+                    <UBadge
+                      v-for="(item, itemIdx) in (row as any)[col]"
+                      :key="itemIdx"
+                      color="neutral"
+                      variant="subtle"
+                      size="xs"
+                    >
+                      {{ String(item) }}
+                    </UBadge>
+                  </div>
+                  <span v-else class="text-muted">—</span>
                 </template>
                 <template
                   v-else-if="
