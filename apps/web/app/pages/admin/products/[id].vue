@@ -275,39 +275,15 @@ async function confirmToggleStatus() {
 <template>
   <div class="space-y-6">
     <!-- Breadcrumbs / Top navigation bar -->
-    <div
-      class="flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-    >
-      <div class="flex items-center gap-2 text-sm">
-        <UButton
-          to="/admin/products"
-          color="neutral"
-          variant="ghost"
-          size="sm"
-          icon="i-lucide-arrow-left"
-        >
-          {{ t("admin.productDetail.backToProducts") }}
-        </UButton>
-        <span class="text-muted">/</span>
-        <span class="font-semibold">{{ product?.name ?? productId }}</span>
-      </div>
-
-      <div
-        v-if="productSelectOptions.length > 1"
-        class="flex items-center gap-2"
-      >
-        <span class="text-xs text-muted">
-          {{ t("admin.productDetail.switchProduct") }}:
-        </span>
-        <USelect
-          :model-value="product?.id ?? productId"
-          :items="productSelectOptions"
-          class="w-48 sm:w-56"
-          size="xs"
-          @update:model-value="onSelectProduct"
-        />
-      </div>
-    </div>
+    <AppBreadcrumb
+      back-to="/admin/products"
+      :back-label="t('admin.productDetail.backToProducts')"
+      :current-label="product?.name ?? productId"
+      :current-value="product?.id ?? productId"
+      :switch-items="productSelectOptions"
+      :switch-aria-label="t('admin.productDetail.switchProduct')"
+      @select="onSelectProduct"
+    />
 
     <!-- Product not found state -->
     <div v-if="!product" class="py-12">

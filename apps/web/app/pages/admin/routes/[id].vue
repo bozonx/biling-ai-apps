@@ -13,6 +13,7 @@ definePageMeta({ layout: "admin" });
 
 const { t, te } = useI18n();
 const route = useRoute();
+const router = useRouter();
 const admin = useAdminStore();
 
 const routeId = computed(() => String(route.params.id || ""));
@@ -21,6 +22,20 @@ const modelRoute = computed(() => {
   const list = admin.catalog.routes as Array<Record<string, any>> | undefined;
   return list?.find((r) => r.id === routeId.value) ?? null;
 });
+
+const routeSwitchItems = computed(() => {
+  const list = admin.catalog.routes as Array<Record<string, any>> | undefined;
+  return (list ?? []).map((r) => ({
+    label: `${r.provider} / ${r.model}`,
+    value: String(r.id),
+  }));
+});
+
+function onSelectRoute(newId: string) {
+  if (newId && newId !== modelRoute.value?.id) {
+    void router.push(`/admin/routes/${newId}`);
+  }
+}
 
 useHead({
   title: () =>
@@ -195,23 +210,17 @@ async function onDeletePriceVersion(versionId: string) {
 <template>
   <div class="space-y-6">
     <!-- Breadcrumbs -->
-    <div class="flex items-center gap-2 text-sm">
-      <UButton
-        to="/admin/routes"
-        color="neutral"
-        variant="ghost"
-        size="sm"
-        icon="i-lucide-arrow-left"
-      >
-        {{ t("admin.routeDetail.backToRoutes") }}
-      </UButton>
-      <span class="text-muted">/</span>
-      <span class="font-semibold">
-        {{
-          modelRoute ? `${modelRoute.provider} / ${modelRoute.model}` : routeId
-        }}
-      </span>
-    </div>
+    <AppBreadcrumb
+      back-to="/admin/routes"
+      :back-label="t('admin.routeDetail.backToRoutes')"
+      :current-label="
+        modelRoute ? `${modelRoute.provider} / ${modelRoute.model}` : routeId
+      "
+      :current-value="modelRoute?.id ?? routeId"
+      :switch-items="routeSwitchItems"
+      :switch-aria-label="t('admin.routeDetail.switchRoute')"
+      @select="onSelectRoute"
+    />
 
     <!-- Route not found -->
     <div v-if="!modelRoute" class="py-12">

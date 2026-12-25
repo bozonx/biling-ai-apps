@@ -644,6 +644,7 @@
     },
     "planDetail": {
       "backToPlans": "Back to plans",
+      "switchPlan": "Switch plan",
       "versions": "Plan versions",
       "productScope": "Product scope",
       "visibility": "Visibility",
@@ -653,6 +654,7 @@
     },
     "routeDetail": {
       "backToRoutes": "Back to AI routes",
+      "switchRoute": "Switch route",
       "prices": "Cost rate history",
       "products": "Assigned products",
       "provider": "Provider",

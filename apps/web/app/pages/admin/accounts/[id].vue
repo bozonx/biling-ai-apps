@@ -46,21 +46,11 @@ function findProductLabel(productId: string): string {
 
 <template>
   <div class="space-y-6">
-    <div class="flex items-center gap-2 text-sm">
-      <UButton
-        to="/admin/accounts"
-        color="neutral"
-        variant="ghost"
-        size="sm"
-        icon="i-lucide-arrow-left"
-      >
-        {{ t("admin.accounts.backToAccounts") }}
-      </UButton>
-      <span class="text-muted">/</span>
-      <span class="font-semibold">
-        {{ account?.email || accountId }}
-      </span>
-    </div>
+    <AppBreadcrumb
+      back-to="/admin/accounts"
+      :back-label="t('admin.accounts.backToAccounts')"
+      :current-label="account?.email || accountId"
+    />
 
     <div v-if="!loading && !account" class="py-12">
       <AppEmptyState

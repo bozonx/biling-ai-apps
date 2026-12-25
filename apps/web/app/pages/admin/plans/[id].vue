@@ -3,6 +3,7 @@ definePageMeta({ layout: "admin" });
 
 const { t } = useI18n();
 const route = useRoute();
+const router = useRouter();
 const admin = useAdminStore();
 
 const planId = computed(() => String(route.params.id || ""));
@@ -13,6 +14,20 @@ const plan = computed(() => {
     list?.find((p) => p.id === planId.value || p.code === planId.value) ?? null
   );
 });
+
+const planSwitchItems = computed(() => {
+  const list = admin.catalog.plans as Array<Record<string, any>> | undefined;
+  return (list ?? []).map((p) => ({
+    label: `${p.name} (${p.code})`,
+    value: String(p.id),
+  }));
+});
+
+function onSelectPlan(newId: string) {
+  if (newId && newId !== plan.value?.id) {
+    void router.push(`/admin/plans/${newId}`);
+  }
+}
 
 useHead({
   title: () =>
@@ -38,19 +53,15 @@ const isEditModalOpen = ref(false);
 <template>
   <div class="space-y-6">
     <!-- Breadcrumbs -->
-    <div class="flex items-center gap-2 text-sm">
-      <UButton
-        to="/admin/plans"
-        color="neutral"
-        variant="ghost"
-        size="sm"
-        icon="i-lucide-arrow-left"
-      >
-        {{ t("admin.planDetail.backToPlans") }}
-      </UButton>
-      <span class="text-muted">/</span>
-      <span class="font-semibold">{{ plan?.name ?? planId }}</span>
-    </div>
+    <AppBreadcrumb
+      back-to="/admin/plans"
+      :back-label="t('admin.planDetail.backToPlans')"
+      :current-label="plan?.name ?? planId"
+      :current-value="plan?.id ?? planId"
+      :switch-items="planSwitchItems"
+      :switch-aria-label="t('admin.planDetail.switchPlan')"
+      @select="onSelectPlan"
+    />
 
     <!-- Plan not found -->
     <div v-if="!plan" class="py-12">
