@@ -617,6 +617,8 @@
       "activateTitle": "Activate product",
       "deactivateConfirm": "Are you sure you want to disable product \"{name}\"?",
       "activateConfirm": "Are you sure you want to activate product \"{name}\"?",
+      "editName": "Edit name",
+      "editNameTitle": "Edit product name",
       "duration": {
         "days": "d",
         "hours": "h",

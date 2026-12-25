@@ -219,31 +219,32 @@ const tabs = computed(() => [
   },
 ]);
 
-const quickStats = computed(() => [
-  {
-    tab: "features" as TabKey,
-    label: t("admin.productDetail.stats.features"),
-    value: productFeatures.value.length,
-  },
-  {
-    tab: "plans" as TabKey,
-    label: t("admin.productDetail.stats.plans"),
-    value: productPlans.value.length,
-  },
-  {
-    tab: "ai" as TabKey,
-    label: t("admin.productDetail.stats.routes"),
-    value: productRoutes.value.length,
-  },
-  {
-    tab: "keys" as TabKey,
-    label: t("admin.productDetail.stats.keys"),
-    value: productKeys.value.length + productWebhooks.value.length,
-  },
-]);
+// Edit product name modal state
+const isEditNameModalOpen = ref(false);
+const editNameValue = ref("");
+const isSavingName = ref(false);
 
-// Edit product modal state
-const isEditModalOpen = ref(false);
+function openEditNameModal() {
+  editNameValue.value = String(product.value?.name ?? "");
+  isEditNameModalOpen.value = true;
+}
+
+async function submitEditName() {
+  if (!product.value?.id) return;
+  const trimmed = editNameValue.value.trim();
+  if (!trimmed || trimmed === product.value.name) return;
+  isSavingName.value = true;
+  try {
+    const ok = await admin.updateEntity("product", product.value.id, ["name"], {
+      name: trimmed,
+    });
+    if (ok) {
+      isEditNameModalOpen.value = false;
+    }
+  } finally {
+    isSavingName.value = false;
+  }
+}
 
 // Quick status toggle confirmation modal
 const isStatusConfirmOpen = ref(false);
@@ -332,52 +333,55 @@ async function confirmToggleStatus() {
       <!-- Product Header Card -->
       <UCard>
         <div
-          class="flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          class="flex flex-col sm:flex-row sm:items-start justify-between gap-4"
         >
-          <div class="space-y-1">
-            <div class="flex items-center gap-3">
-              <div class="p-2 rounded-lg bg-primary/10 text-primary">
-                <UIcon name="i-lucide-package" class="size-6" />
-              </div>
-              <div>
-                <div class="flex items-center gap-2">
+          <div class="flex items-start gap-3 min-w-0">
+            <div class="p-2.5 rounded-lg bg-primary/10 text-primary shrink-0">
+              <UIcon name="i-lucide-package" class="size-6" />
+            </div>
+            <div class="min-w-0 space-y-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <div class="flex items-center gap-1">
                   <h1 class="text-xl font-bold tracking-tight">
                     {{ product.name }}
                   </h1>
-                  <UBadge
-                    :color="product.status === 'active' ? 'success' : 'neutral'"
-                    variant="subtle"
-                    size="sm"
-                  >
-                    {{ formatEnum(product.status) }}
-                  </UBadge>
-                  <UBadge color="neutral" variant="outline" size="sm">
-                    {{ product.code }}
-                  </UBadge>
+                  <UButton
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    icon="i-lucide-pencil"
+                    :aria-label="t('admin.productDetail.editName')"
+                    @click="openEditNameModal"
+                  />
+                </div>
+                <UBadge
+                  :color="product.status === 'active' ? 'success' : 'neutral'"
+                  variant="subtle"
+                  size="sm"
+                >
+                  {{ formatEnum(product.status) }}
+                </UBadge>
+                <UBadge color="neutral" variant="outline" size="sm">
+                  {{ product.code }}
+                </UBadge>
+              </div>
+              <div class="flex flex-col gap-1 text-xs text-muted">
+                <div class="flex items-center gap-1.5 font-mono">
+                  <span>ID:</span>
+                  <AppCopyValue :value="product.id" />
                 </div>
                 <div
-                  class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted pt-1"
+                  v-if="product.createdAt"
+                  class="flex items-center gap-1 whitespace-nowrap"
                 >
-                  <div class="flex items-center gap-1 font-mono">
-                    <span>ID:</span>
-                    <AppCopyValue :value="product.id" />
-                  </div>
-                  <span v-if="product.createdAt">·</span>
-                  <div v-if="product.createdAt" class="flex items-center gap-1">
-                    <span>{{ t("admin.fields.createdAt") }}:</span>
-                    <AppDateTime :value="String(product.createdAt)" />
-                  </div>
-                  <span v-if="product.updatedAt">·</span>
-                  <div v-if="product.updatedAt" class="flex items-center gap-1">
-                    <span>{{ t("admin.fields.updatedAt") }}:</span>
-                    <AppDateTime :value="String(product.updatedAt)" />
-                  </div>
+                  <span>{{ t("admin.fields.createdAt") }}:</span>
+                  <AppDateTime :value="String(product.createdAt)" />
                 </div>
               </div>
             </div>
           </div>
 
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 shrink-0">
             <UButton
               :color="product.status === 'active' ? 'warning' : 'success'"
               variant="soft"
@@ -395,47 +399,9 @@ async function confirmToggleStatus() {
                   : t("admin.productDetail.activate")
               }}
             </UButton>
-            <UButton
-              color="neutral"
-              variant="outline"
-              size="sm"
-              icon="i-lucide-pencil"
-              @click="isEditModalOpen = true"
-            >
-              {{ t("common.edit") }}
-            </UButton>
           </div>
         </div>
       </UCard>
-
-      <!-- Quick Stats (clickable -> switches tab) -->
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <button
-          v-for="stat in quickStats"
-          :key="stat.tab"
-          type="button"
-          class="text-left focus:outline-none group"
-          @click="activeTab = stat.tab"
-        >
-          <UCard
-            :class="[
-              'transition-colors cursor-pointer group-hover:border-primary/50',
-              activeTab === stat.tab ? 'ring-1 ring-primary/60' : '',
-            ]"
-          >
-            <div class="space-y-1">
-              <p
-                class="text-xs font-medium text-muted uppercase tracking-wider"
-              >
-                {{ stat.label }}
-              </p>
-              <p class="text-2xl font-bold tracking-tight">
-                {{ stat.value }}
-              </p>
-            </div>
-          </UCard>
-        </button>
-      </div>
 
       <!-- Navigation Tabs -->
       <div
@@ -628,13 +594,45 @@ async function confirmToggleStatus() {
         />
       </div>
 
-      <!-- Modal for editing this product -->
-      <AdminEntityModal
-        v-model:open="isEditModalOpen"
-        action="product"
-        mode="edit"
-        :initial-data="product"
-      />
+      <!-- Modal for editing product name -->
+      <UModal
+        v-model:open="isEditNameModalOpen"
+        :title="t('admin.productDetail.editNameTitle')"
+      >
+        <template #body>
+          <form
+            id="edit-product-name-form"
+            class="space-y-4"
+            @submit.prevent="submitEditName"
+          >
+            <UFormField :label="t('admin.fields.name')" required>
+              <UInput v-model="editNameValue" class="w-full" autofocus />
+            </UFormField>
+          </form>
+        </template>
+        <template #footer>
+          <div class="flex justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              @click="isEditNameModalOpen = false"
+            >
+              {{ t("common.cancel") }}
+            </UButton>
+            <UButton
+              type="submit"
+              form="edit-product-name-form"
+              color="primary"
+              :loading="isSavingName"
+              :disabled="
+                !editNameValue.trim() || editNameValue.trim() === product.name
+              "
+            >
+              {{ t("common.save") }}
+            </UButton>
+          </div>
+        </template>
+      </UModal>
 
       <!-- Modal for confirming status toggle -->
       <UModal
