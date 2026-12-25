@@ -1,3 +1,4 @@
+import type { Prisma } from "./generated/prisma/client.js";
 import { tiersSchema } from "./metering.js";
 import { WalletService } from "./wallet.js";
 import {
@@ -36,7 +37,13 @@ const actionSchema = z.discriminatedUnion("action", [
     variant: name,
     kind: z.enum(["llm", "stt", "tts", "image", "video", "mt", "embed"]),
   }),
-  z.object({ action: z.literal("productRoute"), productId: id, routeId: id }),
+  z.object({
+    action: z.literal("productRoute"),
+    productId: id,
+    routeId: id,
+    isActive: z.boolean().optional(),
+    requires: z.record(z.string(), z.unknown()).optional(),
+  }),
   z.object({
     action: z.literal("markup"),
     productId: id,
@@ -181,7 +188,8 @@ const actionSchema = z.discriminatedUnion("action", [
     action: z.literal("updateProductRoute"),
     productId: id,
     routeId: id,
-    isActive: z.boolean(),
+    isActive: z.boolean().optional(),
+    requires: z.record(z.string(), z.unknown()).optional(),
   }),
   z.object({
     action: z.literal("updateKey"),
@@ -386,8 +394,20 @@ export class AdminController {
                 routeId: input.routeId,
               },
             },
-            update: { isActive: true },
-            create: { productId: input.productId, routeId: input.routeId },
+            update: {
+              isActive: input.isActive ?? true,
+              ...(input.requires !== undefined
+                ? { requires: input.requires as Prisma.InputJsonValue }
+                : {}),
+            },
+            create: {
+              productId: input.productId,
+              routeId: input.routeId,
+              isActive: input.isActive ?? true,
+              ...(input.requires !== undefined
+                ? { requires: input.requires as Prisma.InputJsonValue }
+                : {}),
+            },
           });
           result = { id: input.routeId };
           break;
@@ -593,7 +613,14 @@ export class AdminController {
                 routeId: input.routeId,
               },
             },
-            data: { isActive: input.isActive },
+            data: {
+              ...(input.isActive !== undefined
+                ? { isActive: input.isActive }
+                : {}),
+              ...(input.requires !== undefined
+                ? { requires: input.requires as Prisma.InputJsonValue }
+                : {}),
+            },
           });
           result = { id: `${input.productId}_${input.routeId}` };
           break;

@@ -79,39 +79,6 @@ export const ALL_ROUTE_PROVIDERS = [
   "cohere",
 ];
 
-export const POPULAR_MODELS_BY_PROVIDER: Record<string, string[]> = {
-  openai: [
-    "gpt-4.1",
-    "gpt-4.1-mini",
-    "gpt-4o",
-    "gpt-4o-mini",
-    "o4-mini",
-    "text-embedding-3-small",
-  ],
-  anthropic: [
-    "claude-sonnet-4-20250514",
-    "claude-3-7-sonnet-latest",
-    "claude-3-5-haiku-latest",
-  ],
-  google: [
-    "gemini-2.5-pro",
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
-    "text-embedding-004",
-  ],
-  openrouter: [
-    "auto",
-    "anthropic/claude-sonnet-4",
-    "openai/gpt-4o-mini",
-    "deepseek/deepseek-chat",
-    "deepseek/deepseek-r1",
-  ],
-  deepseek: ["deepseek-chat", "deepseek-reasoner"],
-  groq: ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "whisper-large-v3"],
-  deepgram: ["nova-3", "nova-2", "aura"],
-  elevenlabs: ["eleven_multilingual_v2", "eleven_turbo_v2_5"],
-};
-
 export const JSON_TEMPLATES: Record<string, object> = {
   tiers: [
     {
@@ -426,24 +393,6 @@ export function getFieldConfig(
         return providers.map((p) => ({
           label: p,
           value: p,
-        }));
-      },
-    };
-  }
-
-  if (action === "route" && field === "model") {
-    return {
-      control: "select",
-      getCatalogOptions: (_catalog, values) => {
-        const provider = String(values?.provider || "");
-        const models = (provider && POPULAR_MODELS_BY_PROVIDER[provider]) || [
-          "gpt-4o",
-          "claude-3-5-sonnet",
-          "gemini-2.5-flash",
-        ];
-        return models.map((m) => ({
-          label: m,
-          value: m,
         }));
       },
     };

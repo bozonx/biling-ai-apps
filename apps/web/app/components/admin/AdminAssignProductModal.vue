@@ -1,6 +1,15 @@
 <script setup lang="ts">
+export interface EditableAssignedProduct {
+  productId: string;
+  name: string;
+  code: string;
+  isActive: boolean;
+  requires?: unknown;
+}
+
 const props = defineProps<{
   routeId: string;
+  editProduct?: EditableAssignedProduct | null;
 }>();
 
 const emit = defineEmits<{
@@ -16,6 +25,9 @@ const formError = ref("");
 
 const productId = ref("");
 const isActive = ref(true);
+const requiresText = ref("{}");
+
+const isEditMode = computed(() => Boolean(props.editProduct));
 
 const availableProducts = computed(() => {
   const allProds = (admin.catalog.products ?? []) as Array<{
@@ -41,36 +53,85 @@ const productOptions = computed(() => {
   }));
 });
 
+function formatRequiresForEdit(requires: unknown): string {
+  if (!requires || typeof requires !== "object" || Array.isArray(requires)) {
+    return "{}";
+  }
+  return JSON.stringify(requires, null, 2);
+}
+
 watch(
-  () => isOpen.value,
-  (open) => {
+  () => [isOpen.value, props.editProduct] as const,
+  ([open]) => {
     if (open) {
       formError.value = "";
-      isActive.value = true;
-      productId.value = productOptions.value[0]?.value || "";
+      if (props.editProduct) {
+        productId.value = props.editProduct.productId;
+        isActive.value = props.editProduct.isActive;
+        requiresText.value = formatRequiresForEdit(props.editProduct.requires);
+      } else {
+        isActive.value = true;
+        requiresText.value = "{}";
+        productId.value = productOptions.value[0]?.value || "";
+      }
     }
   },
   { immediate: true },
 );
 
 async function onSubmit() {
-  if (!productId.value) {
+  if (!isEditMode.value && !productId.value) {
     formError.value = t("admin.routes.errors.selectProduct");
     return;
+  }
+
+  let parsedRequires: Record<string, unknown> = {};
+  const trimmed = requiresText.value.trim();
+  if (trimmed) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        formError.value = t("admin.routes.errors.invalidRequiresJson");
+        return;
+      }
+      parsedRequires = parsed as Record<string, unknown>;
+    } catch {
+      formError.value = t("admin.routes.errors.invalidRequiresJson");
+      return;
+    }
   }
 
   formError.value = "";
   isSubmitting.value = true;
 
   try {
-    const success = await admin.executeAction(
-      "productRoute",
-      ["productId", "routeId"],
-      {
-        productId: productId.value,
-        routeId: props.routeId,
-      },
-    );
+    let success = false;
+    if (isEditMode.value && props.editProduct) {
+      success = await admin.updateEntity(
+        "productRoute",
+        "",
+        ["isActive", "requires"],
+        {
+          isActive: isActive.value,
+          requires: parsedRequires,
+        },
+        {
+          productId: props.editProduct.productId,
+          routeId: props.routeId,
+        },
+      );
+    } else {
+      success = await admin.executeAction(
+        "productRoute",
+        ["productId", "routeId", "isActive", "requires"],
+        {
+          productId: productId.value,
+          routeId: props.routeId,
+          isActive: isActive.value,
+          requires: parsedRequires,
+        },
+      );
+    }
 
     if (!success) {
       formError.value = admin.error ? t(admin.error) : t("admin.failed");
@@ -91,7 +152,11 @@ async function onSubmit() {
 <template>
   <AppModal
     v-model:open="isOpen"
-    :title="t('admin.routes.assignProductTitle')"
+    :title="
+      isEditMode
+        ? t('admin.routes.editAssignedProductTitle')
+        : t('admin.routes.assignProductTitle')
+    "
     :ui="{ content: 'sm:max-w-md' }"
   >
     <form class="space-y-4" @submit.prevent="onSubmit">
@@ -104,19 +169,42 @@ async function onSubmit() {
       />
 
       <div
-        v-if="productOptions.length === 0"
+        v-if="!isEditMode && productOptions.length === 0"
         class="py-4 text-center text-sm text-muted"
       >
         {{ t("admin.routes.allProductsAssigned") }}
       </div>
 
       <div v-else class="space-y-4">
-        <UFormField :label="t('admin.fields.productId')">
+        <UFormField v-if="!isEditMode" :label="t('admin.fields.productId')">
           <USelect
             v-model="productId"
             :items="productOptions"
             class="w-full"
             :placeholder="t('admin.selectPlaceholder')"
+          />
+        </UFormField>
+
+        <div
+          v-else-if="editProduct"
+          class="flex items-center gap-2 rounded-lg border border-default bg-muted/20 px-3 py-2 text-sm"
+        >
+          <UIcon name="i-lucide-package" class="size-4 text-muted" />
+          <span class="font-semibold">{{ editProduct.name }}</span>
+          <span class="text-xs text-muted font-mono"
+            >({{ editProduct.code }})</span
+          >
+        </div>
+
+        <UFormField
+          :label="t('admin.fields.requires')"
+          :help="t('admin.routes.requiresHelp')"
+        >
+          <UTextarea
+            v-model="requiresText"
+            :rows="4"
+            class="w-full font-mono text-xs"
+            placeholder='{ "modelTier": "pro" }'
           />
         </UFormField>
 
@@ -147,13 +235,13 @@ async function onSubmit() {
           {{ t("common.cancel") }}
         </UButton>
         <UButton
-          v-if="productOptions.length > 0"
+          v-if="isEditMode || productOptions.length > 0"
           type="submit"
           color="primary"
           size="sm"
           :loading="isSubmitting"
         >
-          {{ t("common.confirm") }}
+          {{ isEditMode ? t("common.save") : t("common.confirm") }}
         </UButton>
       </div>
     </form>

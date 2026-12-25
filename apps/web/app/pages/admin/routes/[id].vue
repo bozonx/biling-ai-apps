@@ -74,15 +74,17 @@ const activeProductsCount = computed(
   () => assignedProducts.value.filter((p) => p.isActive).length,
 );
 
-const shortRouteId = computed(() => {
-  const id = modelRoute.value?.id ? String(modelRoute.value.id) : "";
-  return id.length > 12 ? `${id.slice(0, 8)}…` : id;
-});
-
-// Modal states
 const isEditModalOpen = ref(false);
 const isPriceModalOpen = ref(false);
 const isAssignProductModalOpen = ref(false);
+const isHistoryExpanded = ref(false);
+const editingProduct = ref<{
+  productId: string;
+  name: string;
+  code: string;
+  isActive: boolean;
+  requires?: unknown;
+} | null>(null);
 const clonePriceItems = ref<RoutePriceItem[] | undefined>(undefined);
 
 const isPublishingId = ref<string | null>(null);
@@ -95,6 +97,27 @@ function openCreatePriceModal() {
 function openClonePriceModal(items: RoutePriceItem[]) {
   clonePriceItems.value = items;
   isPriceModalOpen.value = true;
+}
+
+function openAssignProductModal() {
+  editingProduct.value = null;
+  isAssignProductModalOpen.value = true;
+}
+
+function openEditProductModal(ap: {
+  productId: string;
+  name: string;
+  code: string;
+  isActive: boolean;
+  requires?: unknown;
+}) {
+  editingProduct.value = ap;
+  isAssignProductModalOpen.value = true;
+}
+
+function getApprovedByTooltip(approvedBy?: unknown): string | undefined {
+  if (!approvedBy) return undefined;
+  return t("admin.routes.approvedByTooltip", { id: String(approvedBy) });
 }
 
 function getMeterLabel(meter: string, short = false): string {
@@ -233,18 +256,11 @@ async function onDeletePriceVersion(versionId: string) {
                 </UBadge>
               </div>
 
-              <div
-                class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted"
-              >
-                <div
-                  class="flex items-center gap-1 font-mono"
-                  :title="String(modelRoute.id)"
-                >
+              <div class="flex flex-col gap-1 text-xs text-muted">
+                <div class="flex items-center gap-1.5 font-mono">
                   <span>ID:</span>
-                  <span>{{ shortRouteId }}</span>
-                  <AppCopyValue :value="String(modelRoute.id)" label="" />
+                  <AppCopyValue :value="String(modelRoute.id)" />
                 </div>
-                <span v-if="modelRoute.createdAt" aria-hidden="true">·</span>
                 <div
                   v-if="modelRoute.createdAt"
                   class="flex items-center gap-1 whitespace-nowrap"
@@ -308,16 +324,44 @@ async function onDeletePriceVersion(versionId: string) {
         </div>
       </UCard>
 
-      <!-- Section: Cost Rates (Себестоимость модели) -->
-      <UCard :ui="{ body: 'p-0' }">
+      <!-- Section: Active Cost Rate (Действующий тариф) -->
+      <UCard>
         <template #header>
           <div class="flex items-center justify-between gap-4">
             <div class="min-w-0">
-              <h2 class="font-semibold text-base">
-                {{ t("admin.routeDetail.prices") }}
-              </h2>
-              <p class="text-xs text-muted">
-                {{ t("admin.routes.costRateSectionDesc") }}
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 class="font-semibold text-base">
+                  {{ t("admin.routes.activeRate") }}
+                </h2>
+                <UBadge
+                  v-if="activePriceVersion"
+                  color="success"
+                  variant="subtle"
+                  size="sm"
+                >
+                  v{{ activePriceVersion.version }}
+                </UBadge>
+                <UBadge
+                  v-if="activePriceVersion?.source"
+                  color="neutral"
+                  variant="outline"
+                  size="xs"
+                >
+                  {{ getSourceLabel(String(activePriceVersion.source)) }}
+                </UBadge>
+              </div>
+              <p
+                v-if="activePriceVersion"
+                class="text-xs text-muted mt-0.5"
+                :title="getApprovedByTooltip(activePriceVersion.approvedBy)"
+              >
+                {{ t("admin.routes.effectiveFrom") }}:
+                <AppDateTime
+                  :value="String(activePriceVersion.effectiveFrom)"
+                />
+              </p>
+              <p v-else class="text-xs text-muted mt-0.5">
+                {{ t("admin.routes.noPricesConfigured") }}
               </p>
             </div>
             <UButton
@@ -332,74 +376,83 @@ async function onDeletePriceVersion(versionId: string) {
           </div>
         </template>
 
-        <!-- Active Price Summary Grid -->
         <div
           v-if="activePriceVersion"
-          class="p-4 bg-primary/5 border-b border-default space-y-3"
+          class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5"
         >
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex flex-wrap items-center gap-2">
-              <UBadge color="success" size="sm">
-                {{ t("admin.routes.activeRate") }} (v{{
-                  activePriceVersion.version
-                }})
-              </UBadge>
-              <span class="text-xs text-muted whitespace-nowrap">
-                {{ t("admin.routes.effectiveFrom") }}:
-                <AppDateTime
-                  :value="String(activePriceVersion.effectiveFrom)"
-                />
+          <div
+            v-for="(item, idx) in activePriceDetails"
+            :key="idx"
+            class="rounded-lg border border-default bg-muted/15 px-3 py-2.5 flex flex-col gap-1"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs text-muted font-medium">
+                {{ getMeterLabel(item.meter) }}
               </span>
+              <div class="flex items-center gap-1">
+                <UBadge
+                  v-if="item.tierLabel"
+                  color="info"
+                  variant="subtle"
+                  size="xs"
+                >
+                  {{ item.tierLabel }}
+                </UBadge>
+                <UBadge
+                  v-if="item.minBillableUnits"
+                  color="neutral"
+                  variant="outline"
+                  size="xs"
+                >
+                  {{
+                    t("admin.routes.minBillable", {
+                      units: item.minBillableUnits,
+                    })
+                  }}
+                </UBadge>
+              </div>
             </div>
-            <UBadge
-              v-if="activePriceVersion.source"
-              color="neutral"
-              variant="outline"
-              size="xs"
-            >
-              {{ getSourceLabel(String(activePriceVersion.source)) }}
-            </UBadge>
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            <div
-              v-for="(item, idx) in activePriceDetails"
-              :key="idx"
-              class="rounded-lg border border-default bg-default/70 px-3 py-2.5 flex flex-col gap-1"
-            >
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-xs text-muted font-medium">
-                  {{ getMeterLabel(item.meter) }}
-                </span>
-                <div class="flex items-center gap-1">
-                  <UBadge
-                    v-if="item.tierLabel"
-                    color="info"
-                    variant="subtle"
-                    size="xs"
-                  >
-                    {{ item.tierLabel }}
-                  </UBadge>
-                  <UBadge
-                    v-if="item.minBillableUnits"
-                    color="neutral"
-                    variant="outline"
-                    size="xs"
-                  >
-                    {{
-                      t("admin.routes.minBillable", {
-                        units: item.minBillableUnits,
-                      })
-                    }}
-                  </UBadge>
-                </div>
-              </div>
-              <div class="font-mono text-sm font-semibold">
-                {{ item.formatted }}
-              </div>
+            <div class="font-mono text-sm font-semibold">
+              {{ item.formatted }}
             </div>
           </div>
         </div>
+        <div v-else class="text-sm text-muted py-2">
+          {{ t("admin.routes.noActiveRate") }}
+        </div>
+      </UCard>
+
+      <!-- Section: Price Version History (История версий) -->
+      <UCard :ui="{ body: isHistoryExpanded ? 'p-0' : 'hidden' }">
+        <template #header>
+          <button
+            type="button"
+            class="w-full flex items-center justify-between gap-4 text-left cursor-pointer"
+            @click="isHistoryExpanded = !isHistoryExpanded"
+          >
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <h2 class="font-semibold text-base">
+                  {{ t("admin.routeDetail.prices") }}
+                </h2>
+                <UBadge color="neutral" variant="subtle" size="xs">
+                  {{ routePriceVersions.length }}
+                </UBadge>
+              </div>
+              <p class="text-xs text-muted">
+                {{ t("admin.routes.costRateSectionDesc") }}
+              </p>
+            </div>
+            <UIcon
+              :name="
+                isHistoryExpanded
+                  ? 'i-lucide-chevron-up'
+                  : 'i-lucide-chevron-down'
+              "
+              class="size-5 text-muted shrink-0"
+            />
+          </button>
+        </template>
 
         <!-- Versions Table -->
         <div class="overflow-x-auto">
@@ -448,7 +501,10 @@ async function onDeletePriceVersion(versionId: string) {
                 </td>
 
                 <!-- Effective From -->
-                <td class="px-4 py-3 text-xs whitespace-nowrap">
+                <td
+                  class="px-4 py-3 text-xs whitespace-nowrap"
+                  :title="getApprovedByTooltip(pv.approvedBy)"
+                >
                   <AppDateTime :value="String(pv.effectiveFrom)" />
                 </td>
 
@@ -559,7 +615,7 @@ async function onDeletePriceVersion(versionId: string) {
               size="xs"
               icon="i-lucide-plus"
               class="whitespace-nowrap shrink-0"
-              @click="isAssignProductModalOpen = true"
+              @click="openAssignProductModal"
             >
               {{ t("admin.routes.assignProduct") }}
             </UButton>
@@ -647,14 +703,24 @@ async function onDeletePriceVersion(versionId: string) {
 
                 <!-- Actions -->
                 <td class="px-4 py-3 text-right whitespace-nowrap">
-                  <UButton
-                    color="error"
-                    variant="ghost"
-                    size="xs"
-                    icon="i-lucide-trash-2"
-                    :title="t('admin.routes.removeProduct')"
-                    @click="onRemoveProduct(ap.productId)"
-                  />
+                  <div class="flex items-center justify-end gap-1">
+                    <UButton
+                      color="neutral"
+                      variant="ghost"
+                      size="xs"
+                      icon="i-lucide-pencil"
+                      :title="t('common.edit')"
+                      @click="openEditProductModal(ap)"
+                    />
+                    <UButton
+                      color="error"
+                      variant="ghost"
+                      size="xs"
+                      icon="i-lucide-trash-2"
+                      :title="t('admin.routes.removeProduct')"
+                      @click="onRemoveProduct(ap.productId)"
+                    />
+                  </div>
                 </td>
               </tr>
             </tbody>
@@ -681,10 +747,11 @@ async function onDeletePriceVersion(versionId: string) {
         @success="admin.load()"
       />
 
-      <!-- Assign Product Modal -->
+      <!-- Assign / Edit Product Modal -->
       <AdminAssignProductModal
         v-model:open="isAssignProductModalOpen"
         :route-id="modelRoute.id"
+        :edit-product="editingProduct"
         @success="admin.load()"
       />
     </div>
