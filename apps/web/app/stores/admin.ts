@@ -324,6 +324,42 @@ export const useAdminStore = defineStore("admin", () => {
     });
   }
 
+  async function fetchStaff(q?: string) {
+    if (!token.value) return [];
+    const query = q?.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
+    return $fetch<Array<Record<string, unknown>>>(
+      `/api/v1/admin/staff${query}`,
+      {
+        headers: { Authorization: `Bearer ${token.value}` },
+      },
+    );
+  }
+
+  async function fetchStaffDetail(staffId: string) {
+    if (!token.value) return null;
+    return $fetch<Record<string, unknown>>(
+      `/api/v1/admin/staff/${encodeURIComponent(staffId)}`,
+      {
+        headers: { Authorization: `Bearer ${token.value}` },
+      },
+    );
+  }
+
+  async function updateStaff(
+    staffId: string,
+    payload: { displayName?: string | null; roles?: string[] },
+  ) {
+    if (!token.value) return null;
+    return $fetch<Record<string, unknown>>(
+      `/api/v1/admin/staff/${encodeURIComponent(staffId)}`,
+      {
+        method: "POST",
+        body: payload,
+        headers: { Authorization: `Bearer ${token.value}` },
+      },
+    );
+  }
+
   async function fetchUsage() {
     if (!token.value) return [];
     return $fetch<Array<Record<string, unknown>>>("/api/v1/admin/usage", {
@@ -363,6 +399,9 @@ export const useAdminStore = defineStore("admin", () => {
     deleteEntity,
     fetchAccounts,
     fetchAccountDetail,
+    fetchStaff,
+    fetchStaffDetail,
+    updateStaff,
     fetchAudit,
     fetchUsage,
     resolve,

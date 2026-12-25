@@ -425,9 +425,10 @@ model ProductEntitlementKey {
 
 /// Постоянный actorId. Внешние пары (issuer, subject) — в IdentityBinding.
 model Identity {
-  id        String    @id @default(uuid(7)) @db.Uuid // = actorId
-  createdAt DateTime  @default(now()) @db.Timestamptz(3)
-  deletedAt DateTime? @db.Timestamptz(3)
+  id          String    @id @default(uuid(7)) @db.Uuid // = actorId
+  displayName String?
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  deletedAt   DateTime? @db.Timestamptz(3)
 
   ownedAccounts   BillingAccount[] @relation("AccountOwner")
   personalAccount BillingAccount?  @relation("PersonalAccount")

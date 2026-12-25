@@ -75,6 +75,11 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
         sectionKey: "tasks",
       },
       {
+        labelKey: "admin.nav.staff",
+        to: "/admin/staff",
+        icon: "i-lucide-shield-check",
+      },
+      {
         labelKey: "admin.nav.audit",
         to: "/admin/audit",
         icon: "i-lucide-scroll-text",

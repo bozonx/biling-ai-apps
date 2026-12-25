@@ -19,6 +19,11 @@ import { createHash, randomBytes } from "node:crypto";
 import { Database } from "./database.js";
 import { StaffAccess } from "./staff.js";
 import { json } from "./json.js";
+import {
+  buildAuditAfterSummary,
+  enrichAuditLogs,
+  inferAuditTargetType,
+} from "./admin-audit-helpers.js";
 const id = z.uuid();
 const name = z.string().min(1).max(120);
 const amount = z
@@ -459,7 +464,164 @@ export class AdminController {
       take: 200,
       orderBy: { createdAt: "desc" },
     });
+    return json(await enrichAuditLogs(this.db, rows));
+  }
+
+  @Get("staff")
+  async staffList(
+    @Headers("authorization") auth?: string,
+    @Query("q") q?: string,
+  ) {
+    await this.staff.authorize(auth);
+    const search = q?.trim() || "";
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        search,
+      );
+    const where: Prisma.IdentityWhereInput = {
+      deletedAt: null,
+      staffRoles: { some: {} },
+      ...(search
+        ? {
+            OR: [
+              ...(isUuid ? [{ id: search }] : []),
+              { displayName: { contains: search, mode: "insensitive" } },
+              {
+                bindings: {
+                  some: {
+                    subject: { contains: search, mode: "insensitive" },
+                  },
+                },
+              },
+            ],
+          }
+        : {}),
+    };
+    const rows = await this.db.identity.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      include: {
+        staffRoles: { orderBy: { createdAt: "asc" } },
+        bindings: {
+          where: { deletedAt: null },
+          select: { id: true, issuer: true, subject: true, createdAt: true },
+        },
+        _count: { select: { auditLogs: true } },
+      },
+    });
     return json(rows);
+  }
+
+  @Get("staff/:id")
+  async staffDetail(
+    @Headers("authorization") auth: string | undefined,
+    @Param("id") staffId: string,
+  ) {
+    await this.staff.authorize(auth);
+    const parsedId = id.safeParse(staffId);
+    if (!parsedId.success) {
+      throw new BadRequestException({ code: "INVALID_STAFF_ID" });
+    }
+    const member = await this.db.identity.findFirst({
+      where: { id: parsedId.data, deletedAt: null },
+      include: {
+        staffRoles: { orderBy: { createdAt: "asc" } },
+        bindings: {
+          where: { deletedAt: null },
+          select: { id: true, issuer: true, subject: true, createdAt: true },
+        },
+        auditLogs: {
+          orderBy: { createdAt: "desc" },
+          take: 50,
+        },
+      },
+    });
+    if (!member) {
+      throw new NotFoundException({ code: "STAFF_NOT_FOUND" });
+    }
+    const enrichedLogs = await enrichAuditLogs(this.db, member.auditLogs);
+    return json({ ...member, auditLogs: enrichedLogs });
+  }
+
+  @Post("staff/:id")
+  async updateStaff(
+    @Headers("authorization") auth: string | undefined,
+    @Param("id") staffId: string,
+    @Body() body: unknown,
+  ) {
+    const actorIdentityId = await this.staff.authorize(auth);
+    const parsedId = id.safeParse(staffId);
+    if (!parsedId.success) {
+      throw new BadRequestException({ code: "INVALID_STAFF_ID" });
+    }
+    const schema = z
+      .object({
+        displayName: z.string().trim().max(120).nullable().optional(),
+        roles: z
+          .array(z.enum(["owner", "admin", "support", "viewer"]))
+          .min(1)
+          .optional(),
+      })
+      .strict();
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException({ code: "INVALID_INPUT" });
+    }
+    const targetId = parsedId.data;
+    const input = parsed.data;
+    return json(
+      await this.db.$transaction(async (tx) => {
+        const existing = await tx.identity.findFirst({
+          where: { id: targetId, deletedAt: null },
+          include: { staffRoles: true },
+        });
+        if (!existing) {
+          throw new NotFoundException({ code: "STAFF_NOT_FOUND" });
+        }
+        if (input.displayName !== undefined) {
+          await tx.identity.update({
+            where: { id: targetId },
+            data: { displayName: input.displayName || null },
+          });
+        }
+        if (input.roles !== undefined) {
+          const uniqueRoles = [...new Set(input.roles)];
+          await tx.staffRole.deleteMany({ where: { identityId: targetId } });
+          await tx.staffRole.createMany({
+            data: uniqueRoles.map((role) => ({ identityId: targetId, role })),
+          });
+        }
+        const updated = await tx.identity.findUniqueOrThrow({
+          where: { id: targetId },
+          include: {
+            staffRoles: { orderBy: { createdAt: "asc" } },
+            bindings: {
+              where: { deletedAt: null },
+              select: {
+                id: true,
+                issuer: true,
+                subject: true,
+                createdAt: true,
+              },
+            },
+          },
+        });
+        await tx.adminAuditLog.create({
+          data: {
+            actorIdentityId,
+            action: "updateStaff",
+            targetType: "staff",
+            targetId,
+            after: {
+              displayName: updated.displayName,
+              roles: updated.staffRoles.map((r) => r.role),
+            },
+          },
+        });
+        return updated;
+      }),
+    );
   }
 
   @Get("usage")
@@ -1129,9 +1291,16 @@ export class AdminController {
         data: {
           actorIdentityId,
           action: input.action,
-          targetType: "catalog",
+          targetType: inferAuditTargetType(
+            input.action,
+            "catalog",
+            input.action === "delete" ? input.target : undefined,
+          ),
           targetId: result.id,
-          after: { id: result.id },
+          after: buildAuditAfterSummary(
+            input as unknown as Record<string, unknown>,
+            result.id,
+          ) as Prisma.InputJsonValue,
         },
       });
       return { id: result.id, ...(secret ? { secret } : {}) };
