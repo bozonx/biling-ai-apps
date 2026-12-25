@@ -300,3 +300,47 @@ test("executes non-streaming tool calls and returns them without executing", asy
   });
   expect(scope.isDone()).toBe(true);
 });
+
+test("executes Groq via OpenAI-compatible chat completions endpoint", async () => {
+  const scope = nock("https://api.groq.com")
+    .post("/openai/v1/chat/completions")
+    .reply(200, {
+      id: "chatcmpl-groq-1",
+      object: "chat.completion",
+      created: 1,
+      model: "llama-3.3-70b-versatile",
+      choices: [
+        {
+          index: 0,
+          message: { role: "assistant", content: "Fast reply" },
+          finish_reason: "stop",
+        },
+      ],
+      usage: {
+        prompt_tokens: 9,
+        completion_tokens: 2,
+        total_tokens: 11,
+      },
+    });
+
+  const result = await executeLlm(
+    {
+      provider: "groq",
+      model: "llama-3.3-70b-versatile",
+      kind: "llm",
+      variant: "standard",
+    },
+    {
+      messages: [{ role: "user", content: "Ping" }],
+      maxOutputTokens: 20,
+    },
+    { groq: "test-groq-key" },
+  );
+
+  expect(result.text).toBe("Fast reply");
+  expect(result.usage.meters).toEqual({
+    input_tokens: "9",
+    output_tokens: "2",
+  });
+  expect(scope.isDone()).toBe(true);
+});

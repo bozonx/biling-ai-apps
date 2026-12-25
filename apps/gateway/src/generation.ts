@@ -1,3 +1,4 @@
+import { createOpenAI } from "@ai-sdk/openai";
 import {
   jsonSchema,
   type ModelMessage,
@@ -106,6 +107,14 @@ function buildKit(
 
   return createAiKit({
     catalog,
+    providers: {
+      groq: ({ apiKey, modelId, fetch: customFetch }) =>
+        createOpenAI({
+          apiKey,
+          baseURL: "https://api.groq.com/openai/v1",
+          ...(customFetch ? { fetch: customFetch } : {}),
+        }).chat(modelId),
+    },
     keys: {
       get: async (provider) => {
         const key = keys[provider];

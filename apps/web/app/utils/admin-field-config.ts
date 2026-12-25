@@ -42,7 +42,7 @@ export const ADMIN_ENUM_OPTIONS: Record<string, string[]> = {
 };
 
 export const ROUTE_PROVIDERS_BY_KIND: Record<string, string[]> = {
-  llm: ["openai", "anthropic", "google", "openrouter", "groq"],
+  llm: ["openai", "anthropic", "google", "openrouter", "deepseek", "groq"],
   stt: ["groq", "deepgram", "openai"],
   tts: ["openai", "elevenlabs", "deepgram"],
   image: ["openai", "google"],
@@ -56,36 +56,45 @@ export const ALL_ROUTE_PROVIDERS = [
   "anthropic",
   "google",
   "openrouter",
+  "deepseek",
   "groq",
   "deepgram",
+  "deepl",
   "elevenlabs",
   "mistral",
   "cohere",
 ];
 
 export const POPULAR_MODELS_BY_PROVIDER: Record<string, string[]> = {
-  openai: ["gpt-4o", "gpt-4o-mini", "o3-mini", "o1", "text-embedding-3-small"],
+  openai: [
+    "gpt-4.1",
+    "gpt-4.1-mini",
+    "gpt-4o",
+    "gpt-4o-mini",
+    "o4-mini",
+    "text-embedding-3-small",
+  ],
   anthropic: [
-    "claude-3-7-sonnet",
-    "claude-3-5-sonnet",
-    "claude-3-5-haiku",
-    "claude-3-opus",
+    "claude-sonnet-4-20250514",
+    "claude-3-7-sonnet-latest",
+    "claude-3-5-haiku-latest",
   ],
   google: [
     "gemini-2.5-pro",
     "gemini-2.5-flash",
-    "gemini-1.5-pro",
-    "gemini-1.5-flash",
+    "gemini-2.5-flash-lite",
     "text-embedding-004",
   ],
   openrouter: [
     "auto",
-    "anthropic/claude-3.5-sonnet",
-    "openai/gpt-4o",
+    "anthropic/claude-sonnet-4",
+    "openai/gpt-4o-mini",
+    "deepseek/deepseek-chat",
     "deepseek/deepseek-r1",
   ],
-  groq: ["whisper-large-v3", "llama-3.3-70b-versatile", "llama-3.1-8b-instant"],
-  deepgram: ["nova-2", "aura"],
+  deepseek: ["deepseek-chat", "deepseek-reasoner"],
+  groq: ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "whisper-large-v3"],
+  deepgram: ["nova-3", "nova-2", "aura"],
   elevenlabs: ["eleven_multilingual_v2", "eleven_turbo_v2_5"],
 };
 
