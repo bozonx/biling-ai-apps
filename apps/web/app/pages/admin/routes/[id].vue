@@ -469,7 +469,13 @@ async function onDeletePriceVersion(versionId: string) {
                   {{ t("admin.routes.rateItems") }}
                 </th>
                 <th class="px-4 py-3 whitespace-nowrap">
-                  {{ t("admin.fields.source") }}
+                  <span class="inline-flex items-center gap-1">
+                    {{ t("admin.fields.source") }}
+                    <AppInfoTooltip
+                      :text="t('admin.routes.priceSourceHelp')"
+                      wide
+                    />
+                  </span>
                 </th>
                 <th class="px-4 py-3 whitespace-nowrap">
                   {{ t("admin.fields.status") }}
