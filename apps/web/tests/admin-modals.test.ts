@@ -4,6 +4,7 @@ import {
   adminEditFieldDefinitions,
   adminActionDefinitions,
 } from "../app/utils/admin-definitions";
+import { getFieldConfig } from "../app/utils/admin-field-config";
 
 describe("admin modals and entity mappings", () => {
   test("maps catalog sections to create actions", () => {
@@ -55,5 +56,36 @@ describe("admin modals and entity mappings", () => {
       "variant",
     ]);
     expect(adminActionDefinitions.key).toEqual(["productId", "name", "scopes"]);
+  });
+
+  test("returns provider-dependent route variants", () => {
+    const config = getFieldConfig("route", "variant");
+    expect(config.control).toBe("select");
+    expect(config.enumKey).toBe("routeVariant");
+    expect(config.getCatalogOptions).toBeDefined();
+
+    const openaiOpts = config.getCatalogOptions!(
+      {},
+      { provider: "openai" },
+    ).map((o) => o.value);
+    expect(openaiOpts).toEqual(["standard", "reasoning", "batch", "flex"]);
+
+    const anthropicOpts = config.getCatalogOptions!(
+      {},
+      { provider: "anthropic" },
+    ).map((o) => o.value);
+    expect(anthropicOpts).toEqual(["standard", "reasoning", "batch"]);
+
+    const deepseekOpts = config.getCatalogOptions!(
+      {},
+      { provider: "deepseek" },
+    ).map((o) => o.value);
+    expect(deepseekOpts).toEqual(["standard", "reasoning"]);
+
+    const elevenlabsOpts = config.getCatalogOptions!(
+      {},
+      { provider: "elevenlabs" },
+    ).map((o) => o.value);
+    expect(elevenlabsOpts).toEqual(["standard"]);
   });
 });

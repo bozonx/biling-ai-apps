@@ -22,6 +22,8 @@ import {
 
 export class ProviderRejected extends Error {}
 
+export const SUPPORTED_LLM_VARIANTS = new Set(["standard", "reasoning"]);
+
 export type Route = {
   provider: string;
   model: string;
@@ -76,7 +78,7 @@ function buildKit(
     onRawUsage: (raw: Record<string, unknown>) => Promise<void>;
   },
 ) {
-  if (route.kind !== "llm" || route.variant !== "standard")
+  if (route.kind !== "llm" || !SUPPORTED_LLM_VARIANTS.has(route.variant))
     throw new ProviderRejected("UNSUPPORTED_ROUTE");
   if (!keys[route.provider])
     throw new ProviderRejected("PROVIDER_NOT_CONFIGURED");

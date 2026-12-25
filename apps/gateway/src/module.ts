@@ -30,6 +30,7 @@ import {
   generate,
   ProviderRejected,
   streamLlm,
+  SUPPORTED_LLM_VARIANTS,
 } from "./generation.js";
 import {
   estimateOpenAiInputTokens,
@@ -110,12 +111,19 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     return {
       object: "list" as const,
       data: catalog.routes
-        .filter((route) => route.kind === "llm" && route.variant === "standard")
+        .filter(
+          (route) =>
+            route.kind === "llm" && SUPPORTED_LLM_VARIANTS.has(route.variant),
+        )
         .map((route) => ({
-          id: `${route.provider}/${route.model}`,
+          id:
+            route.variant === "standard"
+              ? `${route.provider}/${route.model}`
+              : `${route.provider}/${route.model}:${route.variant}`,
           object: "model" as const,
           created,
           owned_by: route.provider,
+          variant: route.variant,
           billing_route_id: route.id,
           configured: Boolean(keys[route.provider]),
         })),
@@ -155,13 +163,28 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       .catalogRoutes(this.cfg.BILLING_API_KEY)
       .catch(rethrowBillingError);
     const llmRoutes = catalog.routes.filter(
-      (r) => r.kind === "llm" && r.variant === "standard",
+      (r) => r.kind === "llm" && SUPPORTED_LLM_VARIANTS.has(r.variant),
     );
 
     const route =
       llmRoutes.find((r) => r.id === requestedModel) ??
-      llmRoutes.find((r) => `${r.provider}/${r.model}` === requestedModel) ??
+      llmRoutes.find(
+        (r) => `${r.provider}/${r.model}:${r.variant}` === requestedModel,
+      ) ??
+      llmRoutes.find(
+        (r) =>
+          `${r.provider}/${r.model}` === requestedModel &&
+          r.variant === "standard",
+      ) ??
       (() => {
+        const byProviderModel = llmRoutes.filter(
+          (r) => `${r.provider}/${r.model}` === requestedModel,
+        );
+        if (byProviderModel.length === 1) return byProviderModel[0];
+        const byStandardModel = llmRoutes.filter(
+          (r) => r.model === requestedModel && r.variant === "standard",
+        );
+        if (byStandardModel.length === 1) return byStandardModel[0];
         const byModel = llmRoutes.filter((r) => r.model === requestedModel);
         return byModel.length === 1 ? byModel[0] : undefined;
       })();

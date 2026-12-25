@@ -435,7 +435,7 @@
       "effectiveTo": "Expiration timestamp in ISO 8601 format.",
       "provider": "Model provider name (e.g. openai, anthropic, google, deepseek).",
       "model": "Provider model identifier (e.g. gpt-4o, claude-3-5-sonnet, gemini-1.5-pro).",
-      "variant": "Route variant configuration (e.g. default, streaming, reasoning).",
+      "variant": "Provider pricing mode for the model: standard — regular synchronous call at base pricing; reasoning — reasoning mode (when priced separately); batch / flex — async or flexible queue pricing (catalog-only for now). Options depend on the selected provider.",
       "kind": "Entity type (for plans: subscription/usage; for routes: chat/completion/embedding).",
       "productScope": "Scope of the plan: comma-separated product codes or \"all\" for a global plan.",
       "key": "Unique feature metering key (e.g. ai.chat.completion, export.pdf).",

@@ -41,6 +41,20 @@ export const ADMIN_ENUM_OPTIONS: Record<string, string[]> = {
   ],
 };
 
+export const ROUTE_VARIANTS_BY_PROVIDER: Record<string, string[]> = {
+  openai: ["standard", "reasoning", "batch", "flex"],
+  anthropic: ["standard", "reasoning", "batch"],
+  google: ["standard", "reasoning", "batch"],
+  openrouter: ["standard", "reasoning"],
+  deepseek: ["standard", "reasoning"],
+  groq: ["standard", "reasoning", "batch"],
+  deepgram: ["standard"],
+  deepl: ["standard"],
+  elevenlabs: ["standard"],
+  mistral: ["standard"],
+  cohere: ["standard"],
+};
+
 export const ROUTE_PROVIDERS_BY_KIND: Record<string, string[]> = {
   llm: ["openai", "anthropic", "google", "openrouter", "deepseek", "groq"],
   stt: ["groq", "deepgram", "openai"],
@@ -389,7 +403,16 @@ export function getFieldConfig(
     return {
       control: "select",
       enumKey: "routeVariant",
-      options: ADMIN_ENUM_OPTIONS.routeVariant,
+      getCatalogOptions: (_catalog, values) => {
+        const provider = String(values?.provider || "");
+        const variants = (provider && ROUTE_VARIANTS_BY_PROVIDER[provider]) || [
+          "standard",
+        ];
+        return variants.map((v) => ({
+          label: v,
+          value: v,
+        }));
+      },
     };
   }
 

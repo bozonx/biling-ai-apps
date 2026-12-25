@@ -105,10 +105,41 @@ watch(
   },
 );
 
+watch(
+  () => values.provider,
+  (newProvider) => {
+    if (action.value === "route" && newProvider) {
+      const availableModels = getSelectOptions("model").map((o) => o.value);
+      if (
+        availableModels.length > 0 &&
+        (!values.model || !availableModels.includes(values.model))
+      ) {
+        values.model = availableModels[0];
+      }
+      const availableVariants = getSelectOptions("variant").map((o) => o.value);
+      if (
+        availableVariants.length > 0 &&
+        (!values.variant || !availableVariants.includes(values.variant))
+      ) {
+        values.variant = availableVariants[0];
+      }
+    }
+  },
+);
+
 function getSelectOptions(field: string): SelectOption[] {
   const config = getFieldConfig(action.value, field);
   if (config.getCatalogOptions) {
-    return config.getCatalogOptions(admin.catalog, values);
+    const opts = config.getCatalogOptions(admin.catalog, values);
+    if (config.enumKey) {
+      return opts.map((opt) => ({
+        value: opt.value,
+        label: te(`admin.enums.${config.enumKey}.${opt.value}`)
+          ? t(`admin.enums.${config.enumKey}.${opt.value}`)
+          : opt.label,
+      }));
+    }
+    return opts;
   }
   if (config.options && config.enumKey) {
     return config.options.map((opt) => ({
