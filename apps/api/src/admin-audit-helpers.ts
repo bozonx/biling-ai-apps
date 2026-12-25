@@ -190,11 +190,9 @@ export async function enrichAuditLogs(db: Database, rows: RawAuditRow[]) {
       featureIds.size > 0
         ? db.productFeature.findMany({
             where: { id: { in: [...featureIds] } },
-            select: { id: true, name: true, code: true },
+            select: { id: true, key: true },
           })
-        : Promise.resolve(
-            [] as Array<{ id: string; name: string; code: string }>,
-          ),
+        : Promise.resolve([] as Array<{ id: string; key: string }>),
       accountIds.size > 0
         ? db.billingAccount.findMany({
             where: { id: { in: [...accountIds] } },
@@ -251,7 +249,7 @@ export async function enrichAuditLogs(db: Database, rows: RawAuditRow[]) {
       if (pid) targetPath = `/admin/products/${pid}`;
     } else if (resolvedTargetType === "feature") {
       const f = featureMap.get(row.targetId);
-      if (f) targetLabel = `${f.name} (${f.code})`;
+      if (f) targetLabel = f.key;
     } else if (resolvedTargetType === "staff") {
       targetLabel = formatIdentityName(row.targetId);
       targetPath = `/admin/staff/${row.targetId}`;
