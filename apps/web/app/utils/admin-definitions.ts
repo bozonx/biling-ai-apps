@@ -96,7 +96,7 @@ export const adminSectionColumns: Record<string, string[]> = {
     "items",
     "publishedAt",
   ],
-  products: ["id", "code", "name", "status"],
+  products: ["code", "name", "status"],
   features: ["id", "productId", "key", "pricing", "status"],
   prices: ["id", "featureId", "version", "creditsMilli", "unit", "per"],
   rates: [

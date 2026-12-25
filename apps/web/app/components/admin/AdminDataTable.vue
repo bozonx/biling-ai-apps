@@ -17,6 +17,7 @@ const props = withDefaults(
     canCreate?: boolean;
     canEdit?: boolean;
     canDelete?: boolean;
+    rowClickable?: boolean;
   }>(),
   {
     rows: undefined,
@@ -27,6 +28,7 @@ const props = withDefaults(
     canCreate: undefined,
     canEdit: undefined,
     canDelete: undefined,
+    rowClickable: false,
   },
 );
 
@@ -246,6 +248,14 @@ function getDetailLink(row: unknown): string | null {
   return null;
 }
 
+function handleRowClick(row: unknown) {
+  if (!props.rowClickable) return;
+  const link = getDetailLink(row);
+  if (link) {
+    navigateTo(link);
+  }
+}
+
 function openEditModal(row: unknown) {
   selectedRow.value = (row as Record<string, any>) ?? {};
   modalMode.value = "edit";
@@ -338,7 +348,14 @@ async function confirmDelete() {
             v-for="(row, idx) in effectiveRows"
             v-else
             :key="idx"
-            class="hover:bg-muted/20 transition-colors"
+            :class="[
+              'hover:bg-muted/20 transition-colors',
+              rowClickable && getDetailLink(row) ? 'cursor-pointer' : '',
+            ]"
+            :tabindex="rowClickable && getDetailLink(row) ? 0 : undefined"
+            :role="rowClickable && getDetailLink(row) ? 'link' : undefined"
+            @click="handleRowClick(row)"
+            @keydown.enter="handleRowClick(row)"
           >
             <td
               v-for="col in effectiveColumns"
@@ -414,7 +431,11 @@ async function confirmDelete() {
                     section === 'products' && (col === 'name' || col === 'code')
                   "
                 >
+                  <span v-if="rowClickable" class="font-medium font-sans">
+                    {{ formatAdminCell(row, col) }}
+                  </span>
                   <NuxtLink
+                    v-else
                     :to="`/admin/products/${(row as any).id}`"
                     class="inline-flex items-center gap-1 text-primary hover:underline font-medium font-sans"
                   >

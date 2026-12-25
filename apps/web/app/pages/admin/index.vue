@@ -86,7 +86,12 @@ const openTasksCount = computed(() => {
     </UAlert>
 
     <!-- Products Catalog Table -->
-    <AdminDataTable section="products">
+    <AdminDataTable
+      section="products"
+      :can-edit="false"
+      :can-delete="false"
+      row-clickable
+    >
       <template #actions>
         <UButton
           to="/admin/products"
