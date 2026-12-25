@@ -24,19 +24,58 @@ export interface AssignedProduct {
   requires?: Record<string, unknown>;
 }
 
+export interface RoutePriceDetail {
+  meter: string;
+  formatted: string;
+  tierLabel?: string;
+  minBillableUnits?: string;
+}
+
+export type RoutePriceStatus = "active" | "scheduled" | "archived" | "draft";
+
+/**
+ * Formats a tier JSON object into a compact human-readable label
+ */
+export function formatPriceTier(
+  tier?: Record<string, unknown> | null,
+): string | undefined {
+  if (!tier || typeof tier !== "object") return undefined;
+  const entries = Object.entries(tier).filter(
+    ([, v]) => v !== undefined && v !== null && v !== "",
+  );
+  if (!entries.length) return undefined;
+
+  return entries
+    .map(([key, value]) => {
+      if (key === "fromContextTokens" && typeof value === "number") {
+        const formatted =
+          value >= 1_000_000
+            ? `${+(value / 1_000_000).toFixed(1)}M`
+            : value >= 1_000
+              ? `${Math.round(value / 1_000)}k`
+              : String(value);
+        return `>${formatted} ctx`;
+      }
+      return `${key}: ${String(value)}`;
+    })
+    .join(", ");
+}
+
 /**
  * Calculates human-readable USD costs from RoutePriceItem array
  */
 export function parseRoutePriceItems(items: RoutePriceItem[]): {
   inputPer1M?: number;
+  cachedInputPer1M?: number;
   outputPer1M?: number;
   audioPerMin?: number;
-  details: Array<{ meter: string; formatted: string }>;
+  details: RoutePriceDetail[];
 } {
   let inputPer1M: number | undefined;
+  let cachedInputPer1M: number | undefined;
   let outputPer1M: number | undefined;
   let audioPerMin: number | undefined;
-  const details: Array<{ meter: string; formatted: string }> = [];
+  const details: RoutePriceDetail[] = [];
 
   for (const item of items) {
     const nanos = Number(item.unitNanos);
@@ -45,24 +84,57 @@ export function parseRoutePriceItems(items: RoutePriceItem[]): {
 
     // Rate in USD per 1 basic unit:
     const usdPerUnit = nanos / 1e9 / per;
+    const tierLabel = formatPriceTier(item.tier);
+    const minBillableUnits =
+      item.minBillableUnits !== undefined &&
+      item.minBillableUnits !== null &&
+      Number(item.minBillableUnits) > 0
+        ? String(item.minBillableUnits)
+        : undefined;
 
     if (item.meter === "input_tokens") {
-      inputPer1M = +(usdPerUnit * 1_000_000).toFixed(4);
+      const rate = +(usdPerUnit * 1_000_000).toFixed(4);
+      if (inputPer1M === undefined) inputPer1M = rate;
       details.push({
         meter: "input_tokens",
-        formatted: `$${inputPer1M.toFixed(inputPer1M >= 1 ? 2 : 4)} / 1M tok`,
+        formatted: `$${rate.toFixed(rate >= 1 ? 2 : 4)} / 1M tok`,
+        tierLabel,
+        minBillableUnits,
+      });
+    } else if (item.meter === "cached_input_tokens") {
+      const rate = +(usdPerUnit * 1_000_000).toFixed(4);
+      if (cachedInputPer1M === undefined) cachedInputPer1M = rate;
+      details.push({
+        meter: "cached_input_tokens",
+        formatted: `$${rate.toFixed(rate >= 1 ? 2 : 4)} / 1M tok`,
+        tierLabel,
+        minBillableUnits,
       });
     } else if (item.meter === "output_tokens") {
-      outputPer1M = +(usdPerUnit * 1_000_000).toFixed(4);
+      const rate = +(usdPerUnit * 1_000_000).toFixed(4);
+      if (outputPer1M === undefined) outputPer1M = rate;
       details.push({
         meter: "output_tokens",
-        formatted: `$${outputPer1M.toFixed(outputPer1M >= 1 ? 2 : 4)} / 1M tok`,
+        formatted: `$${rate.toFixed(rate >= 1 ? 2 : 4)} / 1M tok`,
+        tierLabel,
+        minBillableUnits,
+      });
+    } else if (item.meter === "reasoning_tokens") {
+      const rate = +(usdPerUnit * 1_000_000).toFixed(4);
+      details.push({
+        meter: "reasoning_tokens",
+        formatted: `$${rate.toFixed(rate >= 1 ? 2 : 4)} / 1M tok`,
+        tierLabel,
+        minBillableUnits,
       });
     } else if (item.meter === "audio_seconds") {
-      audioPerMin = +(usdPerUnit * 60).toFixed(4);
+      const rate = +(usdPerUnit * 60).toFixed(4);
+      if (audioPerMin === undefined) audioPerMin = rate;
       details.push({
         meter: "audio_seconds",
-        formatted: `$${audioPerMin.toFixed(audioPerMin >= 1 ? 2 : 4)} / min`,
+        formatted: `$${rate.toFixed(rate >= 1 ? 2 : 4)} / min`,
+        tierLabel,
+        minBillableUnits,
       });
     } else {
       const perLabel =
@@ -71,11 +143,75 @@ export function parseRoutePriceItems(items: RoutePriceItem[]): {
       details.push({
         meter: item.meter,
         formatted: `$${priceUsd.toFixed(4)}${perLabel ? ` / ${perLabel}` : ""}`,
+        tierLabel,
+        minBillableUnits,
       });
     }
   }
 
-  return { inputPer1M, outputPer1M, audioPerMin, details };
+  return { inputPer1M, cachedInputPer1M, outputPer1M, audioPerMin, details };
+}
+
+/**
+ * Finds the currently active published price version (publishedAt != null and effectiveFrom <= now)
+ */
+export function getActivePriceVersion<T extends RawRoutePriceVersion>(
+  versions: T[],
+  now: Date = new Date(),
+): T | null {
+  const nowMs = now.getTime();
+  const eligible = versions
+    .filter((pv) => {
+      if (!pv.publishedAt) return false;
+      if (!pv.effectiveFrom) return true;
+      return new Date(pv.effectiveFrom).getTime() <= nowMs;
+    })
+    .sort((a, b) => {
+      const timeB = b.effectiveFrom ? new Date(b.effectiveFrom).getTime() : 0;
+      const timeA = a.effectiveFrom ? new Date(a.effectiveFrom).getTime() : 0;
+      if (timeB !== timeA) return timeB - timeA;
+      return Number(b.version || 0) - Number(a.version || 0);
+    });
+
+  return eligible[0] ?? null;
+}
+
+/**
+ * Determines the lifecycle status of a route price version
+ */
+export function getPriceVersionStatus(
+  pv: RawRoutePriceVersion,
+  activeVersionId?: string | null,
+  now: Date = new Date(),
+): RoutePriceStatus {
+  if (!pv.publishedAt) return "draft";
+  if (activeVersionId && pv.id === activeVersionId) return "active";
+  if (
+    pv.effectiveFrom &&
+    new Date(pv.effectiveFrom).getTime() > now.getTime()
+  ) {
+    return "scheduled";
+  }
+  return "archived";
+}
+
+/**
+ * Formats ProductModelRoute.requires JSON into readable entries
+ */
+export function formatProductRouteRequires(
+  requires?: Record<string, unknown> | null,
+): Array<{ key: string; value: string }> {
+  if (!requires || typeof requires !== "object") return [];
+  return Object.entries(requires)
+    .filter(([, v]) => v !== undefined && v !== null && v !== "")
+    .map(([key, value]) => ({
+      key,
+      value: Array.isArray(value)
+        ? value.join(", ")
+        : typeof value === "object"
+          ? JSON.stringify(value)
+          : String(value),
+    }));
 }
 
 export interface RawRoutePriceVersion {
@@ -171,6 +307,7 @@ export function getRoutePriceSummary(
  */
 export function buildRoutePriceItems(input: {
   inputUsdPer1M?: number;
+  cachedInputUsdPer1M?: number;
   outputUsdPer1M?: number;
   audioUsdPerMin?: number;
   customMeter?: string;
@@ -184,6 +321,15 @@ export function buildRoutePriceItems(input: {
     const nanos = Math.round(input.inputUsdPer1M * 1e9);
     items.push({
       meter: "input_tokens",
+      unitNanos: String(nanos),
+      per: "1000000",
+    });
+  }
+
+  if (input.cachedInputUsdPer1M && input.cachedInputUsdPer1M > 0) {
+    const nanos = Math.round(input.cachedInputUsdPer1M * 1e9);
+    items.push({
+      meter: "cached_input_tokens",
       unitNanos: String(nanos),
       per: "1000000",
     });

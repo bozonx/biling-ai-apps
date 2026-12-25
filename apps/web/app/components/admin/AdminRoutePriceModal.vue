@@ -1,10 +1,15 @@
 <script setup lang="ts">
-import { buildRoutePriceItems } from "~/utils/route-helpers";
+import {
+  buildRoutePriceItems,
+  parseRoutePriceItems,
+  type RoutePriceItem,
+} from "~/utils/route-helpers";
 
 const props = defineProps<{
   routeId: string;
   routeKind?: string;
   nextVersion?: number;
+  initialItems?: RoutePriceItem[];
 }>();
 
 const emit = defineEmits<{
@@ -18,12 +23,18 @@ const admin = useAdminStore();
 const isSubmitting = ref(false);
 const formError = ref("");
 
+function toLocalDateTimeInput(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 const version = ref(props.nextVersion || 1);
-const effectiveFrom = ref(new Date().toISOString());
+const effectiveFrom = ref(toLocalDateTimeInput(new Date()));
 const publishImmediately = ref(true);
 
 // LLM Fields
 const inputCostPer1M = ref<number | undefined>(undefined);
+const cachedInputCostPer1M = ref<number | undefined>(undefined);
 const outputCostPer1M = ref<number | undefined>(undefined);
 
 // Audio Fields
@@ -39,13 +50,38 @@ watch(
     if (open) {
       formError.value = "";
       version.value = props.nextVersion || 1;
-      effectiveFrom.value = new Date().toISOString();
+      effectiveFrom.value = toLocalDateTimeInput(new Date());
       publishImmediately.value = true;
       inputCostPer1M.value = undefined;
+      cachedInputCostPer1M.value = undefined;
       outputCostPer1M.value = undefined;
       audioCostPerMin.value = undefined;
       customMeter.value = "";
       customCostPerUnit.value = undefined;
+
+      if (props.initialItems && props.initialItems.length > 0) {
+        const parsed = parseRoutePriceItems(props.initialItems);
+        inputCostPer1M.value = parsed.inputPer1M;
+        cachedInputCostPer1M.value = parsed.cachedInputPer1M;
+        outputCostPer1M.value = parsed.outputPer1M;
+        audioCostPerMin.value = parsed.audioPerMin;
+
+        const customItem = props.initialItems.find(
+          (i) =>
+            i.meter !== "input_tokens" &&
+            i.meter !== "cached_input_tokens" &&
+            i.meter !== "output_tokens" &&
+            i.meter !== "audio_seconds",
+        );
+        if (customItem) {
+          customMeter.value = customItem.meter;
+          const nanos = Number(customItem.unitNanos);
+          if (!Number.isNaN(nanos) && nanos > 0) {
+            customCostPerUnit.value = +(nanos / 1e9).toFixed(6);
+          }
+        }
+        return;
+      }
 
       // Smart defaults based on kind
       if (props.routeKind === "stt" || props.routeKind === "tts") {
@@ -69,6 +105,7 @@ async function onSubmit() {
   try {
     const items = buildRoutePriceItems({
       inputUsdPer1M: inputCostPer1M.value,
+      cachedInputUsdPer1M: cachedInputCostPer1M.value,
       outputUsdPer1M: outputCostPer1M.value,
       audioUsdPerMin: audioCostPerMin.value,
       customMeter: customMeter.value || undefined,
@@ -81,10 +118,11 @@ async function onSubmit() {
       return;
     }
 
+    const effectiveFromIso = new Date(effectiveFrom.value).toISOString();
     const payload = {
       routeId: props.routeId,
       version: Number(version.value),
-      effectiveFrom: effectiveFrom.value,
+      effectiveFrom: effectiveFromIso,
       items,
     };
 
@@ -116,7 +154,7 @@ async function onSubmit() {
           {
             target: "routePrice",
             id: createdVersion.id,
-            effectiveFrom: effectiveFrom.value,
+            effectiveFrom: effectiveFromIso,
           },
         );
       }
@@ -196,6 +234,21 @@ async function onSubmit() {
               step="0.0001"
               min="0"
               placeholder="6.00"
+              icon="i-lucide-dollar-sign"
+              class="w-full"
+            />
+          </UFormField>
+
+          <UFormField
+            :label="t('admin.routes.cachedInputPer1M')"
+            class="sm:col-span-2"
+          >
+            <UInput
+              v-model.number="cachedInputCostPer1M"
+              type="number"
+              step="0.0001"
+              min="0"
+              placeholder="0.0750"
               icon="i-lucide-dollar-sign"
               class="w-full"
             />

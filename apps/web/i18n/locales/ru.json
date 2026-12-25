@@ -323,6 +323,9 @@
       "requests": "Запросы",
       "details": "Подробности",
       "valueNanos": "Стоимость кредитов, нано-USD",
+      "createdAt": "Создан",
+      "source": "Источник",
+      "requires": "Требования",
       "marginNanos": "Расчётная маржа, нано-USD"
     },
     "sections": {
@@ -391,11 +394,46 @@
       "audioPricingTitle": "Тарификация аудио (STT / TTS)",
       "mediaPricingTitle": "Тарификация медиа / запросов",
       "inputPer1M": "Входные токены ($ за 1M)",
+      "cachedInputPer1M": "Кэшированные входные ($ за 1M)",
       "outputPer1M": "Выходные токены ($ за 1M)",
       "audioPerMin": "Стоимость минуты ($ за 1 мин)",
       "costPerUnit": "Стоимость за единицу ($)",
       "publishImmediately": "Опубликовать сразу",
       "publishImmediatelyDesc": "Новый тариф сразу станет активным после наступления даты",
+      "cloneVersion": "Новая версия на основе этой",
+      "noActiveRate": "Нет действующего тарифа",
+      "activeProductsCount": "Активных продуктов: {count}",
+      "minBillable": "мин. {units}",
+      "noRequirements": "Без ограничений",
+      "priceStatus": {
+        "active": "Действует",
+        "scheduled": "Запланирован",
+        "archived": "Архив",
+        "draft": "Черновик"
+      },
+      "priceSource": {
+        "manual": "Вручную",
+        "pricing_sync": "Синхронизация",
+        "seed": "Сид"
+      },
+      "meters": {
+        "input_tokens": "Входные токены",
+        "cached_input_tokens": "Кэшированные входные",
+        "output_tokens": "Выходные токены",
+        "reasoning_tokens": "Токены рассуждений",
+        "audio_seconds": "Аудио",
+        "images": "Изображения",
+        "video_seconds": "Видео"
+      },
+      "metersShort": {
+        "input_tokens": "Вход",
+        "cached_input_tokens": "Кэш",
+        "output_tokens": "Выход",
+        "reasoning_tokens": "Рассужд.",
+        "audio_seconds": "Аудио",
+        "images": "Изобр.",
+        "video_seconds": "Видео"
+      },
       "errors": {
         "atLeastOnePriceRequired": "Укажите хотя бы одну позицию тарификации",
         "selectProduct": "Выберите продукт"

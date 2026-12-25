@@ -4,6 +4,9 @@ import {
   getRoutePriceSummary,
   buildRoutePriceItems,
   getAssignedProductsForRoute,
+  getActivePriceVersion,
+  getPriceVersionStatus,
+  formatProductRouteRequires,
 } from "../app/utils/route-helpers";
 
 describe("route helpers and cost calculations", () => {
@@ -118,5 +121,76 @@ describe("route helpers and cost calculations", () => {
     expect(assigned[0]?.name).toBe("TyCo");
     expect(assigned[0]?.code).toBe("tyco");
     expect(assigned[0]?.isActive).toBe(true);
+  });
+
+  test("parses cached_input_tokens and tier labels", () => {
+    const result = parseRoutePriceItems([
+      {
+        meter: "cached_input_tokens",
+        unitNanos: "75000000",
+        per: "1000000",
+        tier: { fromContextTokens: 200000 },
+        minBillableUnits: "1000",
+      },
+    ]);
+
+    expect(result.cachedInputPer1M).toBe(0.075);
+    expect(result.details[0]?.formatted).toBe("$0.0750 / 1M tok");
+    expect(result.details[0]?.tierLabel).toBe(">200k ctx");
+    expect(result.details[0]?.minBillableUnits).toBe("1000");
+  });
+
+  test("resolves active price version and statuses respecting effectiveFrom", () => {
+    const now = new Date("2026-06-01T00:00:00Z");
+    const versions = [
+      {
+        id: "v1",
+        version: 1,
+        effectiveFrom: "2026-01-01T00:00:00Z",
+        publishedAt: "2026-01-01T00:00:00Z",
+      },
+      {
+        id: "v2",
+        version: 2,
+        effectiveFrom: "2026-05-01T00:00:00Z",
+        publishedAt: "2026-05-01T00:00:00Z",
+      },
+      {
+        id: "v3",
+        version: 3,
+        effectiveFrom: "2026-07-01T00:00:00Z",
+        publishedAt: "2026-05-15T00:00:00Z",
+      },
+      {
+        id: "v4",
+        version: 4,
+        effectiveFrom: "2026-08-01T00:00:00Z",
+        publishedAt: null,
+      },
+    ];
+
+    const active = getActivePriceVersion(versions, now);
+    expect(active?.id).toBe("v2");
+    expect(getPriceVersionStatus(versions[0]!, active?.id, now)).toBe(
+      "archived",
+    );
+    expect(getPriceVersionStatus(versions[1]!, active?.id, now)).toBe("active");
+    expect(getPriceVersionStatus(versions[2]!, active?.id, now)).toBe(
+      "scheduled",
+    );
+    expect(getPriceVersionStatus(versions[3]!, active?.id, now)).toBe("draft");
+  });
+
+  test("formats product route requires JSON", () => {
+    expect(formatProductRouteRequires({})).toEqual([]);
+    expect(
+      formatProductRouteRequires({
+        tier: "pro",
+        scopes: ["ai:chat", "ai:pro"],
+      }),
+    ).toEqual([
+      { key: "tier", value: "pro" },
+      { key: "scopes", value: "ai:chat, ai:pro" },
+    ]);
   });
 });

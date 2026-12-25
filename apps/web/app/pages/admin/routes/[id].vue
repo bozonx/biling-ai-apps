@@ -2,12 +2,16 @@
 import {
   parseRoutePriceItems,
   getAssignedProductsForRoute,
+  getActivePriceVersion,
+  getPriceVersionStatus,
+  formatProductRouteRequires,
   type RoutePriceItem,
+  type RoutePriceStatus,
 } from "~/utils/route-helpers";
 
 definePageMeta({ layout: "admin" });
 
-const { t } = useI18n();
+const { t, te } = useI18n();
 const route = useRoute();
 const admin = useAdminStore();
 
@@ -34,10 +38,12 @@ const routePriceVersions = computed(() => {
 });
 
 const activePriceVersion = computed(() => {
-  const published = routePriceVersions.value.filter((rp) =>
-    Boolean(rp.publishedAt),
-  );
-  return published[0] ?? null;
+  return getActivePriceVersion(routePriceVersions.value);
+});
+
+const activePriceDetails = computed(() => {
+  if (!activePriceVersion.value) return [];
+  return parseRoutePriceItems(activePriceVersion.value.items || []).details;
 });
 
 const nextPriceVersion = computed(() => {
@@ -64,12 +70,61 @@ const assignedProducts = computed(() => {
   );
 });
 
+const activeProductsCount = computed(
+  () => assignedProducts.value.filter((p) => p.isActive).length,
+);
+
+const shortRouteId = computed(() => {
+  const id = modelRoute.value?.id ? String(modelRoute.value.id) : "";
+  return id.length > 12 ? `${id.slice(0, 8)}…` : id;
+});
+
 // Modal states
 const isEditModalOpen = ref(false);
 const isPriceModalOpen = ref(false);
 const isAssignProductModalOpen = ref(false);
+const clonePriceItems = ref<RoutePriceItem[] | undefined>(undefined);
 
 const isPublishingId = ref<string | null>(null);
+
+function openCreatePriceModal() {
+  clonePriceItems.value = undefined;
+  isPriceModalOpen.value = true;
+}
+
+function openClonePriceModal(items: RoutePriceItem[]) {
+  clonePriceItems.value = items;
+  isPriceModalOpen.value = true;
+}
+
+function getMeterLabel(meter: string, short = false): string {
+  const key = short
+    ? `admin.routes.metersShort.${meter}`
+    : `admin.routes.meters.${meter}`;
+  return te(key) ? t(key) : meter;
+}
+
+function getSourceLabel(source?: string): string {
+  if (!source) return "—";
+  const key = `admin.routes.priceSource.${source}`;
+  return te(key) ? t(key) : source;
+}
+
+function getStatusBadgeColor(
+  status: RoutePriceStatus,
+): "success" | "info" | "neutral" | "warning" {
+  switch (status) {
+    case "active":
+      return "success";
+    case "scheduled":
+      return "info";
+    case "draft":
+      return "warning";
+    case "archived":
+    default:
+      return "neutral";
+  }
+}
 
 async function onPublishPrice(versionId: string, effectiveFrom: string) {
   isPublishingId.value = versionId;
@@ -159,15 +214,15 @@ async function onDeletePriceVersion(versionId: string) {
       <!-- Header Card -->
       <UCard>
         <div
-          class="flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          class="flex flex-col sm:flex-row sm:items-start justify-between gap-4"
         >
-          <div class="flex items-center gap-3">
-            <div class="p-2 rounded-lg bg-primary/10 text-primary">
+          <div class="flex items-start gap-3 min-w-0">
+            <div class="p-2.5 rounded-lg bg-primary/10 text-primary shrink-0">
               <UIcon name="i-lucide-cpu" class="size-6" />
             </div>
-            <div>
-              <div class="flex items-center gap-2">
-                <h1 class="text-xl font-bold tracking-tight">
+            <div class="min-w-0 space-y-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <h1 class="text-xl font-bold tracking-tight break-all">
                   {{ modelRoute.provider }} / {{ modelRoute.model }}
                 </h1>
                 <UBadge color="neutral" variant="outline" size="sm">
@@ -177,29 +232,74 @@ async function onDeletePriceVersion(versionId: string) {
                   {{ modelRoute.kind }}
                 </UBadge>
               </div>
-              <div class="flex items-center gap-3 text-xs text-muted pt-1">
-                <div class="flex items-center gap-1 font-mono">
+
+              <div
+                class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted"
+              >
+                <div
+                  class="flex items-center gap-1 font-mono"
+                  :title="String(modelRoute.id)"
+                >
                   <span>ID:</span>
-                  <AppCopyValue :value="modelRoute.id" />
+                  <span>{{ shortRouteId }}</span>
+                  <AppCopyValue :value="String(modelRoute.id)" label="" />
                 </div>
-                <span v-if="modelRoute.createdAt">·</span>
+                <span v-if="modelRoute.createdAt" aria-hidden="true">·</span>
                 <div
                   v-if="modelRoute.createdAt"
-                  class="flex items-center gap-1"
+                  class="flex items-center gap-1 whitespace-nowrap"
                 >
                   <span>{{ t("admin.fields.createdAt") }}:</span>
                   <AppDateTime :value="String(modelRoute.createdAt)" />
                 </div>
               </div>
+
+              <!-- Quick route status summary -->
+              <div class="flex flex-wrap items-center gap-2 pt-1">
+                <UBadge
+                  v-if="activePriceVersion"
+                  color="success"
+                  variant="subtle"
+                  size="sm"
+                  icon="i-lucide-check-circle"
+                >
+                  {{ t("admin.routes.activeRate") }} (v{{
+                    activePriceVersion.version
+                  }})
+                </UBadge>
+                <UBadge
+                  v-else
+                  color="warning"
+                  variant="subtle"
+                  size="sm"
+                  icon="i-lucide-alert-triangle"
+                >
+                  {{ t("admin.routes.noActiveRate") }}
+                </UBadge>
+
+                <UBadge
+                  :color="activeProductsCount > 0 ? 'neutral' : 'warning'"
+                  variant="outline"
+                  size="sm"
+                  icon="i-lucide-package"
+                >
+                  {{
+                    t("admin.routes.activeProductsCount", {
+                      count: activeProductsCount,
+                    })
+                  }}
+                </UBadge>
+              </div>
             </div>
           </div>
 
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 shrink-0">
             <UButton
               color="neutral"
               variant="outline"
               size="sm"
               icon="i-lucide-pencil"
+              class="whitespace-nowrap shrink-0"
               @click="isEditModalOpen = true"
             >
               {{ t("common.edit") }}
@@ -212,7 +312,7 @@ async function onDeletePriceVersion(versionId: string) {
       <UCard :ui="{ body: 'p-0' }">
         <template #header>
           <div class="flex items-center justify-between gap-4">
-            <div>
+            <div class="min-w-0">
               <h2 class="font-semibold text-base">
                 {{ t("admin.routeDetail.prices") }}
               </h2>
@@ -224,49 +324,78 @@ async function onDeletePriceVersion(versionId: string) {
               color="primary"
               size="xs"
               icon="i-lucide-plus"
-              @click="isPriceModalOpen = true"
+              class="whitespace-nowrap shrink-0"
+              @click="openCreatePriceModal"
             >
               {{ t("admin.routes.addPriceVersion") }}
             </UButton>
           </div>
         </template>
 
-        <!-- Active Price Summary Card -->
+        <!-- Active Price Summary Grid -->
         <div
           v-if="activePriceVersion"
-          class="p-4 bg-primary/5 border-b border-default"
+          class="p-4 bg-primary/5 border-b border-default space-y-3"
         >
-          <div
-            class="flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-          >
-            <div>
-              <div class="flex items-center gap-2">
-                <UBadge color="success" size="sm">
-                  {{ t("admin.routes.activeRate") }} (v{{
-                    activePriceVersion.version
-                  }})
-                </UBadge>
-                <span class="text-xs text-muted">
-                  {{ t("admin.routes.effectiveFrom") }}:
-                  <AppDateTime
-                    :value="String(activePriceVersion.effectiveFrom)"
-                  />
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <UBadge color="success" size="sm">
+                {{ t("admin.routes.activeRate") }} (v{{
+                  activePriceVersion.version
+                }})
+              </UBadge>
+              <span class="text-xs text-muted whitespace-nowrap">
+                {{ t("admin.routes.effectiveFrom") }}:
+                <AppDateTime
+                  :value="String(activePriceVersion.effectiveFrom)"
+                />
+              </span>
+            </div>
+            <UBadge
+              v-if="activePriceVersion.source"
+              color="neutral"
+              variant="outline"
+              size="xs"
+            >
+              {{ getSourceLabel(String(activePriceVersion.source)) }}
+            </UBadge>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <div
+              v-for="(item, idx) in activePriceDetails"
+              :key="idx"
+              class="rounded-lg border border-default bg-default/70 px-3 py-2.5 flex flex-col gap-1"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs text-muted font-medium">
+                  {{ getMeterLabel(item.meter) }}
                 </span>
-              </div>
-              <div class="flex flex-wrap items-center gap-4 pt-2">
-                <div
-                  v-for="(item, idx) in parseRoutePriceItems(
-                    activePriceVersion.items || [],
-                  ).details"
-                  :key="idx"
-                  class="flex items-center gap-1.5"
-                >
-                  <UIcon name="i-lucide-tag" class="size-3.5 text-primary" />
-                  <span class="font-mono text-sm font-semibold">{{
-                    item.formatted
-                  }}</span>
-                  <span class="text-xs text-muted">({{ item.meter }})</span>
+                <div class="flex items-center gap-1">
+                  <UBadge
+                    v-if="item.tierLabel"
+                    color="info"
+                    variant="subtle"
+                    size="xs"
+                  >
+                    {{ item.tierLabel }}
+                  </UBadge>
+                  <UBadge
+                    v-if="item.minBillableUnits"
+                    color="neutral"
+                    variant="outline"
+                    size="xs"
+                  >
+                    {{
+                      t("admin.routes.minBillable", {
+                        units: item.minBillableUnits,
+                      })
+                    }}
+                  </UBadge>
                 </div>
+              </div>
+              <div class="font-mono text-sm font-semibold">
+                {{ item.formatted }}
               </div>
             </div>
           </div>
@@ -287,7 +416,10 @@ async function onDeletePriceVersion(versionId: string) {
                   {{ t("admin.routes.rateItems") }}
                 </th>
                 <th class="px-4 py-3 whitespace-nowrap">
-                  {{ t("admin.fields.publishedAt") }}
+                  {{ t("admin.fields.source") }}
+                </th>
+                <th class="px-4 py-3 whitespace-nowrap">
+                  {{ t("admin.fields.status") }}
                 </th>
                 <th class="px-4 py-3 text-right whitespace-nowrap">
                   {{ t("admin.actionsColumn") }}
@@ -297,7 +429,7 @@ async function onDeletePriceVersion(versionId: string) {
             <tbody class="divide-y divide-default">
               <tr v-if="routePriceVersions.length === 0">
                 <td
-                  colspan="5"
+                  colspan="6"
                   class="px-4 py-8 text-center text-muted text-sm"
                 >
                   {{ t("admin.routes.noPricesConfigured") }}
@@ -322,30 +454,52 @@ async function onDeletePriceVersion(versionId: string) {
 
                 <!-- Rate Items -->
                 <td class="px-4 py-3">
-                  <div class="flex flex-wrap gap-1.5 font-mono text-xs">
+                  <div class="flex flex-wrap gap-1.5 text-xs">
                     <span
                       v-for="(item, idx) in parseRoutePriceItems(pv.items || [])
                         .details"
                       :key="idx"
-                      class="px-2 py-0.5 rounded border border-default bg-muted/15"
+                      class="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-default bg-muted/15"
                     >
-                      {{ item.formatted }}
+                      <span class="text-muted"
+                        >{{ getMeterLabel(item.meter, true) }}:</span
+                      >
+                      <span class="font-mono font-medium">{{
+                        item.formatted
+                      }}</span>
+                      <span
+                        v-if="item.tierLabel"
+                        class="text-[11px] text-primary"
+                      >
+                        ({{ item.tierLabel }})
+                      </span>
                     </span>
                   </div>
                 </td>
 
-                <!-- Published At / Status -->
+                <!-- Source -->
+                <td class="px-4 py-3 text-xs text-muted whitespace-nowrap">
+                  {{
+                    getSourceLabel(pv.source ? String(pv.source) : undefined)
+                  }}
+                </td>
+
+                <!-- Status -->
                 <td class="px-4 py-3 whitespace-nowrap">
                   <UBadge
-                    v-if="pv.publishedAt"
-                    color="success"
+                    :color="
+                      getStatusBadgeColor(
+                        getPriceVersionStatus(pv, activePriceVersion?.id),
+                      )
+                    "
                     variant="subtle"
                     size="xs"
                   >
-                    {{ t("admin.routes.published") }}
-                  </UBadge>
-                  <UBadge v-else color="warning" variant="subtle" size="xs">
-                    {{ t("admin.routes.draft") }}
+                    {{
+                      t(
+                        `admin.routes.priceStatus.${getPriceVersionStatus(pv, activePriceVersion?.id)}`,
+                      )
+                    }}
                   </UBadge>
                 </td>
 
@@ -371,6 +525,15 @@ async function onDeletePriceVersion(versionId: string) {
                       icon="i-lucide-trash-2"
                       @click="onDeletePriceVersion(pv.id)"
                     />
+                    <UButton
+                      v-if="pv.publishedAt"
+                      color="neutral"
+                      variant="ghost"
+                      size="xs"
+                      icon="i-lucide-copy-plus"
+                      :title="t('admin.routes.cloneVersion')"
+                      @click="openClonePriceModal(pv.items || [])"
+                    />
                   </div>
                 </td>
               </tr>
@@ -383,7 +546,7 @@ async function onDeletePriceVersion(versionId: string) {
       <UCard :ui="{ body: 'p-0' }">
         <template #header>
           <div class="flex items-center justify-between gap-4">
-            <div>
+            <div class="min-w-0">
               <h2 class="font-semibold text-base">
                 {{ t("admin.routeDetail.products") }}
               </h2>
@@ -395,6 +558,7 @@ async function onDeletePriceVersion(versionId: string) {
               color="primary"
               size="xs"
               icon="i-lucide-plus"
+              class="whitespace-nowrap shrink-0"
               @click="isAssignProductModalOpen = true"
             >
               {{ t("admin.routes.assignProduct") }}
@@ -410,6 +574,9 @@ async function onDeletePriceVersion(versionId: string) {
                   {{ t("admin.fields.productId") }}
                 </th>
                 <th class="px-4 py-3 whitespace-nowrap">
+                  {{ t("admin.fields.requires") }}
+                </th>
+                <th class="px-4 py-3 whitespace-nowrap">
                   {{ t("admin.fields.isActive") }}
                 </th>
                 <th class="px-4 py-3 text-right whitespace-nowrap">
@@ -420,7 +587,7 @@ async function onDeletePriceVersion(versionId: string) {
             <tbody class="divide-y divide-default">
               <tr v-if="assignedProducts.length === 0">
                 <td
-                  colspan="3"
+                  colspan="4"
                   class="px-4 py-8 text-center text-muted text-sm"
                 >
                   {{ t("admin.routes.noProductsAssigned") }}
@@ -445,28 +612,37 @@ async function onDeletePriceVersion(versionId: string) {
                   </NuxtLink>
                 </td>
 
-                <!-- Status toggle -->
+                <!-- Access requirements -->
                 <td class="px-4 py-3">
-                  <div class="flex items-center gap-2">
-                    <USwitch
-                      :model-value="ap.isActive"
-                      size="sm"
-                      @update:model-value="
-                        onToggleProductActive(ap.productId, ap.isActive)
-                      "
-                    />
+                  <div
+                    v-if="formatProductRouteRequires(ap.requires).length > 0"
+                    class="flex flex-wrap gap-1"
+                  >
                     <UBadge
-                      :color="ap.isActive ? 'success' : 'neutral'"
+                      v-for="req in formatProductRouteRequires(ap.requires)"
+                      :key="req.key"
+                      color="neutral"
                       variant="subtle"
                       size="xs"
+                      class="font-mono"
                     >
-                      {{
-                        ap.isActive
-                          ? t("admin.enums.status.active")
-                          : t("admin.enums.status.disabled")
-                      }}
+                      {{ req.key }}: {{ req.value }}
                     </UBadge>
                   </div>
+                  <span v-else class="text-xs text-muted">
+                    {{ t("admin.routes.noRequirements") }}
+                  </span>
+                </td>
+
+                <!-- Status toggle -->
+                <td class="px-4 py-3">
+                  <USwitch
+                    :model-value="ap.isActive"
+                    size="sm"
+                    @update:model-value="
+                      onToggleProductActive(ap.productId, ap.isActive)
+                    "
+                  />
                 </td>
 
                 <!-- Actions -->
@@ -501,6 +677,7 @@ async function onDeletePriceVersion(versionId: string) {
         :route-id="modelRoute.id"
         :route-kind="modelRoute.kind"
         :next-version="nextPriceVersion"
+        :initial-items="clonePriceItems"
         @success="admin.load()"
       />
 

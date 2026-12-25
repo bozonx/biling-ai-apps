@@ -323,6 +323,9 @@
       "requests": "Requests",
       "details": "Details",
       "valueNanos": "Credit value, nano-USD",
+      "createdAt": "Created",
+      "source": "Source",
+      "requires": "Requirements",
       "marginNanos": "Estimated margin, nano-USD"
     },
     "sections": {
@@ -391,11 +394,46 @@
       "audioPricingTitle": "Audio pricing (STT / TTS)",
       "mediaPricingTitle": "Media / Request pricing",
       "inputPer1M": "Input tokens ($ per 1M)",
+      "cachedInputPer1M": "Cached input ($ per 1M)",
       "outputPer1M": "Output tokens ($ per 1M)",
       "audioPerMin": "Audio cost ($ per minute)",
       "costPerUnit": "Cost per unit ($)",
       "publishImmediately": "Publish immediately",
       "publishImmediatelyDesc": "The new rate will become active immediately upon reaching the effective date",
+      "cloneVersion": "New version based on this",
+      "noActiveRate": "No active rate",
+      "activeProductsCount": "Active products: {count}",
+      "minBillable": "min {units}",
+      "noRequirements": "No restrictions",
+      "priceStatus": {
+        "active": "Active",
+        "scheduled": "Scheduled",
+        "archived": "Archived",
+        "draft": "Draft"
+      },
+      "priceSource": {
+        "manual": "Manual",
+        "pricing_sync": "Pricing sync",
+        "seed": "Seed"
+      },
+      "meters": {
+        "input_tokens": "Input tokens",
+        "cached_input_tokens": "Cached input",
+        "output_tokens": "Output tokens",
+        "reasoning_tokens": "Reasoning tokens",
+        "audio_seconds": "Audio",
+        "images": "Images",
+        "video_seconds": "Video"
+      },
+      "metersShort": {
+        "input_tokens": "In",
+        "cached_input_tokens": "Cache",
+        "output_tokens": "Out",
+        "reasoning_tokens": "Reason",
+        "audio_seconds": "Audio",
+        "images": "Img",
+        "video_seconds": "Video"
+      },
       "errors": {
         "atLeastOnePriceRequired": "Specify at least one pricing position",
         "selectProduct": "Please select a product"
