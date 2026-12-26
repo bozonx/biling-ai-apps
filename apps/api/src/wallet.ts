@@ -305,16 +305,31 @@ export class WalletService {
     input: {
       accountId: string;
       featureId: string;
-      routeId: string;
+      modelId?: string;
       meters: Record<string, string>;
       actorId?: string;
     },
   ) {
-    const snapshot = await this.db.$transaction(async (tx) => {
-      const access = await tx.productModelRoute.findUnique({
-        where: { productId_routeId: { productId, routeId: input.routeId } },
+    return this.db.$transaction(async (tx) => {
+      const feature = await tx.productFeature.findFirst({
+        where: {
+          id: input.featureId,
+          productId,
+          pricing: "metered",
+          status: "active",
+        },
       });
-      if (!access?.isActive) fail("ROUTE_UNAVAILABLE");
+      if (!feature) fail("FEATURE_UNAVAILABLE");
+      const resolvedModelId = input.modelId ?? feature!.defaultModelId;
+      if (!resolvedModelId) fail("MODEL_UNAVAILABLE");
+      const access = await tx.productAiModel.findUnique({
+        where: {
+          productId_modelId: { productId, modelId: resolvedModelId! },
+        },
+        include: { aiModel: true },
+      });
+      if (!access?.isActive || access.aiModel.status === "disabled")
+        fail("MODEL_UNAVAILABLE");
       const rights = await effectiveEntitlements(
         tx,
         input.accountId,
@@ -327,30 +342,33 @@ export class WalletService {
           access!.requires as Record<string, unknown>,
         )
       )
-        fail("ENTITLEMENT_DENIED");
-      const feature = await tx.productFeature.findFirst({
-        where: {
-          id: input.featureId,
-          productId,
-          pricing: "metered",
-          status: "active",
+        throw new HttpException({ code: "ENTITLEMENT_DENIED" }, 403);
+      const snapshot = await priceUsage(
+        tx,
+        productId,
+        resolvedModelId!,
+        input.meters,
+        new Date(),
+      );
+      const hold = await this.reserveInTx(
+        tx,
+        productId,
+        key,
+        {
+          accountId: input.accountId,
+          featureId: input.featureId,
+          actorId: input.actorId,
+          amountMilli: (snapshot.credits || 1n).toString(),
+          estimatedCostNanos: snapshot.cost.toString(),
+          modelId: resolvedModelId!,
+          modelPriceVersionId: snapshot.price.id,
+          creditRateVersionId: snapshot.rate.id,
+          markupPolicyVersionId: snapshot.markup.id,
         },
-      });
-      if (!feature) fail("FEATURE_UNAVAILABLE");
-      return priceUsage(tx, productId, input.routeId, input.meters, new Date());
+        rights,
+      );
+      return { hold, model: snapshot.model };
     });
-    const hold = await this.reserve(productId, key, {
-      accountId: input.accountId,
-      featureId: input.featureId,
-      actorId: input.actorId,
-      amountMilli: (snapshot.credits || 1n).toString(),
-      estimatedCostNanos: snapshot.cost.toString(),
-      routeId: input.routeId,
-      routePriceVersionId: snapshot.price.id,
-      creditRateVersionId: snapshot.rate.id,
-      markupPolicyVersionId: snapshot.markup.id,
-    });
-    return { hold, route: snapshot.route };
   }
 
   async reserve(
@@ -362,111 +380,128 @@ export class WalletService {
       amountMilli: string;
       actorId?: string;
       estimatedCostNanos?: string;
-      routeId?: string;
-      routePriceVersionId?: string;
+      modelId?: string;
+      modelPriceVersionId?: string;
       creditRateVersionId?: string;
       markupPolicyVersionId?: string;
     },
   ) {
-    return this.db.$transaction(async (tx) => {
-      await this.lock(tx, input.accountId, productId);
-      await this.expireBuckets(tx, input.accountId, productId);
-      await accrueGrants(tx, input.accountId, productId);
-      const wallet = await this.expireBuckets(tx, input.accountId, productId);
-      const prior = await tx.creditHold.findUnique({
-        where: { productId_idempotencyKey: { productId, idempotencyKey: key } },
-      });
-      if (prior) {
-        if (
-          prior.routeId !== (input.routeId ?? null) ||
-          prior.accountId !== input.accountId ||
-          prior.featureId !== input.featureId ||
-          prior.actorId !== (input.actorId ?? null) ||
-          prior.estimatedCostNanos !==
-            (input.estimatedCostNanos === undefined
-              ? null
-              : BigInt(input.estimatedCostNanos)) ||
-          prior.amountMilli !== BigInt(input.amountMilli)
-        )
-          fail("IDEMPOTENCY_CONFLICT");
-        return prior;
-      }
-      const feature = await tx.productFeature.findFirst({
-        where: { id: input.featureId, productId, status: "active" },
-      });
-      if (!feature)
-        throw new ConflictException({ code: "FEATURE_UNAVAILABLE" });
-      const entitlements = await effectiveEntitlements(
-        tx,
-        input.accountId,
-        productId,
-      );
-      if (
-        !satisfiesEntitlements(
-          entitlements.definitions,
-          entitlements.values,
-          feature.requires as Record<string, unknown>,
-        )
-      )
-        throw new HttpException({ code: "ENTITLEMENT_DENIED" }, 403);
-      const account = await tx.billingAccount.findUniqueOrThrow({
-        where: { id: input.accountId },
-      });
-      if (account.status !== "active") fail("ACCOUNT_INACTIVE");
-      const amount = BigInt(input.amountMilli);
-      const buckets = await tx.creditBucket.findMany({
-        where: {
-          accountId: input.accountId,
-          productId,
-          expiredAt: null,
-          OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-        },
-      });
-      const spendable = buckets.reduce(
-        (sum, bucket) => sum + bucket.remainingMilli,
-        0n,
-      );
-      if (
-        spendable - wallet.heldMilli < amount ||
-        wallet.debtMilli > 0n ||
-        wallet.balanceMilli - wallet.heldMilli < amount
-      )
-        fail("INSUFFICIENT_CREDITS");
-      const limitReservations = await reserveLimits(
-        tx,
-        productId,
-        amount,
-        input.accountId,
-        input.featureId,
-        entitlements.limits,
-        input.actorId,
-        feature.key,
-        input.estimatedCostNanos === undefined
-          ? undefined
-          : BigInt(input.estimatedCostNanos),
-      );
-      const hold = await tx.creditHold.create({
-        data: {
-          ...input,
-          amountMilli: amount,
-          estimatedCostNanos:
-            input.estimatedCostNanos === undefined
-              ? null
-              : BigInt(input.estimatedCostNanos),
-          productId,
-          idempotencyKey: key,
-          limitReservations,
-          expiresAt: new Date(Date.now() + feature.defaultHoldTtlSec * 1000),
-        },
-      });
-      await tx.creditWallet.update({
-        where: {
-          accountId_productId: { accountId: input.accountId, productId },
-        },
-        data: { heldMilli: { increment: amount }, version: { increment: 1 } },
-      });
-      return hold;
+    return this.db.$transaction((tx) =>
+      this.reserveInTx(tx, productId, key, input),
+    );
+  }
+
+  private async reserveInTx(
+    tx: Transaction,
+    productId: string,
+    key: string,
+    input: {
+      accountId: string;
+      featureId: string;
+      amountMilli: string;
+      actorId?: string;
+      estimatedCostNanos?: string;
+      modelId?: string;
+      modelPriceVersionId?: string;
+      creditRateVersionId?: string;
+      markupPolicyVersionId?: string;
+    },
+    precomputedRights?: Awaited<ReturnType<typeof effectiveEntitlements>>,
+  ) {
+    await this.lock(tx, input.accountId, productId);
+    await this.expireBuckets(tx, input.accountId, productId);
+    await accrueGrants(tx, input.accountId, productId);
+    const wallet = await this.expireBuckets(tx, input.accountId, productId);
+    const prior = await tx.creditHold.findUnique({
+      where: { productId_idempotencyKey: { productId, idempotencyKey: key } },
     });
+    if (prior) {
+      if (
+        prior.modelId !== (input.modelId ?? null) ||
+        prior.accountId !== input.accountId ||
+        prior.featureId !== input.featureId ||
+        prior.actorId !== (input.actorId ?? null) ||
+        prior.estimatedCostNanos !==
+          (input.estimatedCostNanos === undefined
+            ? null
+            : BigInt(input.estimatedCostNanos)) ||
+        prior.amountMilli !== BigInt(input.amountMilli)
+      )
+        fail("IDEMPOTENCY_CONFLICT");
+      return prior;
+    }
+    const feature = await tx.productFeature.findFirst({
+      where: { id: input.featureId, productId, status: "active" },
+    });
+    if (!feature) throw new ConflictException({ code: "FEATURE_UNAVAILABLE" });
+    const entitlements =
+      precomputedRights ??
+      (await effectiveEntitlements(tx, input.accountId, productId));
+    if (
+      !satisfiesEntitlements(
+        entitlements.definitions,
+        entitlements.values,
+        feature.requires as Record<string, unknown>,
+      )
+    )
+      throw new HttpException({ code: "ENTITLEMENT_DENIED" }, 403);
+    const account = await tx.billingAccount.findUniqueOrThrow({
+      where: { id: input.accountId },
+    });
+    if (account.status !== "active") fail("ACCOUNT_INACTIVE");
+    const amount = BigInt(input.amountMilli);
+    const buckets = await tx.creditBucket.findMany({
+      where: {
+        accountId: input.accountId,
+        productId,
+        expiredAt: null,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+      },
+    });
+    const spendable = buckets.reduce(
+      (sum, bucket) => sum + bucket.remainingMilli,
+      0n,
+    );
+    if (
+      spendable - wallet.heldMilli < amount ||
+      wallet.debtMilli > 0n ||
+      wallet.balanceMilli - wallet.heldMilli < amount
+    )
+      fail("INSUFFICIENT_CREDITS");
+    const limitReservations = await reserveLimits(
+      tx,
+      productId,
+      amount,
+      input.accountId,
+      input.featureId,
+      entitlements.limits,
+      input.actorId,
+      feature.key,
+      input.estimatedCostNanos === undefined
+        ? undefined
+        : BigInt(input.estimatedCostNanos),
+    );
+    const hold = await tx.creditHold.create({
+      data: {
+        ...input,
+        amountMilli: amount,
+        estimatedCostNanos:
+          input.estimatedCostNanos === undefined
+            ? null
+            : BigInt(input.estimatedCostNanos),
+        productId,
+        idempotencyKey: key,
+        limitReservations,
+        expiresAt: new Date(Date.now() + feature.defaultHoldTtlSec * 1000),
+      },
+    });
+    await tx.creditWallet.update({
+      where: {
+        accountId_productId: { accountId: input.accountId, productId },
+      },
+      data: { heldMilli: { increment: amount }, version: { increment: 1 } },
+    });
+    return hold;
   }
 
   async close(
@@ -485,14 +520,14 @@ export class WalletService {
       const hold = await tx.creditHold.findUniqueOrThrow({
         where: { id: holdId },
       });
-      if (action === "commit" && hold.routeId && !metered)
+      if (action === "commit" && hold.modelId && !metered)
         fail("METERED_USAGE_REQUIRED");
       const priced =
-        metered && hold.routeId
+        metered && hold.modelId
           ? await priceUsage(
               tx,
               productId,
-              hold.routeId,
+              hold.modelId,
               metered.meters,
               hold.createdAt,
               hold,
@@ -615,12 +650,12 @@ export class WalletService {
             operationId: operation.id,
             isLate: late,
             actorId: hold.actorId,
-            routeId: hold.routeId,
-            routePriceVersionId: hold.routePriceVersionId,
+            modelId: hold.modelId,
+            modelPriceVersionId: hold.modelPriceVersionId,
             creditRateVersionId: hold.creditRateVersionId,
             markupPolicyVersionId: hold.markupPolicyVersionId,
-            provider: priced?.route.provider,
-            model: priced?.route.model,
+            provider: priced?.model.provider,
+            model: priced?.model.model,
             meters: metered?.meters,
             inputTokens: BigInt(metered?.meters.input_tokens ?? "0"),
             outputTokens: BigInt(metered?.meters.output_tokens ?? "0"),

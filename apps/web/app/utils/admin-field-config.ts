@@ -1,4 +1,9 @@
 import {
+  AI_MODEL_KINDS,
+  AI_MODEL_STATUSES,
+  AI_MODEL_VARIANTS,
+  AI_PROVIDER_REGISTRY,
+  AI_PROVIDERS,
   PRODUCT_API_KEY_SCOPES,
   PRODUCT_WEBHOOK_EVENTS,
 } from "@billing/contracts";
@@ -39,8 +44,9 @@ export interface AdminFieldConfig {
 
 export const ADMIN_ENUM_OPTIONS: Record<string, string[]> = {
   status: ["active", "disabled"],
-  routeKind: ["llm", "stt", "tts", "image", "video", "mt", "embed"],
-  routeVariant: ["standard", "reasoning", "batch", "flex"],
+  aiModelStatus: [...AI_MODEL_STATUSES],
+  aiModelKind: [...AI_MODEL_KINDS],
+  aiModelVariant: [...AI_MODEL_VARIANTS],
   featurePricing: ["fixed", "metered"],
   planKind: ["base", "addon"],
   limitWindow: ["minute", "hour", "day", "month"],
@@ -48,49 +54,31 @@ export const ADMIN_ENUM_OPTIONS: Record<string, string[]> = {
   entitlementType: ["bool", "int", "enum"],
   entitlementMerge: ["max", "or"],
   grantInterval: ["day", "week", "month", "year"],
-  publishTarget: ["version", "rate", "routePrice", "markup", "price"],
+  publishTarget: ["version", "rate", "modelPrice", "markup", "price"],
   visibility: ["public", "unlisted", "archived"],
   keyScopes: [...PRODUCT_API_KEY_SCOPES],
   webhookEvents: [...PRODUCT_WEBHOOK_EVENTS],
 };
 
-export const ROUTE_VARIANTS_BY_PROVIDER: Record<string, string[]> = {
-  openai: ["standard", "reasoning", "batch", "flex"],
-  anthropic: ["standard", "reasoning", "batch"],
-  google: ["standard", "reasoning", "batch"],
-  openrouter: ["standard", "reasoning"],
-  deepseek: ["standard", "reasoning"],
-  groq: ["standard", "reasoning", "batch"],
-  deepgram: ["standard"],
-  deepl: ["standard"],
-  elevenlabs: ["standard"],
-  mistral: ["standard"],
-  cohere: ["standard"],
-};
+export const MODEL_VARIANTS_BY_PROVIDER: Record<string, readonly string[]> =
+  Object.fromEntries(
+    Object.entries(AI_PROVIDER_REGISTRY).map(([id, spec]) => [
+      id,
+      spec.variants,
+    ]),
+  );
 
-export const ROUTE_PROVIDERS_BY_KIND: Record<string, string[]> = {
-  llm: ["openai", "anthropic", "google", "openrouter", "deepseek", "groq"],
-  stt: ["groq", "deepgram", "openai"],
-  tts: ["openai", "elevenlabs", "deepgram"],
-  image: ["openai", "google"],
-  video: ["google", "openai"],
-  mt: ["google", "deepl"],
-  embed: ["openai", "google", "cohere"],
-};
+export const MODEL_PROVIDERS_BY_KIND: Record<string, string[]> =
+  Object.fromEntries(
+    AI_MODEL_KINDS.map((kind) => [
+      kind,
+      Object.values(AI_PROVIDER_REGISTRY)
+        .filter((spec) => spec.kinds.includes(kind))
+        .map((spec) => spec.id),
+    ]),
+  );
 
-export const ALL_ROUTE_PROVIDERS = [
-  "openai",
-  "anthropic",
-  "google",
-  "openrouter",
-  "deepseek",
-  "groq",
-  "deepgram",
-  "deepl",
-  "elevenlabs",
-  "mistral",
-  "cohere",
-];
+export const ALL_MODEL_PROVIDERS = AI_PROVIDERS;
 
 export const JSON_TEMPLATES: Record<string, object> = {
   tiers: [
@@ -240,23 +228,40 @@ export function getFieldConfig(
     };
   }
 
-  if (field === "routeId" || field === "defaultRouteId") {
+  if (field === "modelId" || field === "defaultModelId") {
     return {
       control: "select",
-      catalogKey: "routes",
-      getCatalogOptions: (catalog) => {
-        const routes = (catalog.routes ?? []) as Array<{
+      catalogKey: "aiModels",
+      getCatalogOptions: (catalog, values, scope) => {
+        const models = (catalog.aiModels ?? []) as Array<{
           id: string;
           provider: string;
           model: string;
           variant: string;
           kind: string;
         }>;
-        const options = routes.map((r) => ({
-          label: `${r.provider} / ${r.model} [${r.variant}] (${r.kind})`,
-          value: r.id,
+        let filtered = models;
+        if (field === "defaultModelId") {
+          const pid = String(values?.productId ?? scope?.productId ?? "");
+          if (pid) {
+            const linked = new Set(
+              (
+                (catalog.productAiModels ?? []) as Array<{
+                  productId: string;
+                  modelId: string;
+                }>
+              )
+                .filter((pm) => pm.productId === pid)
+                .map((pm) => pm.modelId),
+            );
+            filtered = models.filter((m) => linked.has(m.id));
+          }
+        }
+        const options = filtered.map((m) => ({
+          label: `${m.provider} / ${m.model} [${m.variant}] (${m.kind})`,
+          value: m.id,
         }));
-        if (field === "defaultRouteId") {
+        if (field === "defaultModelId") {
           return [{ label: "—", value: EMPTY_SELECT_VALUE }, ...options];
         }
         return options;
@@ -405,15 +410,15 @@ export function getFieldConfig(
             .filter((r) => !r.publishedAt)
             .map((r) => ({ label: `Rate v${r.version}`, value: r.id }));
         }
-        if (target === "routePrice") {
-          const rps = (catalog.routePrices ?? []) as Array<{
+        if (target === "modelPrice") {
+          const mps = (catalog.modelPrices ?? []) as Array<{
             id: string;
             version: number;
             publishedAt: string | null;
           }>;
-          return rps
-            .filter((r) => !r.publishedAt)
-            .map((r) => ({ label: `RoutePrice v${r.version}`, value: r.id }));
+          return mps
+            .filter((m) => !m.publishedAt)
+            .map((m) => ({ label: `ModelPrice v${m.version}`, value: m.id }));
         }
         if (target === "markup") {
           const markups = (catalog.markups ?? []) as Array<{
@@ -487,22 +492,31 @@ export function getFieldConfig(
     };
   }
 
-  // 5. Enums and Selects for route
-  if (action === "route" && field === "kind") {
+  // 5. Enums and Selects for aiModel
+  if (action === "aiModel" && field === "kind") {
     return {
       control: "select",
-      enumKey: "routeKind",
-      options: ADMIN_ENUM_OPTIONS.routeKind,
+      enumKey: "aiModelKind",
+      options: ADMIN_ENUM_OPTIONS.aiModelKind,
     };
   }
 
-  if (action === "route" && field === "variant") {
+  if (action === "aiModel" && field === "status") {
     return {
       control: "select",
-      enumKey: "routeVariant",
+      enumKey: "aiModelStatus",
+      options: ADMIN_ENUM_OPTIONS.aiModelStatus,
+      defaultValue: "active",
+    };
+  }
+
+  if (action === "aiModel" && field === "variant") {
+    return {
+      control: "select",
+      enumKey: "aiModelVariant",
       getCatalogOptions: (_catalog, values) => {
         const provider = String(values?.provider || "");
-        const variants = (provider && ROUTE_VARIANTS_BY_PROVIDER[provider]) || [
+        const variants = (provider && MODEL_VARIANTS_BY_PROVIDER[provider]) || [
           "standard",
         ];
         return variants.map((v) => ({
@@ -513,13 +527,13 @@ export function getFieldConfig(
     };
   }
 
-  if (action === "route" && field === "provider") {
+  if (action === "aiModel" && field === "provider") {
     return {
       control: "select",
       getCatalogOptions: (_catalog, values) => {
         const kind = String(values?.kind || "");
         const providers =
-          (kind && ROUTE_PROVIDERS_BY_KIND[kind]) || ALL_ROUTE_PROVIDERS;
+          (kind && MODEL_PROVIDERS_BY_KIND[kind]) || ALL_MODEL_PROVIDERS;
         return providers.map((p) => ({
           label: p,
           value: p,

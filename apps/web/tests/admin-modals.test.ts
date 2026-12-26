@@ -17,9 +17,9 @@ describe("admin modals and entity mappings", () => {
     expect(sectionToActionMap.features).toBe("feature");
     expect(sectionToActionMap.prices).toBe("price");
     expect(sectionToActionMap.rates).toBe("rate");
-    expect(sectionToActionMap.routes).toBe("route");
-    expect(sectionToActionMap.routePrices).toBe("routePrice");
-    expect(sectionToActionMap.productRoutes).toBe("productRoute");
+    expect(sectionToActionMap.aiModels).toBe("aiModel");
+    expect(sectionToActionMap.modelPrices).toBe("modelPrice");
+    expect(sectionToActionMap.productAiModels).toBe("productAiModel");
     expect(sectionToActionMap.markups).toBe("markup");
     expect(sectionToActionMap.keys).toBe("key");
     expect(sectionToActionMap.limitPolicies).toBe("limitPolicy");
@@ -38,17 +38,21 @@ describe("admin modals and entity mappings", () => {
     expect(adminEditFieldDefinitions.feature).toEqual([
       "pricing",
       "requires",
-      "defaultRouteId",
+      "defaultModelId",
       "defaultHoldTtlSec",
       "status",
     ]);
-    expect(adminEditFieldDefinitions.route).toEqual([
+    expect(adminEditFieldDefinitions.aiModel).toEqual([
       "kind",
       "provider",
       "model",
       "variant",
+      "status",
     ]);
-    expect(adminEditFieldDefinitions.productRoute).toEqual(["isActive"]);
+    expect(adminEditFieldDefinitions.productAiModel).toEqual([
+      "isActive",
+      "requires",
+    ]);
     expect(adminEditFieldDefinitions.key).toEqual(["name", "scopes"]);
     expect(adminEditFieldDefinitions.limitPolicy).toEqual([
       "window",
@@ -71,19 +75,20 @@ describe("admin modals and entity mappings", () => {
       "productScope",
       "kind",
     ]);
-    expect(adminActionDefinitions.route).toEqual([
+    expect(adminActionDefinitions.aiModel).toEqual([
       "kind",
       "provider",
       "model",
       "variant",
+      "status",
     ]);
     expect(adminActionDefinitions.key).toEqual(["productId", "name", "scopes"]);
   });
 
-  test("returns provider-dependent route variants", () => {
-    const config = getFieldConfig("route", "variant");
+  test("returns provider-dependent model variants", () => {
+    const config = getFieldConfig("aiModel", "variant");
     expect(config.control).toBe("select");
-    expect(config.enumKey).toBe("routeVariant");
+    expect(config.enumKey).toBe("aiModelVariant");
     expect(config.getCatalogOptions).toBeDefined();
 
     const openaiOpts = config.getCatalogOptions!(
@@ -111,15 +116,15 @@ describe("admin modals and entity mappings", () => {
     expect(elevenlabsOpts).toEqual(["standard"]);
   });
 
-  test("uses a non-empty sentinel value for optional defaultRouteId select option", () => {
-    const config = getFieldConfig("feature", "defaultRouteId");
+  test("uses a non-empty sentinel value for optional defaultModelId select option", () => {
+    const config = getFieldConfig("feature", "defaultModelId");
     expect(config.control).toBe("select");
     expect(config.getCatalogOptions).toBeDefined();
 
     const opts = config.getCatalogOptions!({
-      routes: [
+      aiModels: [
         {
-          id: "route-1",
+          id: "model-1",
           provider: "openai",
           model: "gpt-4o",
           variant: "standard",

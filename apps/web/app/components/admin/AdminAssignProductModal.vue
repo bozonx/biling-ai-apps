@@ -8,7 +8,7 @@ export interface EditableAssignedProduct {
 }
 
 const props = defineProps<{
-  routeId: string;
+  modelId: string;
   editProduct?: EditableAssignedProduct | null;
 }>();
 
@@ -36,11 +36,11 @@ const availableProducts = computed(() => {
     code: string;
   }>;
   const currentAssigned = (
-    (admin.catalog.productRoutes ?? []) as Array<{
+    (admin.catalog.productAiModels ?? []) as Array<{
       productId: string;
-      routeId: string;
+      modelId: string;
     }>
-  ).filter((pr) => pr.routeId === props.routeId);
+  ).filter((pm) => pm.modelId === props.modelId);
 
   const assignedIds = new Set(currentAssigned.map((pr) => pr.productId));
   return allProds.filter((p) => !assignedIds.has(p.id));
@@ -108,7 +108,7 @@ async function onSubmit() {
     let success = false;
     if (isEditMode.value && props.editProduct) {
       success = await admin.updateEntity(
-        "productRoute",
+        "productAiModel",
         "",
         ["isActive", "requires"],
         {
@@ -117,16 +117,16 @@ async function onSubmit() {
         },
         {
           productId: props.editProduct.productId,
-          routeId: props.routeId,
+          modelId: props.modelId,
         },
       );
     } else {
       success = await admin.executeAction(
-        "productRoute",
-        ["productId", "routeId", "isActive", "requires"],
+        "productAiModel",
+        ["productId", "modelId", "isActive", "requires"],
         {
           productId: productId.value,
-          routeId: props.routeId,
+          modelId: props.modelId,
           isActive: isActive.value,
           requires: parsedRequires,
         },

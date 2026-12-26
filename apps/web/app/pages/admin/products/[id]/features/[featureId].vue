@@ -78,10 +78,10 @@ function onSelectFeature(newId: string) {
   }
 }
 
-const defaultRoute = computed(() => {
-  if (!feature.value?.defaultRouteId) return null;
-  const list = admin.catalog.routes as Array<Record<string, any>> | undefined;
-  return list?.find((r) => r.id === feature.value?.defaultRouteId) ?? null;
+const defaultModel = computed(() => {
+  if (!feature.value?.defaultModelId) return null;
+  const list = admin.catalog.aiModels as Array<Record<string, any>> | undefined;
+  return list?.find((m) => m.id === feature.value?.defaultModelId) ?? null;
 });
 
 const featurePrices = computed(() => {
@@ -256,17 +256,17 @@ async function confirmToggleStatus() {
           </UBadge>
         </AppSettingRow>
         <USeparator />
-        <AppSettingRow :title="t('admin.fields.defaultRouteId')">
+        <AppSettingRow :title="t('admin.fields.defaultModelId')">
           <NuxtLink
-            v-if="defaultRoute"
-            :to="`/admin/routes/${defaultRoute.id}`"
+            v-if="defaultModel"
+            :to="`/admin/models/${defaultModel.id}`"
             class="inline-flex items-center gap-1 text-primary hover:underline text-sm font-medium"
           >
             <UIcon name="i-lucide-cpu" class="size-3.5 text-muted shrink-0" />
-            <span>{{ defaultRoute.provider }} / {{ defaultRoute.model }}</span>
+            <span>{{ defaultModel.provider }} / {{ defaultModel.model }}</span>
           </NuxtLink>
           <span v-else class="text-sm text-muted">
-            {{ t("admin.featureDetail.noDefaultRoute") }}
+            {{ t("admin.featureDetail.noDefaultModel") }}
           </span>
         </AppSettingRow>
         <USeparator />

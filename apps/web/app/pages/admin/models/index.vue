@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import {
-  getRoutePriceSummary,
-  getAssignedProductsForRoute,
-} from "~/utils/route-helpers";
+  getModelPriceSummary,
+  getAssignedProductsForModel,
+} from "~/utils/model-helpers";
+import { AI_MODEL_KINDS } from "@billing/contracts";
 
 definePageMeta({ layout: "admin" });
 
-const { t } = useI18n();
-useHead({ title: () => t("admin.nav.routes") });
+const { t, te } = useI18n();
+useHead({ title: () => t("admin.nav.models") });
 
 const admin = useAdminStore();
 
@@ -17,16 +18,16 @@ const selectedProvider = ref("all");
 
 const isCreateModalOpen = ref(false);
 
-const allRoutes = computed(() => {
-  return (admin.catalog.routes ?? []) as Array<Record<string, any>>;
+const allModels = computed(() => {
+  return (admin.catalog.aiModels ?? []) as Array<Record<string, any>>;
 });
 
-const allRoutePrices = computed(() => {
-  return (admin.catalog.routePrices ?? []) as Array<Record<string, any>>;
+const allModelPrices = computed(() => {
+  return (admin.catalog.modelPrices ?? []) as Array<Record<string, any>>;
 });
 
-const allProductRoutes = computed(() => {
-  return (admin.catalog.productRoutes ?? []) as Array<Record<string, any>>;
+const allProductModels = computed(() => {
+  return (admin.catalog.productAiModels ?? []) as Array<Record<string, any>>;
 });
 
 const allProducts = computed(() => {
@@ -36,17 +37,17 @@ const allProducts = computed(() => {
 // Filter Options
 const kindOptions = computed(() => [
   { label: t("admin.routes.allKinds"), value: "all" },
-  { label: "LLM (Language)", value: "llm" },
-  { label: "STT (Speech)", value: "stt" },
-  { label: "TTS (Voice)", value: "tts" },
-  { label: "Image", value: "image" },
-  { label: "Video", value: "video" },
-  { label: "Embeddings", value: "embed" },
+  ...AI_MODEL_KINDS.map((k) => ({
+    label: te(`admin.enums.aiModelKind.${k}`)
+      ? t(`admin.enums.aiModelKind.${k}`)
+      : k,
+    value: k,
+  })),
 ]);
 
 const providerOptions = computed(() => {
   const providers = Array.from(
-    new Set(allRoutes.value.map((r) => r.provider)),
+    new Set(allModels.value.map((m) => m.provider)),
   ).sort();
   return [
     { label: t("admin.routes.allProviders"), value: "all" },
@@ -54,27 +55,27 @@ const providerOptions = computed(() => {
   ];
 });
 
-// Filtered Routes
-const filteredRoutes = computed(() => {
-  return allRoutes.value.filter((r) => {
-    if (selectedKind.value !== "all" && r.kind !== selectedKind.value) {
+// Filtered Models
+const filteredModels = computed(() => {
+  return allModels.value.filter((m) => {
+    if (selectedKind.value !== "all" && m.kind !== selectedKind.value) {
       return false;
     }
     if (
       selectedProvider.value !== "all" &&
-      r.provider !== selectedProvider.value
+      m.provider !== selectedProvider.value
     ) {
       return false;
     }
     if (searchQuery.value.trim()) {
       const q = searchQuery.value.toLowerCase().trim();
-      const matchModel = String(r.model || "")
+      const matchModel = String(m.model || "")
         .toLowerCase()
         .includes(q);
-      const matchProvider = String(r.provider || "")
+      const matchProvider = String(m.provider || "")
         .toLowerCase()
         .includes(q);
-      const matchVariant = String(r.variant || "")
+      const matchVariant = String(m.variant || "")
         .toLowerCase()
         .includes(q);
       if (!matchModel && !matchProvider && !matchVariant) return false;
@@ -83,15 +84,15 @@ const filteredRoutes = computed(() => {
   });
 });
 
-function openRoute(routeId: string) {
-  navigateTo(`/admin/routes/${routeId}`);
+function openModel(modelId: string) {
+  navigateTo(`/admin/models/${modelId}`);
 }
 </script>
 
 <template>
   <div class="space-y-6">
     <AppPageHeader
-      :title="t('admin.nav.routes')"
+      :title="t('admin.nav.models')"
       :info="t('admin.routes.info')"
     >
       <template #actions>
@@ -114,10 +115,10 @@ function openRoute(routeId: string) {
         >
           <div class="flex items-center gap-2">
             <h2 class="font-semibold text-base">
-              {{ t("admin.sections.routes") }}
+              {{ t("admin.sections.aiModels") }}
             </h2>
             <UBadge color="neutral" variant="subtle" size="sm">
-              {{ filteredRoutes.length }}
+              {{ filteredModels.length }}
             </UBadge>
           </div>
 
@@ -169,28 +170,42 @@ function openRoute(routeId: string) {
             </tr>
           </thead>
           <tbody class="divide-y divide-default">
-            <tr v-if="filteredRoutes.length === 0">
+            <tr v-if="filteredModels.length === 0">
               <td colspan="5" class="px-4 py-10 text-center text-muted text-sm">
                 {{ t("common.noData") }}
               </td>
             </tr>
             <tr
-              v-for="route in filteredRoutes"
-              :key="route.id"
+              v-for="aiModel in filteredModels"
+              :key="aiModel.id"
               tabindex="0"
               class="hover:bg-muted/20 focus-visible:bg-muted/20 focus-visible:outline-none transition-colors cursor-pointer"
-              @click="openRoute(route.id)"
-              @keydown.enter="openRoute(route.id)"
-              @keydown.space.prevent="openRoute(route.id)"
+              @click="openModel(aiModel.id)"
+              @keydown.enter="openModel(aiModel.id)"
+              @keydown.space.prevent="openModel(aiModel.id)"
             >
               <!-- Model & Provider -->
               <td class="px-4 py-3">
                 <div>
-                  <div class="font-semibold text-highlighted font-mono text-xs">
-                    {{ route.provider }}/{{ route.model }}
+                  <div class="flex items-center gap-1.5">
+                    <span
+                      class="font-semibold text-highlighted font-mono text-xs"
+                    >
+                      {{ aiModel.provider }}/{{ aiModel.model }}
+                    </span>
+                    <UBadge
+                      v-if="aiModel.status && aiModel.status !== 'active'"
+                      :color="
+                        aiModel.status === 'deprecated' ? 'warning' : 'error'
+                      "
+                      variant="subtle"
+                      size="xs"
+                    >
+                      {{ t(`admin.enums.aiModelStatus.${aiModel.status}`) }}
+                    </UBadge>
                   </div>
                   <div class="text-[11px] text-muted font-mono">
-                    ID: {{ route.id.slice(0, 8) }}...
+                    ID: {{ aiModel.id.slice(0, 8) }}...
                   </div>
                 </div>
               </td>
@@ -198,14 +213,14 @@ function openRoute(routeId: string) {
               <!-- Kind -->
               <td class="px-4 py-3 whitespace-nowrap">
                 <UBadge color="primary" variant="subtle" size="xs">
-                  {{ route.kind }}
+                  {{ aiModel.kind }}
                 </UBadge>
               </td>
 
               <!-- Variant -->
               <td class="px-4 py-3 whitespace-nowrap">
                 <UBadge color="neutral" variant="outline" size="xs">
-                  {{ route.variant }}
+                  {{ aiModel.variant }}
                 </UBadge>
               </td>
 
@@ -214,18 +229,18 @@ function openRoute(routeId: string) {
                 <div class="space-y-0.5">
                   <div class="font-mono text-xs font-medium">
                     {{
-                      getRoutePriceSummary(route.id, allRoutePrices)
+                      getModelPriceSummary(aiModel.id, allModelPrices)
                         .formattedSummary
                     }}
                   </div>
                   <div class="flex items-center gap-1.5">
                     <UBadge
                       v-if="
-                        getRoutePriceSummary(route.id, allRoutePrices).version >
-                        0
+                        getModelPriceSummary(aiModel.id, allModelPrices)
+                          .version > 0
                       "
                       :color="
-                        getRoutePriceSummary(route.id, allRoutePrices)
+                        getModelPriceSummary(aiModel.id, allModelPrices)
                           .isPublished
                           ? 'success'
                           : 'warning'
@@ -235,10 +250,10 @@ function openRoute(routeId: string) {
                       class="text-[10px]"
                     >
                       {{
-                        getRoutePriceSummary(route.id, allRoutePrices)
+                        getModelPriceSummary(aiModel.id, allModelPrices)
                           .isPublished
-                          ? `v${getRoutePriceSummary(route.id, allRoutePrices).version}`
-                          : `v${getRoutePriceSummary(route.id, allRoutePrices).version} (${t("admin.routes.draft")})`
+                          ? `v${getModelPriceSummary(aiModel.id, allModelPrices).version}`
+                          : `v${getModelPriceSummary(aiModel.id, allModelPrices).version} (${t("admin.routes.draft")})`
                       }}
                     </UBadge>
                     <span v-else class="text-[11px] text-muted">
@@ -252,18 +267,18 @@ function openRoute(routeId: string) {
               <td class="px-4 py-3">
                 <div
                   v-if="
-                    getAssignedProductsForRoute(
-                      route.id,
-                      allProductRoutes,
+                    getAssignedProductsForModel(
+                      aiModel.id,
+                      allProductModels,
                       allProducts,
                     ).length > 0
                   "
                   class="flex flex-wrap gap-1"
                 >
                   <UBadge
-                    v-for="p in getAssignedProductsForRoute(
-                      route.id,
-                      allProductRoutes,
+                    v-for="p in getAssignedProductsForModel(
+                      aiModel.id,
+                      allProductModels,
                       allProducts,
                     )"
                     :key="p.productId"
@@ -285,10 +300,10 @@ function openRoute(routeId: string) {
       </div>
     </UCard>
 
-    <!-- Create Route Modal -->
+    <!-- Create AI Model Modal -->
     <AdminEntityModal
       v-model:open="isCreateModalOpen"
-      action="route"
+      action="aiModel"
       mode="create"
       @success="admin.load()"
     />

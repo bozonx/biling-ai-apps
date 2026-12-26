@@ -105,7 +105,7 @@ const publishTarget = computed<"version" | "rate" | "markup" | "price" | null>(
 
 const isImmutablePublishedRow = (row: unknown): boolean => {
   if (
-    !["versions", "rates", "markups", "prices", "routePrices"].includes(
+    !["versions", "rates", "markups", "prices", "modelPrices"].includes(
       props.section,
     )
   ) {
@@ -291,10 +291,10 @@ function getPlanVersionsSummary(planId: unknown): {
   return { count: matching.length, latestVersion };
 }
 
-function findRoute(routeId: unknown): Record<string, any> | null {
-  if (!routeId) return null;
-  const list = admin.catalog.routes as Array<Record<string, any>> | undefined;
-  return list?.find((r) => r.id === routeId) ?? null;
+function findAiModel(modelId: unknown): Record<string, any> | null {
+  if (!modelId) return null;
+  const list = admin.catalog.aiModels as Array<Record<string, any>> | undefined;
+  return list?.find((m) => m.id === modelId) ?? null;
 }
 
 function getDetailLink(row: unknown): string | null {
@@ -302,7 +302,7 @@ function getDetailLink(row: unknown): string | null {
   if (!r?.id) return null;
   if (props.section === "products") return `/admin/products/${r.id}`;
   if (props.section === "plans") return `/admin/plans/${r.id}`;
-  if (props.section === "routes") return `/admin/routes/${r.id}`;
+  if (props.section === "aiModels") return `/admin/models/${r.id}`;
   if (props.section === "features" && r.productId) {
     return `/admin/products/${r.productId}/features/${r.id}`;
   }
@@ -334,10 +334,10 @@ async function confirmDelete() {
   const row = rowToDelete.value;
   let success = false;
 
-  if (props.section === "productRoutes") {
-    success = await admin.deleteEntity("productRoute", undefined, {
+  if (props.section === "productAiModels") {
+    success = await admin.deleteEntity("productAiModel", undefined, {
       productId: row.productId,
-      routeId: row.routeId,
+      modelId: row.modelId,
     });
   } else {
     success = await admin.deleteEntity(effectiveAction.value, row.id);
@@ -595,9 +595,9 @@ async function confirmDelete() {
                     </UBadge>
                   </NuxtLink>
                 </template>
-                <template v-else-if="section === 'routes' && col === 'model'">
+                <template v-else-if="section === 'aiModels' && col === 'model'">
                   <NuxtLink
-                    :to="`/admin/routes/${(row as any).id}`"
+                    :to="`/admin/models/${(row as any).id}`"
                     class="inline-flex items-center gap-1 text-primary hover:underline font-medium font-sans"
                   >
                     <span>{{ formatAdminCell(row, col) }}</span>
@@ -656,10 +656,10 @@ async function confirmDelete() {
                     ({{ formatAdminCell(row, col) }})
                   </span>
                 </template>
-                <template v-else-if="col === 'routeId'">
+                <template v-else-if="col === 'modelId'">
                   <NuxtLink
-                    v-if="findRoute((row as any)[col])"
-                    :to="`/admin/routes/${findRoute((row as any)[col])!.id}`"
+                    v-if="findAiModel((row as any)[col])"
+                    :to="`/admin/models/${findAiModel((row as any)[col])!.id}`"
                     class="inline-flex items-center gap-1 text-primary hover:underline font-sans font-medium"
                   >
                     <UIcon
@@ -667,8 +667,8 @@ async function confirmDelete() {
                       class="size-3.5 text-muted shrink-0"
                     />
                     <span>
-                      {{ findRoute((row as any)[col])!.provider }}/{{
-                        findRoute((row as any)[col])!.model
+                      {{ findAiModel((row as any)[col])!.provider }}/{{
+                        findAiModel((row as any)[col])!.model
                       }}
                     </span>
                   </NuxtLink>

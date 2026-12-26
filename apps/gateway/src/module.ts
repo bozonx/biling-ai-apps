@@ -22,7 +22,8 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import { timingSafeEqual, createHash, randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { z } from "zod";
-import { BillingClient } from "@billing/client";
+import { BillingClient, BillingHttpError } from "@billing/client";
+import { getAiProviderCostMode, type GatewayCatalog } from "@billing/contracts";
 import { getGatewayConfig } from "./config.js";
 import { CommitOutbox } from "./outbox.js";
 import {
@@ -48,14 +49,37 @@ import type { MeteredUsagePayload } from "./provider-usage.js";
 
 const DEFAULT_CHAT_MAX_OUTPUT_TOKENS = 4096;
 
+const CATALOG_CACHE_TTL_MS = 30_000;
+
 function rethrowBillingError(error: unknown): never {
   if (error instanceof HttpException) throw error;
+  if (error instanceof BillingHttpError) {
+    if (error.status === 402)
+      throw new HttpException(
+        { code: error.code ?? "INSUFFICIENT_CREDITS" },
+        402,
+      );
+    if (error.status === 403)
+      throw new HttpException(
+        { code: error.code ?? "ENTITLEMENT_DENIED" },
+        403,
+      );
+    if (error.status === 429)
+      throw new HttpException({ code: error.code ?? "LIMIT_EXCEEDED" }, 429);
+    if (error.status === 400 || error.status === 404 || error.status === 409)
+      throw new HttpException(
+        { code: error.code ?? "BILLING_REJECTED" },
+        error.status,
+      );
+  }
   if (error instanceof Error) {
     const match = /^Billing HTTP (\d{3})$/.exec(error.message);
     if (match) {
       const status = Number(match[1]);
       if (status === 402)
         throw new HttpException({ code: "INSUFFICIENT_CREDITS" }, 402);
+      if (status === 403)
+        throw new HttpException({ code: "ENTITLEMENT_DENIED" }, 403);
       if (status === 429)
         throw new HttpException({ code: "LIMIT_EXCEEDED" }, 429);
       if (status === 400 || status === 404 || status === 409)
@@ -76,6 +100,21 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     this.cfg.BILLING_API_KEY ?? "",
   );
   timer?: ReturnType<typeof setInterval>;
+  private catalogCache?: { data: GatewayCatalog; expiresAt: number };
+
+  private async getCatalog(): Promise<GatewayCatalog> {
+    if (!this.cfg.BILLING_API_KEY)
+      throw new ServiceUnavailableException({ code: "GATEWAY_NOT_CONFIGURED" });
+    const now = Date.now();
+    if (this.catalogCache && this.catalogCache.expiresAt > now) {
+      return this.catalogCache.data;
+    }
+    const data = await this.billing
+      .catalogModels(this.cfg.BILLING_API_KEY)
+      .catch(rethrowBillingError);
+    this.catalogCache = { data, expiresAt: now + CATALOG_CACHE_TTL_MS };
+    return data;
+  }
 
   async onModuleInit() {
     await this.outbox.initialize();
@@ -101,31 +140,30 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
   }
 
   async listModels() {
-    if (!this.cfg.BILLING_API_KEY)
-      throw new ServiceUnavailableException({ code: "GATEWAY_NOT_CONFIGURED" });
-    const catalog = await this.billing
-      .catalogRoutes(this.cfg.BILLING_API_KEY)
-      .catch(rethrowBillingError);
+    const catalog = await this.getCatalog();
     const keys = this.providerKeys();
     const created = Math.floor(Date.now() / 1000);
     return {
       object: "list" as const,
-      data: catalog.routes
+      data: catalog.models
         .filter(
-          (route) =>
-            route.kind === "llm" && SUPPORTED_LLM_VARIANTS.has(route.variant),
+          (model) =>
+            model.hasActivePrice &&
+            model.kind === "llm" &&
+            SUPPORTED_LLM_VARIANTS.has(model.variant),
         )
-        .map((route) => ({
+        .map((model) => ({
           id:
-            route.variant === "standard"
-              ? `${route.provider}/${route.model}`
-              : `${route.provider}/${route.model}:${route.variant}`,
+            model.variant === "standard"
+              ? `${model.provider}/${model.model}`
+              : `${model.provider}/${model.model}:${model.variant}`,
           object: "model" as const,
           created,
-          owned_by: route.provider,
-          variant: route.variant,
-          billing_route_id: route.id,
-          configured: Boolean(keys[route.provider]),
+          owned_by: model.provider,
+          variant: model.variant,
+          status: model.status,
+          billing_model_id: model.id,
+          configured: Boolean(keys[model.provider]),
         })),
     };
   }
@@ -159,36 +197,37 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException({ code: "ACCOUNT_REQUIRED" });
     }
 
-    const catalog = await this.billing
-      .catalogRoutes(this.cfg.BILLING_API_KEY)
-      .catch(rethrowBillingError);
-    const llmRoutes = catalog.routes.filter(
-      (r) => r.kind === "llm" && SUPPORTED_LLM_VARIANTS.has(r.variant),
+    const catalog = await this.getCatalog();
+    const llmModels = catalog.models.filter(
+      (m) =>
+        m.hasActivePrice &&
+        m.kind === "llm" &&
+        SUPPORTED_LLM_VARIANTS.has(m.variant),
     );
 
-    const route =
-      llmRoutes.find((r) => r.id === requestedModel) ??
-      llmRoutes.find(
-        (r) => `${r.provider}/${r.model}:${r.variant}` === requestedModel,
+    const model =
+      llmModels.find((m) => m.id === requestedModel) ??
+      llmModels.find(
+        (m) => `${m.provider}/${m.model}:${m.variant}` === requestedModel,
       ) ??
-      llmRoutes.find(
-        (r) =>
-          `${r.provider}/${r.model}` === requestedModel &&
-          r.variant === "standard",
+      llmModels.find(
+        (m) =>
+          `${m.provider}/${m.model}` === requestedModel &&
+          m.variant === "standard",
       ) ??
       (() => {
-        const byProviderModel = llmRoutes.filter(
-          (r) => `${r.provider}/${r.model}` === requestedModel,
+        const byProviderModel = llmModels.filter(
+          (m) => `${m.provider}/${m.model}` === requestedModel,
         );
         if (byProviderModel.length === 1) return byProviderModel[0];
-        const byStandardModel = llmRoutes.filter(
-          (r) => r.model === requestedModel && r.variant === "standard",
+        const byStandardModel = llmModels.filter(
+          (m) => m.model === requestedModel && m.variant === "standard",
         );
         if (byStandardModel.length === 1) return byStandardModel[0];
-        const byModel = llmRoutes.filter((r) => r.model === requestedModel);
+        const byModel = llmModels.filter((m) => m.model === requestedModel);
         return byModel.length === 1 ? byModel[0] : undefined;
       })();
-    if (!route) throw new BadRequestException({ code: "MODEL_NOT_FOUND" });
+    if (!model) throw new BadRequestException({ code: "MODEL_NOT_FOUND" });
 
     let featureId: string | undefined;
     if (headerFeatureId) {
@@ -200,7 +239,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       const feature =
         catalog.features.find((f) => f.key === "llm.chat") ??
         catalog.features.find((f) => f.key === "llm.generate") ??
-        catalog.features.find((f) => f.defaultRouteId === route.id) ??
+        catalog.features.find((f) => f.defaultModelId === model.id) ??
         catalog.features[0];
       if (!feature)
         throw new ServiceUnavailableException({
@@ -209,7 +248,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       featureId = feature.id;
     }
 
-    return { accountId, featureId, routeId: route.id };
+    return { accountId, featureId, modelId: model.id };
   }
 
   async call(
@@ -217,7 +256,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     input: {
       accountId: string;
       featureId: string;
-      routeId: string;
+      modelId?: string;
       messages: { role: "user" | "assistant"; content: string }[];
       maxOutputTokens: number;
     },
@@ -244,12 +283,12 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     const estimatedInput =
       input.messages.reduce((n, m) => n + Buffer.byteLength(m.content), 0) +
       input.messages.length * 32;
-    const { hold, route } = await this.billing
+    const { hold, model } = await this.billing
       .reserveMetered(
         {
           accountId: input.accountId,
           featureId: input.featureId,
-          routeId: input.routeId,
+          ...(input.modelId ? { modelId: input.modelId } : {}),
           meters: {
             input_tokens: String(estimatedInput),
             output_tokens: String(input.maxOutputTokens),
@@ -273,7 +312,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     let capturedUsage: MeteredUsagePayload | undefined;
     try {
       result = await generate(
-        route,
+        model,
         input.messages,
         input.maxOutputTokens,
         this.providerKeys(),
@@ -312,7 +351,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
             usage: {
               meters: {},
               status: "error",
-              ...(route.provider === "openrouter"
+              ...(getAiProviderCostMode(model.provider) === "provider_cost"
                 ? { providerCostNanos: "0" }
                 : {}),
             },
@@ -343,13 +382,13 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     input: OpenAiChatRequest,
     headers: { accountId?: string; featureId?: string },
   ) {
-    const { accountId, featureId, routeId } = await this.resolveChatTarget(
+    const { accountId, featureId, modelId } = await this.resolveChatTarget(
       input.model,
       headers.accountId,
       headers.featureId,
     );
     const fingerprint = createHash("sha256")
-      .update(JSON.stringify({ accountId, featureId, routeId, input }))
+      .update(JSON.stringify({ accountId, featureId, modelId, input }))
       .digest("hex");
     const existing = await this.pool.query(
       `SELECT fingerprint,response FROM gateway.commit_outbox WHERE request_key=$1`,
@@ -372,12 +411,12 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       maxOutputTokens ?? DEFAULT_CHAT_MAX_OUTPUT_TOKENS;
     const estimatedInput = estimateOpenAiInputTokens(input);
 
-    const { hold, route } = await this.billing
+    const { hold, model } = await this.billing
       .reserveMetered(
         {
           accountId,
           featureId,
-          routeId,
+          modelId,
           meters: {
             input_tokens: String(estimatedInput),
             output_tokens: String(reserveOutputTokens),
@@ -401,14 +440,14 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     const { system, messages, hasImages } = toModelMessages(input.messages);
     const tools = toAiTools(input.tools);
     const toolChoice = toAiToolChoice(input.tool_choice);
-    const providerOptions = toProviderOptions(route.provider, input);
+    const providerOptions = toProviderOptions(model.provider, input);
 
     let captured = false;
     let capturedUsage: MeteredUsagePayload | undefined;
     let result;
     try {
       result = await executeLlm(
-        route,
+        model,
         {
           ...(system ? { system } : {}),
           messages,
@@ -456,7 +495,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
             usage: {
               meters: {},
               status: "error",
-              ...(route.provider === "openrouter"
+              ...(getAiProviderCostMode(model.provider) === "provider_cost"
                 ? { providerCostNanos: "0" }
                 : {}),
             },
@@ -525,13 +564,13 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     req: FastifyRequest,
     reply: FastifyReply,
   ) {
-    const { accountId, featureId, routeId } = await this.resolveChatTarget(
+    const { accountId, featureId, modelId } = await this.resolveChatTarget(
       input.model,
       headers.accountId,
       headers.featureId,
     );
     const fingerprint = createHash("sha256")
-      .update(JSON.stringify({ accountId, featureId, routeId, input }))
+      .update(JSON.stringify({ accountId, featureId, modelId, input }))
       .digest("hex");
 
     const maxOutputTokens =
@@ -540,12 +579,12 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       maxOutputTokens ?? DEFAULT_CHAT_MAX_OUTPUT_TOKENS;
     const estimatedInput = estimateOpenAiInputTokens(input);
 
-    const { hold, route } = await this.billing
+    const { hold, model } = await this.billing
       .reserveMetered(
         {
           accountId,
           featureId,
-          routeId,
+          modelId,
           meters: {
             input_tokens: String(estimatedInput),
             output_tokens: String(reserveOutputTokens),
@@ -564,7 +603,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     const { system, messages, hasImages } = toModelMessages(input.messages);
     const tools = toAiTools(input.tools);
     const toolChoice = toAiToolChoice(input.tool_choice);
-    const providerOptions = toProviderOptions(route.provider, input);
+    const providerOptions = toProviderOptions(model.provider, input);
 
     const abortController = new AbortController();
     const onClose = () => {
@@ -614,7 +653,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
 
     try {
       const stream = streamLlm(
-        route,
+        model,
         {
           ...(system ? { system } : {}),
           messages,
@@ -771,7 +810,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
             usage: {
               meters: {},
               status: "error",
-              ...(route.provider === "openrouter"
+              ...(getAiProviderCostMode(model.provider) === "provider_cost"
                 ? { providerCostNanos: "0" }
                 : {}),
             },
@@ -878,7 +917,7 @@ export class GatewayController {
       .object({
         accountId: z.uuid(),
         featureId: z.uuid(),
-        routeId: z.uuid(),
+        modelId: z.uuid().optional(),
         messages: z
           .array(
             z

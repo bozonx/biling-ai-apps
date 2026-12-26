@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import {
-  parseRoutePriceItems,
-  getAssignedProductsForRoute,
+  parseModelPriceItems,
+  getAssignedProductsForModel,
   getActivePriceVersion,
   getPriceVersionStatus,
-  formatProductRouteRequires,
-  type RoutePriceItem,
-  type RoutePriceStatus,
-} from "~/utils/route-helpers";
+  formatProductModelRequires,
+  type ModelPriceItem,
+  type ModelPriceStatus,
+} from "~/utils/model-helpers";
 
 definePageMeta({ layout: "admin" });
 
@@ -16,55 +16,58 @@ const route = useRoute();
 const router = useRouter();
 const admin = useAdminStore();
 
-const routeId = computed(() => String(route.params.id || ""));
+const modelId = computed(() => String(route.params.id || ""));
 
-const modelRoute = computed(() => {
-  const list = admin.catalog.routes as Array<Record<string, any>> | undefined;
-  return list?.find((r) => r.id === routeId.value) ?? null;
+const aiModel = computed(() => {
+  const list = admin.catalog.aiModels as Array<Record<string, any>> | undefined;
+  return list?.find((m) => m.id === modelId.value) ?? null;
 });
 
-const routeSwitchItems = computed(() => {
-  const list = admin.catalog.routes as Array<Record<string, any>> | undefined;
-  return (list ?? []).map((r) => ({
-    label: `${r.provider} / ${r.model}`,
-    value: String(r.id),
+const modelSwitchItems = computed(() => {
+  const list = admin.catalog.aiModels as Array<Record<string, any>> | undefined;
+  return (list ?? []).map((m) => ({
+    label:
+      m.variant && m.variant !== "standard"
+        ? `${m.provider} / ${m.model} [${m.variant}]`
+        : `${m.provider} / ${m.model}`,
+    value: String(m.id),
   }));
 });
 
-function onSelectRoute(newId: string) {
-  if (newId && newId !== modelRoute.value?.id) {
-    void router.push(`/admin/routes/${newId}`);
+function onSelectModel(newId: string) {
+  if (newId && newId !== aiModel.value?.id) {
+    void router.push(`/admin/models/${newId}`);
   }
 }
 
 useHead({
   title: () =>
-    modelRoute.value
-      ? `${modelRoute.value.provider} / ${modelRoute.value.model}`
+    aiModel.value
+      ? `${aiModel.value.provider} / ${aiModel.value.model}`
       : t("admin.routeDetail.notFound"),
 });
 
-const routePriceVersions = computed(() => {
-  if (!modelRoute.value?.id) return [];
-  const list = (admin.catalog.routePrices ?? []) as Array<Record<string, any>>;
+const modelPriceVersions = computed(() => {
+  if (!aiModel.value?.id) return [];
+  const list = (admin.catalog.modelPrices ?? []) as Array<Record<string, any>>;
   return list
-    .filter((rp) => rp.routeId === modelRoute.value?.id)
+    .filter((mp) => mp.modelId === aiModel.value?.id)
     .sort((a, b) => Number(b.version) - Number(a.version));
 });
 
 const activePriceVersion = computed(() => {
-  return getActivePriceVersion(routePriceVersions.value);
+  return getActivePriceVersion(modelPriceVersions.value);
 });
 
 const activePriceDetails = computed(() => {
   if (!activePriceVersion.value) return [];
-  return parseRoutePriceItems(activePriceVersion.value.items || []).details;
+  return parseModelPriceItems(activePriceVersion.value.items || []).details;
 });
 
 const nextPriceVersion = computed(() => {
-  if (!routePriceVersions.value.length) return 1;
+  if (!modelPriceVersions.value.length) return 1;
   const max = Math.max(
-    ...routePriceVersions.value.map((rp) => Number(rp.version) || 1),
+    ...modelPriceVersions.value.map((mp) => Number(mp.version) || 1),
   );
   return max + 1;
 });
@@ -74,15 +77,11 @@ const allProducts = computed(() => {
 });
 
 const assignedProducts = computed(() => {
-  if (!modelRoute.value?.id) return [];
-  const list = (admin.catalog.productRoutes ?? []) as Array<
+  if (!aiModel.value?.id) return [];
+  const list = (admin.catalog.productAiModels ?? []) as Array<
     Record<string, any>
   >;
-  return getAssignedProductsForRoute(
-    modelRoute.value.id,
-    list,
-    allProducts.value,
-  );
+  return getAssignedProductsForModel(aiModel.value.id, list, allProducts.value);
 });
 
 const activeProductsCount = computed(
@@ -100,7 +99,7 @@ const editingProduct = ref<{
   isActive: boolean;
   requires?: unknown;
 } | null>(null);
-const clonePriceItems = ref<RoutePriceItem[] | undefined>(undefined);
+const clonePriceItems = ref<ModelPriceItem[] | undefined>(undefined);
 
 const isPublishingId = ref<string | null>(null);
 
@@ -109,7 +108,7 @@ function openCreatePriceModal() {
   isPriceModalOpen.value = true;
 }
 
-function openClonePriceModal(items: RoutePriceItem[]) {
+function openClonePriceModal(items: ModelPriceItem[]) {
   clonePriceItems.value = items;
   isPriceModalOpen.value = true;
 }
@@ -149,7 +148,7 @@ function getSourceLabel(source?: string): string {
 }
 
 function getStatusBadgeColor(
-  status: RoutePriceStatus,
+  status: ModelPriceStatus,
 ): "success" | "info" | "neutral" | "warning" {
   switch (status) {
     case "active":
@@ -168,7 +167,7 @@ async function onPublishPrice(versionId: string, effectiveFrom: string) {
   isPublishingId.value = versionId;
   try {
     await admin.executeAction("publish", ["target", "id", "effectiveFrom"], {
-      target: "routePrice",
+      target: "modelPrice",
       id: versionId,
       effectiveFrom: effectiveFrom || new Date().toISOString(),
     });
@@ -178,15 +177,23 @@ async function onPublishPrice(versionId: string, effectiveFrom: string) {
 }
 
 async function onRemoveProduct(productId: string) {
-  if (!modelRoute.value?.id) return;
-  await admin.deleteEntity("productRoute", undefined, {
+  if (!aiModel.value?.id) return;
+  await admin.deleteEntity("productAiModel", undefined, {
     productId,
-    routeId: modelRoute.value.id,
+    modelId: aiModel.value.id,
   });
 }
 
 async function onDeletePriceVersion(versionId: string) {
-  await admin.deleteEntity("routePrice", versionId);
+  await admin.deleteEntity("modelPrice", versionId);
+}
+
+async function onDeleteModel() {
+  if (!aiModel.value?.id) return;
+  const ok = await admin.deleteEntity("aiModel", aiModel.value.id);
+  if (ok) {
+    void router.push("/admin/models");
+  }
 }
 </script>
 
@@ -194,27 +201,27 @@ async function onDeletePriceVersion(versionId: string) {
   <div class="space-y-6">
     <!-- Breadcrumbs -->
     <AppBreadcrumb
-      back-to="/admin/routes"
+      back-to="/admin/models"
       :back-label="t('admin.routeDetail.backToRoutes')"
       :current-label="
-        modelRoute ? `${modelRoute.provider} / ${modelRoute.model}` : routeId
+        aiModel ? `${aiModel.provider} / ${aiModel.model}` : modelId
       "
-      :current-value="modelRoute?.id ?? routeId"
-      :switch-items="routeSwitchItems"
+      :current-value="aiModel?.id ?? modelId"
+      :switch-items="modelSwitchItems"
       :switch-aria-label="t('admin.routeDetail.switchRoute')"
-      @select="onSelectRoute"
+      @select="onSelectModel"
     />
 
-    <!-- Route not found -->
-    <div v-if="!modelRoute" class="py-12">
+    <!-- Model not found -->
+    <div v-if="!aiModel" class="py-12">
       <AppEmptyState
         :title="t('admin.routeDetail.notFound')"
         :description="t('admin.routeDetail.notFoundDesc')"
-        icon="i-lucide-git-branch"
+        icon="i-lucide-cpu"
       >
         <template #actions>
           <UButton
-            to="/admin/routes"
+            to="/admin/models"
             color="primary"
             icon="i-lucide-arrow-left"
           >
@@ -224,7 +231,7 @@ async function onDeletePriceVersion(versionId: string) {
       </AppEmptyState>
     </div>
 
-    <!-- Route Content -->
+    <!-- Model Content -->
     <div v-else class="space-y-6">
       <!-- Header Card -->
       <UCard>
@@ -239,27 +246,41 @@ async function onDeletePriceVersion(versionId: string) {
                 size="sm"
                 class="uppercase"
               >
-                {{ modelRoute.kind }}
+                {{ aiModel.kind }}
               </UBadge>
               <h1 class="text-xl font-bold tracking-tight break-all">
-                {{ modelRoute.provider }} / {{ modelRoute.model }}
+                {{ aiModel.provider }} / {{ aiModel.model }}
               </h1>
               <UBadge color="neutral" variant="outline" size="sm">
-                {{ modelRoute.variant }}
+                {{ aiModel.variant }}
+              </UBadge>
+              <UBadge
+                v-if="aiModel.status"
+                :color="
+                  aiModel.status === 'active'
+                    ? 'success'
+                    : aiModel.status === 'deprecated'
+                      ? 'warning'
+                      : 'error'
+                "
+                variant="subtle"
+                size="sm"
+              >
+                {{ t(`admin.enums.aiModelStatus.${aiModel.status}`) }}
               </UBadge>
             </div>
 
             <div class="flex flex-col gap-1 text-xs text-muted">
               <div class="flex items-center gap-1.5 font-mono">
                 <span>ID:</span>
-                <AppCopyValue :value="String(modelRoute.id)" />
+                <AppCopyValue :value="String(aiModel.id)" />
               </div>
               <div
-                v-if="modelRoute.createdAt"
+                v-if="aiModel.createdAt"
                 class="flex items-center gap-1 whitespace-nowrap"
               >
                 <span>{{ t("admin.fields.createdAt") }}:</span>
-                <AppDateTime :value="String(modelRoute.createdAt)" />
+                <AppDateTime :value="String(aiModel.createdAt)" />
               </div>
             </div>
 
@@ -301,6 +322,17 @@ async function onDeletePriceVersion(versionId: string) {
             >
               {{ t("common.edit") }}
             </UButton>
+            <UButton
+              v-if="
+                modelPriceVersions.length === 0 && assignedProducts.length === 0
+              "
+              color="error"
+              variant="ghost"
+              size="sm"
+              icon="i-lucide-trash-2"
+              :title="t('common.delete')"
+              @click="onDeleteModel"
+            />
           </div>
         </div>
       </UCard>
@@ -417,7 +449,7 @@ async function onDeletePriceVersion(versionId: string) {
                   {{ t("admin.routeDetail.prices") }}
                 </h2>
                 <UBadge color="neutral" variant="subtle" size="xs">
-                  {{ routePriceVersions.length }}
+                  {{ modelPriceVersions.length }}
                 </UBadge>
               </div>
               <p class="text-xs text-muted">
@@ -467,7 +499,7 @@ async function onDeletePriceVersion(versionId: string) {
               </tr>
             </thead>
             <tbody class="divide-y divide-default">
-              <tr v-if="routePriceVersions.length === 0">
+              <tr v-if="modelPriceVersions.length === 0">
                 <td
                   colspan="6"
                   class="px-4 py-8 text-center text-muted text-sm"
@@ -476,7 +508,7 @@ async function onDeletePriceVersion(versionId: string) {
                 </td>
               </tr>
               <tr
-                v-for="pv in routePriceVersions"
+                v-for="pv in modelPriceVersions"
                 :key="pv.id"
                 class="hover:bg-muted/20 transition-colors"
               >
@@ -499,7 +531,7 @@ async function onDeletePriceVersion(versionId: string) {
                 <td class="px-4 py-3">
                   <div class="flex flex-wrap gap-1.5 text-xs">
                     <span
-                      v-for="(item, idx) in parseRoutePriceItems(pv.items || [])
+                      v-for="(item, idx) in parseModelPriceItems(pv.items || [])
                         .details"
                       :key="idx"
                       class="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-default bg-muted/15"
@@ -658,11 +690,11 @@ async function onDeletePriceVersion(versionId: string) {
                 <!-- Access requirements -->
                 <td class="px-4 py-3">
                   <div
-                    v-if="formatProductRouteRequires(ap.requires).length > 0"
+                    v-if="formatProductModelRequires(ap.requires).length > 0"
                     class="flex flex-wrap gap-1"
                   >
                     <UBadge
-                      v-for="req in formatProductRouteRequires(ap.requires)"
+                      v-for="req in formatProductModelRequires(ap.requires)"
                       :key="req.key"
                       color="neutral"
                       variant="subtle"
@@ -719,20 +751,20 @@ async function onDeletePriceVersion(versionId: string) {
         </div>
       </UCard>
 
-      <!-- Edit Route Modal -->
+      <!-- Edit AI Model Modal -->
       <AdminEntityModal
         v-model:open="isEditModalOpen"
-        action="route"
+        action="aiModel"
         mode="edit"
-        :initial-data="modelRoute"
+        :initial-data="aiModel"
         @success="admin.load()"
       />
 
       <!-- Create Price Version Modal -->
-      <AdminRoutePriceModal
+      <AdminModelPriceModal
         v-model:open="isPriceModalOpen"
-        :route-id="modelRoute.id"
-        :route-kind="modelRoute.kind"
+        :model-id="aiModel.id"
+        :model-kind="aiModel.kind"
         :next-version="nextPriceVersion"
         :initial-items="clonePriceItems"
         @success="admin.load()"
@@ -741,7 +773,7 @@ async function onDeletePriceVersion(versionId: string) {
       <!-- Assign / Edit Product Modal -->
       <AdminAssignProductModal
         v-model:open="isAssignProductModalOpen"
-        :route-id="modelRoute.id"
+        :model-id="aiModel.id"
         :edit-product="editingProduct"
         @success="admin.load()"
       />

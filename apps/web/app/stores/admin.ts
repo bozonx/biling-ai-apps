@@ -67,7 +67,7 @@ export const useAdminStore = defineStore("admin", () => {
         const rows = await $fetch<
           {
             productId: string;
-            routeId: string | null;
+            modelId: string | null;
             provider: string | null;
             model: string | null;
             _sum: {
@@ -285,7 +285,7 @@ export const useAdminStore = defineStore("admin", () => {
   async function deleteEntity(
     target: string,
     id?: string,
-    extra?: { productId?: string; routeId?: string },
+    extra?: { productId?: string; modelId?: string },
   ): Promise<boolean> {
     busy.value = true;
     error.value = "";

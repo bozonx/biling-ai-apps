@@ -4,7 +4,7 @@ import { formatCredits } from "~/utils/credits";
 
 const props = defineProps<{
   productId: string;
-  productRoutes: Array<Record<string, any>>;
+  productModels: Array<Record<string, any>>;
   markups: Array<Record<string, any>>;
   margins: Array<Record<string, any>>;
   scope?: AdminFieldScope;
@@ -13,12 +13,12 @@ const props = defineProps<{
 const { t, locale } = useI18n();
 const admin = useAdminStore();
 
-// Lookup map for AI routes catalog
-const routesById = computed(() => {
+// Lookup map for AI models catalog
+const modelsById = computed(() => {
   const map = new Map<string, Record<string, any>>();
-  const list = admin.catalog.routes as Array<Record<string, any>> | undefined;
-  for (const r of list ?? []) {
-    if (r.id) map.set(String(r.id), r);
+  const list = admin.catalog.aiModels as Array<Record<string, any>> | undefined;
+  for (const m of list ?? []) {
+    if (m.id) map.set(String(m.id), m);
   }
   return map;
 });
@@ -39,51 +39,51 @@ const activeMarkup = computed(
 
 const showAllMarkups = ref(false);
 
-interface UnifiedRouteRow {
+interface UnifiedModelRow {
   key: string;
-  routeId: string | null;
+  modelId: string | null;
   provider: string;
   model: string;
   variant: string | null;
   assigned: boolean;
   isActive: boolean;
-  productRoute?: Record<string, any>;
+  productModel?: Record<string, any>;
   requests: number;
   creditsChargedMilli: string;
   costNanos: number;
   marginNanos: number;
 }
 
-const unifiedRows = computed<UnifiedRouteRow[]>(() => {
-  const marginByRouteId = new Map<string, Record<string, any>>();
+const unifiedRows = computed<UnifiedModelRow[]>(() => {
+  const marginByModelId = new Map<string, Record<string, any>>();
   const orphanMargins: Array<Record<string, any>> = [];
 
   for (const mg of props.margins) {
-    if (mg.routeId) {
-      marginByRouteId.set(String(mg.routeId), mg);
+    if (mg.modelId) {
+      marginByModelId.set(String(mg.modelId), mg);
     } else {
       orphanMargins.push(mg);
     }
   }
 
-  const seenRouteIds = new Set<string>();
-  const rows: UnifiedRouteRow[] = [];
+  const seenModelIds = new Set<string>();
+  const rows: UnifiedModelRow[] = [];
 
-  for (const pr of props.productRoutes) {
-    const rid = String(pr.routeId ?? "");
-    seenRouteIds.add(rid);
-    const route = routesById.value.get(rid);
-    const mg = marginByRouteId.get(rid);
+  for (const pm of props.productModels) {
+    const mid = String(pm.modelId ?? "");
+    seenModelIds.add(mid);
+    const aiModel = modelsById.value.get(mid);
+    const mg = marginByModelId.get(mid);
 
     rows.push({
-      key: `pr-${rid}`,
-      routeId: rid || null,
-      provider: String(route?.provider ?? mg?.provider ?? "—"),
-      model: String(route?.model ?? mg?.model ?? rid),
-      variant: route?.variant ? String(route.variant) : null,
+      key: `pm-${mid}`,
+      modelId: mid || null,
+      provider: String(aiModel?.provider ?? mg?.provider ?? "—"),
+      model: String(aiModel?.model ?? mg?.model ?? mid),
+      variant: aiModel?.variant ? String(aiModel.variant) : null,
       assigned: true,
-      isActive: Boolean(pr.isActive),
-      productRoute: pr,
+      isActive: Boolean(pm.isActive),
+      productModel: pm,
       requests: Number(mg?.requests ?? 0),
       creditsChargedMilli: String(mg?.creditsChargedMilli ?? "0"),
       costNanos: Number(mg?.costNanos ?? 0),
@@ -91,16 +91,16 @@ const unifiedRows = computed<UnifiedRouteRow[]>(() => {
     });
   }
 
-  // Include margin rows for routes that are not currently assigned
-  for (const [rid, mg] of marginByRouteId.entries()) {
-    if (seenRouteIds.has(rid)) continue;
-    const route = routesById.value.get(rid);
+  // Include margin rows for models that are not currently assigned
+  for (const [mid, mg] of marginByModelId.entries()) {
+    if (seenModelIds.has(mid)) continue;
+    const aiModel = modelsById.value.get(mid);
     rows.push({
-      key: `mg-${rid}`,
-      routeId: rid,
-      provider: String(route?.provider ?? mg.provider ?? "—"),
-      model: String(route?.model ?? mg.model ?? rid),
-      variant: route?.variant ? String(route.variant) : null,
+      key: `mg-${mid}`,
+      modelId: mid,
+      provider: String(aiModel?.provider ?? mg.provider ?? "—"),
+      model: String(aiModel?.model ?? mg.model ?? mid),
+      variant: aiModel?.variant ? String(aiModel.variant) : null,
       assigned: false,
       isActive: false,
       requests: Number(mg.requests ?? 0),
@@ -114,7 +114,7 @@ const unifiedRows = computed<UnifiedRouteRow[]>(() => {
     const mg = orphanMargins[i]!;
     rows.push({
       key: `mg-orphan-${i}`,
-      routeId: null,
+      modelId: null,
       provider: String(mg.provider ?? "—"),
       model: String(mg.model ?? "—"),
       variant: null,
@@ -138,6 +138,10 @@ function formatTiersSummary(tiers: unknown): string {
   if (!Array.isArray(tiers) || tiers.length === 0) return "—";
   return tiers
     .map((tier: Record<string, any>) => {
+      if (typeof tier.multiplierBps === "number") {
+        const mult = +(tier.multiplierBps / 10000).toFixed(2);
+        return `×${mult}`;
+      }
       const mult = tier.multiplier ?? tier.rate ?? "";
       return mult !== "" ? `×${mult}` : JSON.stringify(tier);
     })
@@ -175,9 +179,9 @@ async function confirmDeleteRoute() {
   if (!routeToDelete.value) return;
   isDeletingRoute.value = true;
   try {
-    const ok = await admin.deleteEntity("productRoute", undefined, {
+    const ok = await admin.deleteEntity("productAiModel", undefined, {
       productId: routeToDelete.value.productId,
-      routeId: routeToDelete.value.routeId,
+      modelId: routeToDelete.value.modelId,
     });
     if (ok) {
       isDeleteRouteOpen.value = false;
@@ -383,7 +387,7 @@ async function confirmDeleteMarkup() {
         <thead>
           <tr class="border-b border-default text-left text-xs text-muted">
             <th class="py-2.5 px-4 font-medium">
-              {{ t("admin.fields.routeId") }}
+              {{ t("admin.fields.modelId") }}
             </th>
             <th class="py-2.5 px-4 font-medium">
               {{ t("admin.fields.status") }}
@@ -412,8 +416,8 @@ async function confirmDeleteMarkup() {
             <td class="py-2.5 px-4">
               <div class="flex flex-col">
                 <NuxtLink
-                  v-if="row.routeId"
-                  :to="`/admin/routes/${row.routeId}`"
+                  v-if="row.modelId"
+                  :to="`/admin/models/${row.modelId}`"
                   class="font-medium text-primary hover:underline"
                 >
                   {{ row.provider }} / {{ row.model }}
@@ -466,7 +470,7 @@ async function confirmDeleteMarkup() {
             </td>
             <td class="py-2.5 px-4 text-right">
               <div
-                v-if="row.assigned && row.productRoute"
+                v-if="row.assigned && row.productModel"
                 class="flex items-center justify-end gap-1"
               >
                 <UButton
@@ -475,7 +479,7 @@ async function confirmDeleteMarkup() {
                   size="xs"
                   icon="i-lucide-pencil"
                   :aria-label="t('common.edit')"
-                  @click="openEditRouteModal(row.productRoute)"
+                  @click="openEditRouteModal(row.productModel)"
                 />
                 <UButton
                   color="error"
@@ -483,7 +487,7 @@ async function confirmDeleteMarkup() {
                   size="xs"
                   icon="i-lucide-trash-2"
                   :aria-label="t('common.delete')"
-                  @click="openDeleteRouteConfirm(row.productRoute)"
+                  @click="openDeleteRouteConfirm(row.productModel)"
                 />
               </div>
             </td>
@@ -493,10 +497,10 @@ async function confirmDeleteMarkup() {
     </div>
   </UCard>
 
-  <!-- Assign / Edit Product Route Modal -->
+  <!-- Assign / Edit Product AI Model Modal -->
   <AdminEntityModal
     v-model:open="isRouteModalOpen"
-    action="productRoute"
+    action="productAiModel"
     :mode="routeModalMode"
     :initial-data="selectedProductRoute"
     :locked-fields="['productId']"

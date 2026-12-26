@@ -1,5 +1,6 @@
 import { ConflictException } from "@nestjs/common";
 import { ceilDivide } from "@billing/core";
+import { getAiProviderCostMode } from "@billing/contracts";
 import { z } from "zod";
 import type { Prisma } from "./generated/prisma/client.js";
 
@@ -35,7 +36,7 @@ export const meteredUsageSchema = z
   })
   .strict();
 export type MeteredUsage = z.infer<typeof meteredUsageSchema>;
-export function routeCost(
+export function modelCost(
   items: {
     meter: string;
     unitNanos: bigint;
@@ -82,23 +83,23 @@ export function routeCost(
 export async function priceUsage(
   tx: Prisma.TransactionClient,
   productId: string,
-  routeId: string,
+  modelId: string,
   meters: Record<string, string>,
   at: Date,
   pinned?: {
-    routePriceVersionId: string | null;
+    modelPriceVersionId: string | null;
     creditRateVersionId: string | null;
     markupPolicyVersionId: string | null;
   },
   providerCostNanos?: string,
 ) {
   const active = { publishedAt: { not: null }, effectiveFrom: { lte: at } };
-  const [route, price, rate, markup] = await Promise.all([
-    tx.modelRoute.findUniqueOrThrow({ where: { id: routeId } }),
-    tx.routePriceVersion.findFirst({
+  const [aiModel, price, rate, markup] = await Promise.all([
+    tx.aiModel.findUniqueOrThrow({ where: { id: modelId } }),
+    tx.modelPriceVersion.findFirst({
       where: pinned
-        ? { id: pinned.routePriceVersionId ?? "", routeId }
-        : { routeId, ...active },
+        ? { id: pinned.modelPriceVersionId ?? "", modelId }
+        : { modelId, ...active },
       orderBy: [{ effectiveFrom: "desc" }, { version: "desc" }],
       include: { items: true },
     }),
@@ -117,17 +118,15 @@ export async function priceUsage(
   ]);
   if (!price || !rate || !markup)
     throw new ConflictException({ code: "PRICING_UNAVAILABLE" });
-  if (providerCostNanos !== undefined && route.provider !== "openrouter")
+  const usesProviderCost =
+    getAiProviderCostMode(aiModel.provider) === "provider_cost";
+  if (providerCostNanos !== undefined && !usesProviderCost)
     throw new ConflictException({ code: "INVALID_PROVIDER_COST" });
-  if (
-    pinned &&
-    route.provider === "openrouter" &&
-    providerCostNanos === undefined
-  )
+  if (pinned && usesProviderCost && providerCostNanos === undefined)
     throw new ConflictException({ code: "MISSING_PROVIDER_COST" });
   const cost =
     providerCostNanos === undefined
-      ? routeCost(price.items, meters)
+      ? modelCost(price.items, meters)
       : BigInt(providerCostNanos);
   const tiers = tiersSchema.parse(markup.tiers);
   const tier = [...tiers]
@@ -146,7 +145,7 @@ export async function priceUsage(
   return {
     cost,
     credits,
-    route,
+    model: aiModel,
     price,
     rate,
     markup,

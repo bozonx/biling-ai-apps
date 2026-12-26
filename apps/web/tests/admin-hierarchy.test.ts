@@ -14,8 +14,8 @@ describe("admin hierarchy navigation", () => {
     expect(findAdminNavItem("/admin/plans/plan-456")?.item.labelKey).toBe(
       "admin.nav.plans",
     );
-    expect(findAdminNavItem("/admin/routes/route-789")?.item.labelKey).toBe(
-      "admin.nav.routes",
+    expect(findAdminNavItem("/admin/models/model-789")?.item.labelKey).toBe(
+      "admin.nav.models",
     );
     expect(findAdminNavItem("/admin/accounts/acc-123")?.item.labelKey).toBe(
       "admin.nav.accounts",
@@ -35,7 +35,7 @@ describe("admin hierarchy navigation", () => {
     expect(isAdminNavActive("/admin/plans/01931a2c", "/admin/plans")).toBe(
       true,
     );
-    expect(isAdminNavActive("/admin/routes/01931a2d", "/admin/routes")).toBe(
+    expect(isAdminNavActive("/admin/models/01931a2d", "/admin/models")).toBe(
       true,
     );
     expect(isAdminNavActive("/admin/products/01931a2b", "/admin/pricing")).toBe(

@@ -8,7 +8,7 @@ useHead({ title: () => t("admin.overview.title") });
 
 const productsCount = computed(() => admin.catalog.products?.length ?? 0);
 const plansCount = computed(() => admin.catalog.plans?.length ?? 0);
-const routesCount = computed(() => admin.catalog.routes?.length ?? 0);
+const modelsCount = computed(() => admin.catalog.aiModels?.length ?? 0);
 const keysCount = computed(() => admin.catalog.keys?.length ?? 0);
 const openTasksCount = computed(() => {
   const tasks = admin.catalog.tasks as Array<Record<string, any>> | undefined;
@@ -50,10 +50,10 @@ const openTasksCount = computed(() => {
       <UCard>
         <div class="space-y-1">
           <p class="text-xs font-medium text-muted uppercase tracking-wider">
-            {{ t("admin.overview.stats.routes") }}
+            {{ t("admin.overview.stats.models") }}
           </p>
           <p class="text-2xl font-bold tracking-tight">
-            {{ routesCount }}
+            {{ modelsCount }}
           </p>
         </div>
       </UCard>

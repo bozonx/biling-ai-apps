@@ -1,17 +1,17 @@
 import { describe, expect, test } from "vitest";
 import {
-  parseRoutePriceItems,
-  getRoutePriceSummary,
-  buildRoutePriceItems,
-  getAssignedProductsForRoute,
+  parseModelPriceItems,
+  getModelPriceSummary,
+  buildModelPriceItems,
+  getAssignedProductsForModel,
   getActivePriceVersion,
   getPriceVersionStatus,
-  formatProductRouteRequires,
-} from "../app/utils/route-helpers";
+  formatProductModelRequires,
+} from "../app/utils/model-helpers";
 
-describe("route helpers and cost calculations", () => {
-  test("builds RoutePriceItems from human-readable USD costs", () => {
-    const items = buildRoutePriceItems({
+describe("model helpers and cost calculations", () => {
+  test("builds ModelPriceItems from human-readable USD costs", () => {
+    const items = buildModelPriceItems({
       inputUsdPer1M: 1.5,
       outputUsdPer1M: 6.0,
       audioUsdPerMin: 0.006,
@@ -50,19 +50,19 @@ describe("route helpers and cost calculations", () => {
       },
     ];
 
-    const result = parseRoutePriceItems(items);
+    const result = parseModelPriceItems(items);
     expect(result.inputPer1M).toBe(1.5);
     expect(result.outputPer1M).toBe(6.0);
     expect(result.details).toHaveLength(2);
-    expect(result.details[0]?.formatted).toBe("$1.50 / 1M tok");
-    expect(result.details[1]?.formatted).toBe("$6.00 / 1M tok");
+    expect(result.details[0]?.formatted).toBe("$1.50 / 1M");
+    expect(result.details[1]?.formatted).toBe("$6.00 / 1M");
   });
 
-  test("resolves route price summary for active published version", () => {
-    const routePrices = [
+  test("resolves model price summary for active published version", () => {
+    const modelPrices = [
       {
-        id: "rp-1",
-        routeId: "route-1",
+        id: "mp-1",
+        modelId: "model-1",
         version: 1,
         effectiveFrom: "2026-01-01T00:00:00Z",
         publishedAt: "2026-01-01T00:00:00Z",
@@ -80,8 +80,8 @@ describe("route helpers and cost calculations", () => {
         ],
       },
       {
-        id: "rp-2",
-        routeId: "route-1",
+        id: "mp-2",
+        modelId: "model-1",
         version: 2,
         effectiveFrom: "2026-02-01T00:00:00Z",
         publishedAt: null, // Draft
@@ -89,32 +89,32 @@ describe("route helpers and cost calculations", () => {
       },
     ];
 
-    const summary = getRoutePriceSummary("route-1", routePrices);
+    const summary = getModelPriceSummary("model-1", modelPrices);
     expect(summary.version).toBe(1);
     expect(summary.isPublished).toBe(true);
     expect(summary.formattedSummary).toBe("$2.00 / $8.00 (1M)");
   });
 
-  test("handles empty or unconfigured route prices gracefully", () => {
-    const summary = getRoutePriceSummary("non-existent-route", []);
+  test("handles empty or unconfigured model prices gracefully", () => {
+    const summary = getModelPriceSummary("non-existent-model", []);
     expect(summary.version).toBe(0);
     expect(summary.isPublished).toBe(false);
     expect(summary.formattedSummary).toBe("—");
   });
 
-  test("maps assigned products for route", () => {
+  test("maps assigned products for model", () => {
     const products = [
       { id: "p-1", name: "TyCo", code: "tyco" },
       { id: "p-2", name: "FastCat", code: "fastcat" },
     ];
-    const productRoutes = [
-      { productId: "p-1", routeId: "route-1", isActive: true },
-      { productId: "p-2", routeId: "route-2", isActive: false },
+    const productAiModels = [
+      { productId: "p-1", modelId: "model-1", isActive: true },
+      { productId: "p-2", modelId: "model-2", isActive: false },
     ];
 
-    const assigned = getAssignedProductsForRoute(
-      "route-1",
-      productRoutes,
+    const assigned = getAssignedProductsForModel(
+      "model-1",
+      productAiModels,
       products,
     );
     expect(assigned).toHaveLength(1);
@@ -124,7 +124,7 @@ describe("route helpers and cost calculations", () => {
   });
 
   test("parses cached_input_tokens and tier labels", () => {
-    const result = parseRoutePriceItems([
+    const result = parseModelPriceItems([
       {
         meter: "cached_input_tokens",
         unitNanos: "75000000",
@@ -135,7 +135,7 @@ describe("route helpers and cost calculations", () => {
     ]);
 
     expect(result.cachedInputPer1M).toBe(0.075);
-    expect(result.details[0]?.formatted).toBe("$0.0750 / 1M tok");
+    expect(result.details[0]?.formatted).toBe("$0.0750 / 1M");
     expect(result.details[0]?.tierLabel).toBe(">200k ctx");
     expect(result.details[0]?.minBillableUnits).toBe("1000");
   });
@@ -181,10 +181,10 @@ describe("route helpers and cost calculations", () => {
     expect(getPriceVersionStatus(versions[3]!, active?.id, now)).toBe("draft");
   });
 
-  test("formats product route requires JSON", () => {
-    expect(formatProductRouteRequires({})).toEqual([]);
+  test("formats product model requires JSON", () => {
+    expect(formatProductModelRequires({})).toEqual([]);
     expect(
-      formatProductRouteRequires({
+      formatProductModelRequires({
         tier: "pro",
         scopes: ["ai:chat", "ai:pro"],
       }),

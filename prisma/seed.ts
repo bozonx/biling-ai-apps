@@ -177,7 +177,7 @@ async function seedModelRoutes() {
   const seededRoutes: Array<{ id: string; provider: string; model: string }> =
     [];
   for (const spec of LLM_ROUTES) {
-    const route = await db.modelRoute.upsert({
+    const route = await db.aiModel.upsert({
       where: {
         provider_model_variant: {
           provider: spec.provider,
@@ -199,13 +199,13 @@ async function seedModelRoutes() {
       model: route.model,
     });
 
-    const existingPrice = await db.routePriceVersion.findUnique({
-      where: { routeId_version: { routeId: route.id, version: 1 } },
+    const existingPrice = await db.modelPriceVersion.findUnique({
+      where: { modelId_version: { modelId: route.id, version: 1 } },
     });
     if (!existingPrice) {
-      const priceVersion = await db.routePriceVersion.create({
+      const priceVersion = await db.modelPriceVersion.create({
         data: {
-          routeId: route.id,
+          modelId: route.id,
           version: 1,
           source: "seed",
           effectiveFrom: EFFECTIVE_FROM,
@@ -218,7 +218,7 @@ async function seedModelRoutes() {
           },
         },
       });
-      await db.routePriceVersion.update({
+      await db.modelPriceVersion.update({
         where: { id: priceVersion.id },
         data: { publishedAt: EFFECTIVE_FROM },
       });
@@ -271,9 +271,9 @@ async function seedTycoProduct(
   }
 
   for (const route of seededRoutes) {
-    await db.productModelRoute.upsert({
-      where: { productId_routeId: { productId, routeId: route.id } },
-      create: { productId, routeId: route.id, isActive: true },
+    await db.productAiModel.upsert({
+      where: { productId_modelId: { productId, modelId: route.id } },
+      create: { productId, modelId: route.id, isActive: true },
       update: {},
     });
   }
@@ -286,7 +286,7 @@ async function seedTycoProduct(
       key: "llm.chat",
       pricing: "metered",
       status: "active",
-      defaultRouteId: seededRoutes[0]?.id,
+      defaultModelId: seededRoutes[0]?.id,
     },
     update: {},
   });
@@ -371,9 +371,9 @@ async function seedDemoSandbox(
   );
 
   for (const route of seededRoutes) {
-    await db.productModelRoute.upsert({
-      where: { productId_routeId: { productId, routeId: route.id } },
-      create: { productId, routeId: route.id, isActive: true },
+    await db.productAiModel.upsert({
+      where: { productId_modelId: { productId, modelId: route.id } },
+      create: { productId, modelId: route.id, isActive: true },
       update: {},
     });
   }
@@ -409,7 +409,7 @@ async function seedDemoCatalog(
       key: "llm.chat",
       pricing: "metered",
       status: "active",
-      defaultRouteId: seededRoutes[0]?.id,
+      defaultModelId: seededRoutes[0]?.id,
     },
     update: {},
   });
@@ -422,7 +422,7 @@ async function seedDemoCatalog(
       key: "llm.summarize",
       pricing: "metered",
       status: "active",
-      defaultRouteId: seededRoutes[3]?.id ?? seededRoutes[0]?.id,
+      defaultModelId: seededRoutes[3]?.id ?? seededRoutes[0]?.id,
     },
     update: {},
   });
@@ -1090,7 +1090,7 @@ async function seedDemoUsageEvents(
         accountId: s.accountId,
         productId,
         featureId: s.featureId,
-        routeId: s.route.id,
+        modelId: s.route.id,
         provider: s.route.provider,
         model: s.route.model,
         inputTokens: s.inputTokens,

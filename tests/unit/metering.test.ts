@@ -1,4 +1,4 @@
-import { routeCost } from "../../apps/api/src/metering.js";
+import { modelCost } from "../../apps/api/src/metering.js";
 import {
   providerUsage,
   usdToNanos,
@@ -20,19 +20,19 @@ test("prices tiers, minimum units and nano rounding", () => {
     minBillableUnits: null,
     tier: null,
   };
-  expect(routeCost([item], { input_tokens: "1" })).toBe(2n);
+  expect(modelCost([item], { input_tokens: "1" })).toBe(2n);
   expect(
-    routeCost(
+    modelCost(
       [item, { ...item, unitNanos: 6n, tier: { fromContextTokens: 10 } }],
       { input_tokens: "10" },
     ),
   ).toBe(30n);
   expect(
-    routeCost([{ ...item, meter: "audio_seconds", minBillableUnits: 10n }], {
+    modelCost([{ ...item, meter: "audio_seconds", minBillableUnits: 10n }], {
       audio_seconds: "1",
     }),
   ).toBe(15n);
-  expect(() => routeCost([item], { images: "1" })).toThrow();
+  expect(() => modelCost([item], { images: "1" })).toThrow();
 });
 test("normalizes cache and thinking without charging tokens twice", () => {
   expect(

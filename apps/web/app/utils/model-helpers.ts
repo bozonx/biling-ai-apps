@@ -1,4 +1,4 @@
-export interface RoutePriceItem {
+export interface ModelPriceItem {
   meter: string;
   unitNanos: string | number | bigint;
   per: string | number | bigint;
@@ -6,7 +6,7 @@ export interface RoutePriceItem {
   minBillableUnits?: string | number | bigint | null;
 }
 
-export interface RoutePriceSummary {
+export interface ModelPriceSummary {
   version: number;
   isPublished: boolean;
   effectiveFrom: string;
@@ -24,14 +24,14 @@ export interface AssignedProduct {
   requires?: Record<string, unknown>;
 }
 
-export interface RoutePriceDetail {
+export interface ModelPriceDetail {
   meter: string;
   formatted: string;
   tierLabel?: string;
   minBillableUnits?: string;
 }
 
-export type RoutePriceStatus = "active" | "scheduled" | "archived" | "draft";
+export type ModelPriceStatus = "active" | "scheduled" | "archived" | "draft";
 
 /**
  * Formats a tier JSON object into a compact human-readable label
@@ -64,23 +64,27 @@ export function formatPriceTier(
 /**
  * Calculates human-readable USD costs from RoutePriceItem array
  */
-export function parseRoutePriceItems(items: RoutePriceItem[]): {
+export function parseModelPriceItems(items: ModelPriceItem[]): {
   inputPer1M?: number;
   cachedInputPer1M?: number;
+  cacheWritePer1M?: number;
   outputPer1M?: number;
+  reasoningPer1M?: number;
   audioPerMin?: number;
-  details: RoutePriceDetail[];
+  details: ModelPriceDetail[];
 } {
   let inputPer1M: number | undefined;
   let cachedInputPer1M: number | undefined;
+  let cacheWritePer1M: number | undefined;
   let outputPer1M: number | undefined;
+  let reasoningPer1M: number | undefined;
   let audioPerMin: number | undefined;
-  const details: RoutePriceDetail[] = [];
+  const details: ModelPriceDetail[] = [];
 
   for (const item of items) {
     const nanos = Number(item.unitNanos);
     const per = Number(item.per) || 1;
-    if (Number.isNaN(nanos) || nanos <= 0) continue;
+    if (Number.isNaN(nanos) || nanos < 0) continue;
 
     // Rate in USD per 1 basic unit:
     const usdPerUnit = nanos / 1e9 / per;
@@ -97,7 +101,7 @@ export function parseRoutePriceItems(items: RoutePriceItem[]): {
       if (inputPer1M === undefined) inputPer1M = rate;
       details.push({
         meter: "input_tokens",
-        formatted: `$${rate.toFixed(rate >= 1 ? 2 : 4)} / 1M tok`,
+        formatted: `$${rate.toFixed(rate >= 1 ? 2 : 4)} / 1M`,
         tierLabel,
         minBillableUnits,
       });
@@ -106,7 +110,16 @@ export function parseRoutePriceItems(items: RoutePriceItem[]): {
       if (cachedInputPer1M === undefined) cachedInputPer1M = rate;
       details.push({
         meter: "cached_input_tokens",
-        formatted: `$${rate.toFixed(rate >= 1 ? 2 : 4)} / 1M tok`,
+        formatted: `$${rate.toFixed(rate >= 1 ? 2 : 4)} / 1M`,
+        tierLabel,
+        minBillableUnits,
+      });
+    } else if (item.meter === "cache_write_tokens") {
+      const rate = +(usdPerUnit * 1_000_000).toFixed(4);
+      if (cacheWritePer1M === undefined) cacheWritePer1M = rate;
+      details.push({
+        meter: "cache_write_tokens",
+        formatted: `$${rate.toFixed(rate >= 1 ? 2 : 4)} / 1M`,
         tierLabel,
         minBillableUnits,
       });
@@ -115,15 +128,16 @@ export function parseRoutePriceItems(items: RoutePriceItem[]): {
       if (outputPer1M === undefined) outputPer1M = rate;
       details.push({
         meter: "output_tokens",
-        formatted: `$${rate.toFixed(rate >= 1 ? 2 : 4)} / 1M tok`,
+        formatted: `$${rate.toFixed(rate >= 1 ? 2 : 4)} / 1M`,
         tierLabel,
         minBillableUnits,
       });
     } else if (item.meter === "reasoning_tokens") {
       const rate = +(usdPerUnit * 1_000_000).toFixed(4);
+      if (reasoningPer1M === undefined) reasoningPer1M = rate;
       details.push({
         meter: "reasoning_tokens",
-        formatted: `$${rate.toFixed(rate >= 1 ? 2 : 4)} / 1M tok`,
+        formatted: `$${rate.toFixed(rate >= 1 ? 2 : 4)} / 1M`,
         tierLabel,
         minBillableUnits,
       });
@@ -149,13 +163,21 @@ export function parseRoutePriceItems(items: RoutePriceItem[]): {
     }
   }
 
-  return { inputPer1M, cachedInputPer1M, outputPer1M, audioPerMin, details };
+  return {
+    inputPer1M,
+    cachedInputPer1M,
+    cacheWritePer1M,
+    outputPer1M,
+    reasoningPer1M,
+    audioPerMin,
+    details,
+  };
 }
 
 /**
  * Finds the currently active published price version (publishedAt != null and effectiveFrom <= now)
  */
-export function getActivePriceVersion<T extends RawRoutePriceVersion>(
+export function getActivePriceVersion<T extends RawModelPriceVersion>(
   versions: T[],
   now: Date = new Date(),
 ): T | null {
@@ -177,13 +199,13 @@ export function getActivePriceVersion<T extends RawRoutePriceVersion>(
 }
 
 /**
- * Determines the lifecycle status of a route price version
+ * Determines the lifecycle status of a model price version
  */
 export function getPriceVersionStatus(
-  pv: RawRoutePriceVersion,
+  pv: RawModelPriceVersion,
   activeVersionId?: string | null,
   now: Date = new Date(),
-): RoutePriceStatus {
+): ModelPriceStatus {
   if (!pv.publishedAt) return "draft";
   if (activeVersionId && pv.id === activeVersionId) return "active";
   if (
@@ -196,9 +218,9 @@ export function getPriceVersionStatus(
 }
 
 /**
- * Formats ProductModelRoute.requires JSON into readable entries
+ * Formats ProductAiModel.requires JSON into readable entries
  */
-export function formatProductRouteRequires(
+export function formatProductModelRequires(
   requires?: Record<string, unknown> | null,
 ): Array<{ key: string; value: string }> {
   if (!requires || typeof requires !== "object") return [];
@@ -214,23 +236,24 @@ export function formatProductRouteRequires(
     }));
 }
 
-export interface RawRoutePriceVersion {
+export interface RawModelPriceVersion {
   id?: string;
-  routeId?: string;
+  modelId?: string;
   version?: number | string;
   effectiveFrom?: string | Date;
   publishedAt?: string | Date | null;
-  items?: RoutePriceItem[];
+  items?: ModelPriceItem[];
 }
 
 /**
- * Finds and formats active or latest price version for a given route
+ * Finds and formats active (effectiveFrom <= now) or latest price version for a given model
  */
-export function getRoutePriceSummary(
-  routeId: string,
-  routePrices?: Array<Record<string, unknown>>,
-): RoutePriceSummary {
-  if (!routePrices || !routePrices.length) {
+export function getModelPriceSummary(
+  modelId: string,
+  modelPrices?: Array<Record<string, unknown>>,
+  now: Date = new Date(),
+): ModelPriceSummary {
+  if (!modelPrices || !modelPrices.length) {
     return {
       version: 0,
       isPublished: false,
@@ -239,8 +262,8 @@ export function getRoutePriceSummary(
     };
   }
 
-  const matching = (routePrices as unknown as RawRoutePriceVersion[]).filter(
-    (rp) => rp.routeId === routeId,
+  const matching = (modelPrices as unknown as RawModelPriceVersion[]).filter(
+    (mp) => mp.modelId === modelId,
   );
   if (!matching.length) {
     return {
@@ -251,20 +274,12 @@ export function getRoutePriceSummary(
     };
   }
 
-  // Published first, sorted by effectiveFrom descending
-  const published = matching
-    .filter((rp) => Boolean(rp.publishedAt))
-    .sort((a, b) => {
-      const timeB = b.effectiveFrom ? new Date(b.effectiveFrom).getTime() : 0;
-      const timeA = a.effectiveFrom ? new Date(a.effectiveFrom).getTime() : 0;
-      return timeB - timeA;
-    });
-
+  const active = getActivePriceVersion(matching, now);
   const sortedByVersion = [...matching].sort(
     (a, b) => Number(b.version || 0) - Number(a.version || 0),
   );
 
-  const targetVersion = published[0] ?? sortedByVersion[0];
+  const targetVersion = active ?? sortedByVersion[0];
   if (!targetVersion) {
     return {
       version: 0,
@@ -276,7 +291,7 @@ export function getRoutePriceSummary(
 
   const items = targetVersion.items || [];
   const { inputPer1M, outputPer1M, audioPerMin, details } =
-    parseRoutePriceItems(items);
+    parseModelPriceItems(items);
 
   let formattedSummary = "";
   if (inputPer1M !== undefined && outputPer1M !== undefined) {
@@ -286,7 +301,7 @@ export function getRoutePriceSummary(
   } else if (details.length > 0) {
     formattedSummary = details.map((d) => d.formatted).join(", ");
   } else {
-    formattedSummary = targetVersion.publishedAt ? "Free / Custom" : "Draft";
+    formattedSummary = "—";
   }
 
   return {
@@ -303,21 +318,25 @@ export function getRoutePriceSummary(
 }
 
 /**
- * Converts user-friendly USD inputs to RoutePriceItem[] for the backend
+ * Converts user-friendly USD inputs to ModelPriceItem[] for the backend
  */
-export function buildRoutePriceItems(input: {
+export function buildModelPriceItems(input: {
   inputUsdPer1M?: number;
   cachedInputUsdPer1M?: number;
+  cacheWriteUsdPer1M?: number;
   outputUsdPer1M?: number;
+  reasoningUsdPer1M?: number;
   audioUsdPerMin?: number;
   customMeter?: string;
   customUsdPerUnit?: number;
-}): RoutePriceItem[] {
-  const items: RoutePriceItem[] = [];
+}): ModelPriceItem[] {
+  const items: ModelPriceItem[] = [];
 
-  if (input.inputUsdPer1M && input.inputUsdPer1M > 0) {
-    // 1M tokens cost inputUsdPer1M.
-    // unitNanos for 1_000_000 tokens:
+  if (
+    typeof input.inputUsdPer1M === "number" &&
+    !Number.isNaN(input.inputUsdPer1M) &&
+    input.inputUsdPer1M >= 0
+  ) {
     const nanos = Math.round(input.inputUsdPer1M * 1e9);
     items.push({
       meter: "input_tokens",
@@ -326,7 +345,11 @@ export function buildRoutePriceItems(input: {
     });
   }
 
-  if (input.cachedInputUsdPer1M && input.cachedInputUsdPer1M > 0) {
+  if (
+    typeof input.cachedInputUsdPer1M === "number" &&
+    !Number.isNaN(input.cachedInputUsdPer1M) &&
+    input.cachedInputUsdPer1M >= 0
+  ) {
     const nanos = Math.round(input.cachedInputUsdPer1M * 1e9);
     items.push({
       meter: "cached_input_tokens",
@@ -335,7 +358,24 @@ export function buildRoutePriceItems(input: {
     });
   }
 
-  if (input.outputUsdPer1M && input.outputUsdPer1M > 0) {
+  if (
+    typeof input.cacheWriteUsdPer1M === "number" &&
+    !Number.isNaN(input.cacheWriteUsdPer1M) &&
+    input.cacheWriteUsdPer1M >= 0
+  ) {
+    const nanos = Math.round(input.cacheWriteUsdPer1M * 1e9);
+    items.push({
+      meter: "cache_write_tokens",
+      unitNanos: String(nanos),
+      per: "1000000",
+    });
+  }
+
+  if (
+    typeof input.outputUsdPer1M === "number" &&
+    !Number.isNaN(input.outputUsdPer1M) &&
+    input.outputUsdPer1M >= 0
+  ) {
     const nanos = Math.round(input.outputUsdPer1M * 1e9);
     items.push({
       meter: "output_tokens",
@@ -344,9 +384,24 @@ export function buildRoutePriceItems(input: {
     });
   }
 
-  if (input.audioUsdPerMin && input.audioUsdPerMin > 0) {
-    // 60 seconds cost audioUsdPerMin.
-    // 1 second costs audioUsdPerMin / 60
+  if (
+    typeof input.reasoningUsdPer1M === "number" &&
+    !Number.isNaN(input.reasoningUsdPer1M) &&
+    input.reasoningUsdPer1M >= 0
+  ) {
+    const nanos = Math.round(input.reasoningUsdPer1M * 1e9);
+    items.push({
+      meter: "reasoning_tokens",
+      unitNanos: String(nanos),
+      per: "1000000",
+    });
+  }
+
+  if (
+    typeof input.audioUsdPerMin === "number" &&
+    !Number.isNaN(input.audioUsdPerMin) &&
+    input.audioUsdPerMin >= 0
+  ) {
     const nanosPerSec = Math.round((input.audioUsdPerMin / 60) * 1e9);
     items.push({
       meter: "audio_seconds",
@@ -357,8 +412,9 @@ export function buildRoutePriceItems(input: {
 
   if (
     input.customMeter &&
-    input.customUsdPerUnit &&
-    input.customUsdPerUnit > 0
+    typeof input.customUsdPerUnit === "number" &&
+    !Number.isNaN(input.customUsdPerUnit) &&
+    input.customUsdPerUnit >= 0
   ) {
     const nanos = Math.round(input.customUsdPerUnit * 1e9);
     items.push({
@@ -372,24 +428,24 @@ export function buildRoutePriceItems(input: {
 }
 
 /**
- * Resolves assigned products for a route
+ * Resolves assigned products for an AI model
  */
-export function getAssignedProductsForRoute(
-  routeId: string,
-  productRoutes?: Array<Record<string, unknown>>,
+export function getAssignedProductsForModel(
+  modelId: string,
+  productAiModels?: Array<Record<string, unknown>>,
   products?: Array<Record<string, unknown>>,
 ): AssignedProduct[] {
-  if (!productRoutes || !productRoutes.length) return [];
-  const assigned = productRoutes.filter((pr) => pr.routeId === routeId);
+  if (!productAiModels || !productAiModels.length) return [];
+  const assigned = productAiModels.filter((pm) => pm.modelId === modelId);
 
-  return assigned.map((pr) => {
-    const prod = products?.find((p) => p.id === pr.productId);
+  return assigned.map((pm) => {
+    const prod = products?.find((p) => p.id === pm.productId);
     return {
-      productId: String(pr.productId),
-      name: (prod?.name as string | undefined) || String(pr.productId),
+      productId: String(pm.productId),
+      name: (prod?.name as string | undefined) || String(pm.productId),
       code: (prod?.code as string | undefined) || "",
-      isActive: Boolean(pr.isActive),
-      requires: pr.requires as Record<string, unknown> | undefined,
+      isActive: Boolean(pm.isActive),
+      requires: pm.requires as Record<string, unknown> | undefined,
     };
   });
 }

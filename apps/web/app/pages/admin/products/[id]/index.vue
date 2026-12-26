@@ -104,11 +104,11 @@ const productPlans = computed(() => {
   );
 });
 
-const productRoutes = computed(() => {
+const productAiModels = computed(() => {
   if (!product.value?.id) return [];
-  const list = admin.catalog.productRoutes as
+  const list = admin.catalog.productAiModels as
     Array<Record<string, any>> | undefined;
-  return list?.filter((pr) => pr.productId === product.value?.id) ?? [];
+  return list?.filter((pm) => pm.productId === product.value?.id) ?? [];
 });
 
 const productMarkups = computed(() => {
@@ -183,7 +183,7 @@ const tabs = computed(() => [
     count:
       productFeatures.value.length +
       productPlans.value.length +
-      productRoutes.value.length +
+      productAiModels.value.length +
       productRates.value.length +
       productCreditPacks.value.length,
   },
@@ -647,9 +647,9 @@ async function submitEditDisplay() {
           :scope="productModalScope"
         />
 
-        <AdminProductAiRoutesCard
+        <AdminProductAiModelsCard
           :product-id="product.id"
-          :product-routes="productRoutes"
+          :product-models="productAiModels"
           :markups="productMarkups"
           :margins="productMargins"
           :scope="productModalScope"

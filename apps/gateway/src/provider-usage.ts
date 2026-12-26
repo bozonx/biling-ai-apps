@@ -1,4 +1,5 @@
 import type { TokenUsage } from "@bozonx/ai-kit";
+import { getAiProviderCostMode } from "@billing/contracts";
 import type { Delivery } from "./outbox.js";
 
 export type MeteredUsagePayload = NonNullable<Delivery["usage"]>;
@@ -63,7 +64,7 @@ export function providerUsage(
   if (Object.values(meters).some((v) => BigInt(v) < 0n))
     throw new Error("INVALID_PROVIDER_USAGE");
   const usage: MeteredUsagePayload = { meters, rawUsage: raw };
-  if (provider === "openrouter") {
+  if (getAiProviderCostMode(provider) === "provider_cost") {
     const cost = raw.cost;
     if (typeof cost !== "number" || !Number.isFinite(cost) || cost < 0)
       throw new Error("MISSING_PROVIDER_COST");
@@ -76,7 +77,8 @@ export function tokenUsageToMetered(
   provider: string,
   usage: TokenUsage,
 ): MeteredUsagePayload {
-  if (provider === "openrouter") throw new Error("MISSING_PROVIDER_COST");
+  if (getAiProviderCostMode(provider) === "provider_cost")
+    throw new Error("MISSING_PROVIDER_COST");
   const cached = Math.max(0, usage.cachedInputTokens);
   const input = Math.max(0, usage.inputTokens - cached);
   const output = Math.max(0, usage.outputTokens);

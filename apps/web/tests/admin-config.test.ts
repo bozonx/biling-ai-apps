@@ -41,9 +41,9 @@ describe("admin field config", () => {
   });
 
   test("identifies select enum controls", () => {
-    const routeKind = getFieldConfig("route", "kind");
-    expect(routeKind.control).toBe("select");
-    expect(routeKind.options).toEqual(ADMIN_ENUM_OPTIONS.routeKind);
+    const aiModelKind = getFieldConfig("aiModel", "kind");
+    expect(aiModelKind.control).toBe("select");
+    expect(aiModelKind.options).toEqual(ADMIN_ENUM_OPTIONS.aiModelKind);
 
     const pricing = getFieldConfig("feature", "pricing");
     expect(pricing.control).toBe("select");
@@ -81,7 +81,7 @@ describe("admin field config", () => {
     expect(statusConfig.control).toBe("select");
     expect(statusConfig.options).toEqual(["active", "disabled"]);
 
-    const activeConfig = getFieldConfig("productRoute", "isActive");
+    const activeConfig = getFieldConfig("productAiModel", "isActive");
     expect(activeConfig.control).toBe("select");
     expect(activeConfig.options).toEqual(["true", "false"]);
   });

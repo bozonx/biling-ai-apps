@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import {
-  buildRoutePriceItems,
-  parseRoutePriceItems,
-  type RoutePriceItem,
-} from "~/utils/route-helpers";
+  buildModelPriceItems,
+  parseModelPriceItems,
+  type ModelPriceItem,
+} from "~/utils/model-helpers";
 
 const props = defineProps<{
-  routeId: string;
-  routeKind?: string;
+  modelId: string;
+  modelKind?: string;
   nextVersion?: number;
-  initialItems?: RoutePriceItem[];
+  initialItems?: ModelPriceItem[];
 }>();
 
 const emit = defineEmits<{
@@ -53,7 +53,9 @@ const effectiveFromWarning = computed(() => {
 // LLM Fields
 const inputCostPer1M = ref<number | undefined>(undefined);
 const cachedInputCostPer1M = ref<number | undefined>(undefined);
+const cacheWriteCostPer1M = ref<number | undefined>(undefined);
 const outputCostPer1M = ref<number | undefined>(undefined);
+const reasoningCostPer1M = ref<number | undefined>(undefined);
 
 // Audio Fields
 const audioCostPerMin = ref<number | undefined>(undefined);
@@ -71,29 +73,35 @@ watch(
       publishImmediately.value = false;
       inputCostPer1M.value = undefined;
       cachedInputCostPer1M.value = undefined;
+      cacheWriteCostPer1M.value = undefined;
       outputCostPer1M.value = undefined;
+      reasoningCostPer1M.value = undefined;
       audioCostPerMin.value = undefined;
       customMeter.value = "";
       customCostPerUnit.value = undefined;
 
       if (props.initialItems && props.initialItems.length > 0) {
-        const parsed = parseRoutePriceItems(props.initialItems);
+        const parsed = parseModelPriceItems(props.initialItems);
         inputCostPer1M.value = parsed.inputPer1M;
         cachedInputCostPer1M.value = parsed.cachedInputPer1M;
+        cacheWriteCostPer1M.value = parsed.cacheWritePer1M;
         outputCostPer1M.value = parsed.outputPer1M;
+        reasoningCostPer1M.value = parsed.reasoningPer1M;
         audioCostPerMin.value = parsed.audioPerMin;
 
         const customItem = props.initialItems.find(
           (i) =>
             i.meter !== "input_tokens" &&
             i.meter !== "cached_input_tokens" &&
+            i.meter !== "cache_write_tokens" &&
             i.meter !== "output_tokens" &&
+            i.meter !== "reasoning_tokens" &&
             i.meter !== "audio_seconds",
         );
         if (customItem) {
           customMeter.value = customItem.meter;
           const nanos = Number(customItem.unitNanos);
-          if (!Number.isNaN(nanos) && nanos > 0) {
+          if (!Number.isNaN(nanos) && nanos >= 0) {
             customCostPerUnit.value = +(nanos / 1e9).toFixed(6);
           }
         }
@@ -101,11 +109,17 @@ watch(
       }
 
       // Smart defaults based on kind
-      if (props.routeKind === "stt" || props.routeKind === "tts") {
+      if (props.modelKind === "stt" || props.modelKind === "tts") {
         audioCostPerMin.value = 0.006;
-      } else if (props.routeKind === "image") {
+      } else if (props.modelKind === "image") {
         customMeter.value = "images";
         customCostPerUnit.value = 0.04;
+      } else if (props.modelKind === "video") {
+        customMeter.value = "video_seconds";
+        customCostPerUnit.value = 0.05;
+      } else if (props.modelKind === "mt") {
+        customMeter.value = "characters";
+        customCostPerUnit.value = 0.00002;
       } else {
         inputCostPer1M.value = 1.5;
         outputCostPer1M.value = 6.0;
@@ -120,10 +134,12 @@ async function onSubmit() {
   isSubmitting.value = true;
 
   try {
-    const items = buildRoutePriceItems({
+    const items = buildModelPriceItems({
       inputUsdPer1M: inputCostPer1M.value,
       cachedInputUsdPer1M: cachedInputCostPer1M.value,
+      cacheWriteUsdPer1M: cacheWriteCostPer1M.value,
       outputUsdPer1M: outputCostPer1M.value,
+      reasoningUsdPer1M: reasoningCostPer1M.value,
       audioUsdPerMin: audioCostPerMin.value,
       customMeter: customMeter.value || undefined,
       customUsdPerUnit: customCostPerUnit.value,
@@ -137,15 +153,15 @@ async function onSubmit() {
 
     const effectiveFromIso = new Date(effectiveFrom.value).toISOString();
     const payload = {
-      routeId: props.routeId,
+      modelId: props.modelId,
       version: Number(version.value),
       effectiveFrom: effectiveFromIso,
       items,
     };
 
     const success = await admin.executeAction(
-      "routePrice",
-      ["routeId", "version", "effectiveFrom", "items"],
+      "modelPrice",
+      ["modelId", "version", "effectiveFrom", "items"],
       payload,
     );
 
@@ -157,11 +173,11 @@ async function onSubmit() {
 
     if (publishImmediately.value) {
       const createdVersion = (
-        admin.catalog.routePrices as Array<Record<string, any>> | undefined
+        admin.catalog.modelPrices as Array<Record<string, any>> | undefined
       )?.find(
-        (rp) =>
-          rp.routeId === props.routeId &&
-          Number(rp.version) === Number(version.value),
+        (mp) =>
+          mp.modelId === props.modelId &&
+          Number(mp.version) === Number(version.value),
       );
 
       if (createdVersion?.id) {
@@ -169,7 +185,7 @@ async function onSubmit() {
           "publish",
           ["target", "id", "effectiveFrom"],
           {
-            target: "routePrice",
+            target: "modelPrice",
             id: createdVersion.id,
             effectiveFrom: effectiveFromIso,
           },
@@ -231,7 +247,7 @@ async function onSubmit() {
 
       <!-- LLM token pricing -->
       <div
-        v-if="!routeKind || routeKind === 'llm' || routeKind === 'embed'"
+        v-if="!modelKind || modelKind === 'llm' || modelKind === 'embed'"
         class="space-y-3 rounded-lg border border-default p-3 bg-muted/10"
       >
         <div class="font-medium text-xs text-muted">
@@ -262,10 +278,7 @@ async function onSubmit() {
             />
           </UFormField>
 
-          <UFormField
-            :label="t('admin.routes.cachedInputPer1M')"
-            class="sm:col-span-2"
-          >
+          <UFormField :label="t('admin.routes.cachedInputPer1M')">
             <UInput
               v-model.number="cachedInputCostPer1M"
               type="number"
@@ -276,12 +289,39 @@ async function onSubmit() {
               class="w-full"
             />
           </UFormField>
+
+          <UFormField :label="t('admin.routes.cacheWritePer1M')">
+            <UInput
+              v-model.number="cacheWriteCostPer1M"
+              type="number"
+              step="0.0001"
+              min="0"
+              placeholder="3.75"
+              icon="i-lucide-dollar-sign"
+              class="w-full"
+            />
+          </UFormField>
+
+          <UFormField
+            :label="t('admin.routes.reasoningPer1M')"
+            class="sm:col-span-2"
+          >
+            <UInput
+              v-model.number="reasoningCostPer1M"
+              type="number"
+              step="0.0001"
+              min="0"
+              placeholder="2.19"
+              icon="i-lucide-dollar-sign"
+              class="w-full"
+            />
+          </UFormField>
         </div>
       </div>
 
       <!-- Audio pricing (STT / TTS) -->
       <div
-        v-if="routeKind === 'stt' || routeKind === 'tts'"
+        v-if="modelKind === 'stt' || modelKind === 'tts'"
         class="space-y-3 rounded-lg border border-default p-3 bg-muted/10"
       >
         <div class="font-medium text-xs text-muted">
@@ -302,7 +342,9 @@ async function onSubmit() {
 
       <!-- Custom unit pricing -->
       <div
-        v-if="routeKind === 'image' || routeKind === 'video'"
+        v-if="
+          modelKind === 'image' || modelKind === 'video' || modelKind === 'mt'
+        "
         class="space-y-3 rounded-lg border border-default p-3 bg-muted/10"
       >
         <div class="font-medium text-xs text-muted">

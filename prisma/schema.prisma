@@ -163,7 +163,7 @@ enum UsageStatus {
   partial
 }
 
-enum ModelRouteKind {
+enum AiModelKind {
   llm
   stt
   tts
@@ -171,6 +171,12 @@ enum ModelRouteKind {
   video
   mt
   embed
+}
+
+enum AiModelStatus {
+  active
+  deprecated
+  disabled
 }
 
 enum PriceVersionSource {
@@ -378,7 +384,7 @@ model Product {
   markupPolicyVersions MarkupPolicyVersion[]
   creditPacks          CreditPack[]
   features             ProductFeature[]
-  modelRoutes          ProductModelRoute[]
+  aiModels             ProductAiModel[]
   teamAccounts         BillingAccount[]
   wallets              CreditWallet[]
   buckets              CreditBucket[]
@@ -676,14 +682,14 @@ model ProductFeature {
   /// bool — равенство, int/enum — «не меньше» (по порядку enumValues)
   requires          Json           @default("{}")
   pricing           FeaturePricing
-  defaultRouteId    String?        @db.Uuid
+  defaultModelId    String?        @db.Uuid
   defaultHoldTtlSec Int            @default(300)
   status            FeatureStatus  @default(active)
   createdAt         DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime       @updatedAt @db.Timestamptz(3)
 
   product      Product        @relation(fields: [productId], references: [id], onDelete: Restrict)
-  defaultRoute ModelRoute?    @relation(fields: [defaultRouteId], references: [id], onDelete: Restrict)
+  defaultModel AiModel?       @relation(fields: [defaultModelId], references: [id], onDelete: Restrict)
   prices       FeaturePrice[]
   holds        CreditHold[]
 
@@ -869,7 +875,7 @@ model CreditLedgerEntry {
 /// (account, product, actor) для многих действий (§8.7).
 /// RAW: CHECK (kind = 'lease' OR featureId IS NOT NULL)
 /// RAW: CHECK (amountMilli > 0 AND committedMilli >= 0)
-/// RAW: CHECK (routePriceVersionId IS NULL OR featurePriceId IS NULL)
+/// RAW: CHECK (modelPriceVersionId IS NULL OR featurePriceId IS NULL)
 model CreditHold {
   creditRateVersionId   String?    @db.Uuid
   markupPolicyVersionId String?    @db.Uuid
@@ -878,11 +884,11 @@ model CreditHold {
   productId             String     @db.Uuid
   actorId               String?    @db.Uuid
   featureId             String?    @db.Uuid
-  routeId               String?    @db.Uuid
+  modelId               String?    @db.Uuid
   amountMilli           BigInt
   committedMilli        BigInt     @default(0)
-  /// цена, по которой сделана оценка: маршрута или фиксированная
-  routePriceVersionId   String?    @db.Uuid
+  /// цена, по которой сделана оценка: модели или фиксированная
+  modelPriceVersionId   String?    @db.Uuid
   featurePriceId        String?    @db.Uuid
   kind                  HoldKind   @default(hold)
   status                HoldStatus @default(open)
@@ -898,8 +904,8 @@ model CreditHold {
   account           BillingAccount     @relation(fields: [accountId], references: [id], onDelete: Restrict)
   product           Product            @relation(fields: [productId], references: [id], onDelete: Restrict)
   feature           ProductFeature?    @relation(fields: [featureId], references: [id], onDelete: Restrict)
-  route             ModelRoute?        @relation(fields: [routeId], references: [id], onDelete: Restrict)
-  routePriceVersion RoutePriceVersion? @relation(fields: [routePriceVersionId], references: [id], onDelete: Restrict)
+  aiModel           AiModel?           @relation(fields: [modelId], references: [id], onDelete: Restrict)
+  modelPriceVersion ModelPriceVersion? @relation(fields: [modelPriceVersionId], references: [id], onDelete: Restrict)
   featurePrice      FeaturePrice?      @relation(fields: [featurePriceId], references: [id], onDelete: Restrict)
 
   @@unique([productId, idempotencyKey])
@@ -925,14 +931,14 @@ model UsageEvent {
   actorId               String?     @db.Uuid
   holdId                String?     @db.Uuid
   featureId             String      @db.Uuid
-  routeId               String?     @db.Uuid
+  modelId               String?     @db.Uuid
   provider              String?
   model                 String?
   meters                Json        @default("{}")
   inputTokens           BigInt      @default(0)
   outputTokens          BigInt      @default(0)
   costNanos             BigInt      @default(0)
-  routePriceVersionId   String?     @db.Uuid
+  modelPriceVersionId   String?     @db.Uuid
   markupPolicyVersionId String?     @db.Uuid
   creditRateVersionId   String?     @db.Uuid
   featurePriceId        String?     @db.Uuid
@@ -968,44 +974,46 @@ model UsageEventKey {
 }
 
 /// variant: 'standard' | 'batch' | 'flex' | 'priority' | 'realtime' …
-model ModelRoute {
-  id        String         @id @default(uuid(7)) @db.Uuid
+model AiModel {
+  id        String        @id @default(uuid(7)) @db.Uuid
   provider  String
   model     String
-  variant   String         @default("standard")
-  kind      ModelRouteKind
-  createdAt DateTime       @default(now()) @db.Timestamptz(3)
+  variant   String        @default("standard")
+  kind      AiModelKind
+  status    AiModelStatus @default(active)
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime      @updatedAt @db.Timestamptz(3)
 
-  priceVersions RoutePriceVersion[]
+  priceVersions ModelPriceVersion[]
   features      ProductFeature[]
-  products      ProductModelRoute[]
+  products      ProductAiModel[]
   holds         CreditHold[]
 
   @@unique([provider, model, variant])
 }
 
-/// Какие маршруты доступны продукту и какие права нужны (тир модели).
-/// Маршрут без строки здесь продукту недоступен.
-model ProductModelRoute {
+/// Какие модели доступны продукту и какие права нужны (тир модели).
+/// Модель без строки здесь продукту недоступна.
+model ProductAiModel {
   productId String   @db.Uuid
-  routeId   String   @db.Uuid
+  modelId   String   @db.Uuid
   /// требования к правам, формат как у ProductFeature.requires
   requires  Json     @default("{}")
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  product Product    @relation(fields: [productId], references: [id], onDelete: Restrict)
-  route   ModelRoute @relation(fields: [routeId], references: [id], onDelete: Restrict)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  aiModel AiModel @relation(fields: [modelId], references: [id], onDelete: Restrict)
 
-  @@id([productId, routeId])
+  @@id([productId, modelId])
 }
 
 /// publishedAt IS NULL — черновик (в т. ч. от pricing-sync, §10.4).
 /// Действует последняя опубликованная с effectiveFrom <= t.
-model RoutePriceVersion {
+model ModelPriceVersion {
   id            String             @id @default(uuid(7)) @db.Uuid
-  routeId       String             @db.Uuid
+  modelId       String             @db.Uuid
   version       Int
   effectiveFrom DateTime           @db.Timestamptz(3)
   source        PriceVersionSource
@@ -1013,16 +1021,16 @@ model RoutePriceVersion {
   publishedAt   DateTime?          @db.Timestamptz(3)
   createdAt     DateTime           @default(now()) @db.Timestamptz(3)
 
-  route ModelRoute       @relation(fields: [routeId], references: [id], onDelete: Restrict)
-  items RoutePriceItem[]
-  holds CreditHold[]
+  aiModel AiModel          @relation(fields: [modelId], references: [id], onDelete: Restrict)
+  items   ModelPriceItem[]
+  holds   CreditHold[]
 
-  @@unique([routeId, version])
-  @@index([routeId, effectiveFrom])
+  @@unique([modelId, version])
+  @@index([modelId, effectiveFrom])
 }
 
 /// Неизменяема, если версия опубликована (RAW-триггер)
-model RoutePriceItem {
+model ModelPriceItem {
   id               String  @id @default(uuid(7)) @db.Uuid
   priceVersionId   String  @db.Uuid
   meter            String // 'input_tokens', 'audio_seconds', ...
@@ -1032,7 +1040,7 @@ model RoutePriceItem {
   tier             Json?
   minBillableUnits BigInt?
 
-  priceVersion RoutePriceVersion @relation(fields: [priceVersionId], references: [id], onDelete: Restrict)
+  priceVersion ModelPriceVersion @relation(fields: [priceVersionId], references: [id], onDelete: Cascade)
 
   @@index([priceVersionId, meter])
 }

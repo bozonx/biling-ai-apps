@@ -7,6 +7,16 @@ import {
   usageSchema,
   gatewayCatalogSchema,
 } from "@billing/contracts";
+export class BillingHttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code?: string,
+  ) {
+    super(`Billing HTTP ${status}`);
+    this.name = "BillingHttpError";
+  }
+}
+
 export class BillingClient {
   constructor(private readonly baseUrl: string) {}
   private async read(
@@ -25,7 +35,16 @@ export class BillingClient {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       signal: AbortSignal.timeout(5000),
     });
-    if (!response.ok) throw new Error(`Billing HTTP ${response.status}`);
+    if (!response.ok) {
+      let code: string | undefined;
+      try {
+        const parsed = (await response.json()) as { code?: unknown };
+        if (typeof parsed?.code === "string") code = parsed.code;
+      } catch {
+        // Ignore non-JSON error body
+      }
+      throw new BillingHttpError(response.status, code);
+    }
     return response.json();
   }
   async wallet(accountId: string, apiKey: string) {
@@ -71,7 +90,7 @@ export class BillingClient {
     input: {
       accountId: string;
       featureId: string;
-      routeId: string;
+      modelId?: string;
       meters: Record<string, string>;
       actorId?: string;
     },
@@ -85,7 +104,7 @@ export class BillingClient {
       key,
     )) as {
       hold: unknown;
-      route: {
+      model: {
         id: string;
         provider: string;
         model: string;
@@ -93,7 +112,7 @@ export class BillingClient {
         kind: string;
       };
     };
-    return { hold: holdSchema.parse(result.hold), route: result.route };
+    return { hold: holdSchema.parse(result.hold), model: result.model };
   }
   async commitMetered(
     holdId: string,
@@ -131,9 +150,9 @@ export class BillingClient {
       ),
     );
   }
-  async catalogRoutes(apiKey: string) {
+  async catalogModels(apiKey: string) {
     return gatewayCatalogSchema.parse(
-      await this.read("/api/v1/s2s/catalog/routes", apiKey),
+      await this.read("/api/v1/s2s/catalog/models", apiKey),
     );
   }
   async entitlements(accountId: string, apiKey: string) {

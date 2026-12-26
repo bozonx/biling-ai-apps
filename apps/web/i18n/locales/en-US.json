@@ -157,7 +157,8 @@
         "customers": "Customers",
         "operations": "Operations",
         "system": "System"
-      }
+      },
+      "models": "AI Models"
     },
     "economy": {
       "title": "Economy Overview",
@@ -191,7 +192,8 @@
         "plans": "Pricing plans",
         "routes": "Model routes",
         "keys": "Active keys",
-        "margin": "Total revenue"
+        "margin": "Total revenue",
+        "models": "AI Models"
       },
       "info": "Billing system overview dashboard: key entity counts, catalog cache status, and fast access to administrative actions.",
       "openTasksAlert": "There are {count} open reconciliation task(s)"
@@ -234,7 +236,10 @@
       "info": "Interactive administrative operation runner: create products, issue keys, grant credits, and publish pricing versions.",
       "creditPack": "Credit pack",
       "quotaKey": "Quota key",
-      "webhookEndpoint": "Webhook endpoint"
+      "webhookEndpoint": "Webhook endpoint",
+      "aiModel": "AI Model",
+      "productAiModel": "Product AI Model",
+      "modelPrice": "Model Price Version"
     },
     "selectPlaceholder": "Choose...",
     "noItemsInCatalog": "No entries available in catalog",
@@ -282,6 +287,26 @@
         "public": "Public",
         "unlisted": "Unlisted",
         "archived": "Archived"
+      },
+      "aiModelKind": {
+        "llm": "LLM (Language)",
+        "stt": "STT (Speech)",
+        "tts": "TTS (Voice)",
+        "image": "Image",
+        "video": "Video",
+        "mt": "Translation (MT)",
+        "embed": "Embeddings"
+      },
+      "aiModelStatus": {
+        "active": "Active",
+        "deprecated": "Deprecated",
+        "disabled": "Disabled"
+      },
+      "aiModelVariant": {
+        "standard": "Standard",
+        "reasoning": "Reasoning",
+        "batch": "Batch",
+        "flex": "Flex"
       }
     },
     "fields": {
@@ -358,7 +383,9 @@
       "after": "Result",
       "occurredAt": "Occurred at",
       "defaultRouteId": "Default route",
-      "defaultHoldTtlSec": "Default hold TTL (sec)"
+      "defaultHoldTtlSec": "Default hold TTL (sec)",
+      "modelId": "AI Model",
+      "defaultModelId": "Default Model"
     },
     "sections": {
       "products": "Products",
@@ -380,7 +407,10 @@
       "creditPacks": "Credit packs",
       "webhookEndpoints": "Webhooks",
       "audit": "Audit log",
-      "usage": "Recent AI usage"
+      "usage": "Recent AI usage",
+      "aiModels": "AI Models",
+      "modelPrices": "Model Prices",
+      "productAiModels": "Product Models"
     },
     "lifecycle": {
       "publish": "Publish",
@@ -530,8 +560,8 @@
       "info": "Manage system and customer API keys. Issue scoped access tokens bound to products with instant revocation capability."
     },
     "routes": {
-      "info": "AI provider routing configuration. Maps external models to specific upstream providers, fallback routes, and cost price tables.",
-      "createRoute": "Create route",
+      "info": "AI provider model catalog: manage availability, cost tables, and product access requirements.",
+      "createRoute": "Add Model",
       "statsTotal": "Total routes",
       "statsProviders": "AI providers",
       "statsPriced": "With cost rates",
@@ -616,7 +646,9 @@
         "atLeastOnePriceRequired": "Specify at least one pricing position",
         "selectProduct": "Please select a product",
         "invalidRequiresJson": "Requirements must be a valid JSON object"
-      }
+      },
+      "cacheWritePer1M": "Cache Write ($ / 1M tokens)",
+      "reasoningPer1M": "Reasoning ($ / 1M tokens)"
     },
     "tasks": {
       "info": "Log of background billing and reconciliation tasks: recurring accruals, balance reconciliations, and payment gateway syncs."
@@ -727,7 +759,7 @@
       },
       "aiEconomy": {
         "title": "AI routes, markup & margin",
-        "assignRoute": "Assign route",
+        "assignRoute": "Assign Model",
         "addMarkup": "Add markup",
         "markupPolicy": "Product markup",
         "published": "Published",
@@ -735,7 +767,7 @@
         "noMarkup": "No markup configured",
         "markupVersions": "Versions ({count})",
         "unassigned": "Unassigned",
-        "emptyRoutes": "No AI routes are assigned to this product yet."
+        "emptyRoutes": "No AI models assigned to this product yet."
       },
       "stats": {
         "features": "Features",
@@ -761,7 +793,8 @@
       "deactivateConfirm": "Are you sure you want to disable feature \"{key}\"?",
       "activateConfirm": "Are you sure you want to activate feature \"{key}\"?",
       "notFound": "Feature not found",
-      "notFoundDesc": "Feature with the specified ID does not exist in this product's catalog."
+      "notFoundDesc": "Feature with the specified ID does not exist in this product's catalog.",
+      "noDefaultModel": "Not set"
     },
     "planDetail": {
       "backToPlans": "Back to plans",
@@ -774,16 +807,16 @@
       "notFoundDesc": "Plan with the specified ID does not exist in the catalog."
     },
     "routeDetail": {
-      "backToRoutes": "Back to AI routes",
-      "switchRoute": "Switch route",
+      "backToRoutes": "Back to AI Models",
+      "switchRoute": "Switch model",
       "prices": "Cost rate history",
       "products": "Assigned products",
       "provider": "Provider",
       "model": "Model",
       "variant": "Variant",
       "kind": "Route kind",
-      "notFound": "Route not found",
-      "notFoundDesc": "AI route with the specified ID does not exist in the catalog."
+      "notFound": "Model not found",
+      "notFoundDesc": "The requested AI model does not exist in the catalog."
     },
     "invalidJson": "Invalid JSON format"
   }

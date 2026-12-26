@@ -93,14 +93,35 @@ export class BillingController {
   private key(value: unknown) {
     return parse(z.string().min(1).max(200), value);
   }
-  @Get("catalog/routes")
-  async catalogRoutes(@Headers("authorization") auth: string | undefined) {
+  @Get("catalog/models")
+  async catalogModels(@Headers("authorization") auth: string | undefined) {
     const productId = await this.authorize(auth, "holds:write");
-    const [productRoutes, features] = await Promise.all([
-      this.db.productModelRoute.findMany({
-        where: { productId, isActive: true },
-        include: { route: true },
-        orderBy: [{ route: { provider: "asc" } }, { route: { model: "asc" } }],
+    const now = new Date();
+    const [productModels, features] = await Promise.all([
+      this.db.productAiModel.findMany({
+        where: {
+          productId,
+          isActive: true,
+          aiModel: { status: { not: "disabled" } },
+        },
+        include: {
+          aiModel: {
+            include: {
+              priceVersions: {
+                where: {
+                  publishedAt: { not: null },
+                  effectiveFrom: { lte: now },
+                },
+                select: { id: true },
+                take: 1,
+              },
+            },
+          },
+        },
+        orderBy: [
+          { aiModel: { provider: "asc" } },
+          { aiModel: { model: "asc" } },
+        ],
       }),
       this.db.productFeature.findMany({
         where: { productId, status: "active", pricing: "metered" },
@@ -108,17 +129,19 @@ export class BillingController {
       }),
     ]);
     return gatewayCatalogSchema.parse({
-      routes: productRoutes.map(({ route }) => ({
-        id: route.id,
-        provider: route.provider,
-        model: route.model,
-        variant: route.variant,
-        kind: route.kind,
+      models: productModels.map(({ aiModel }) => ({
+        id: aiModel.id,
+        provider: aiModel.provider,
+        model: aiModel.model,
+        variant: aiModel.variant,
+        kind: aiModel.kind,
+        status: aiModel.status,
+        hasActivePrice: aiModel.priceVersions.length > 0,
       })),
       features: features.map((feature) => ({
         id: feature.id,
         key: feature.key,
-        defaultRouteId: feature.defaultRouteId,
+        defaultModelId: feature.defaultModelId,
       })),
     });
   }
@@ -244,7 +267,7 @@ export class BillingController {
             .object({
               accountId: z.uuid(),
               featureId: z.uuid(),
-              routeId: z.uuid(),
+              modelId: z.uuid().optional(),
               actorId: z.uuid().optional(),
               meters: metersSchema,
             })

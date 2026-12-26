@@ -78,15 +78,15 @@ test("gateway reserves, records provider usage durably and retries commit across
         publishedAt: now,
       },
     });
-    const route = await db.modelRoute.create({
+    const route = await db.aiModel.create({
       data: { provider: "google", model: "gemini-2.5-flash", kind: "llm" },
     });
-    await db.productModelRoute.create({
-      data: { productId: product.id, routeId: route.id },
+    await db.productAiModel.create({
+      data: { productId: product.id, modelId: route.id },
     });
-    await db.routePriceVersion.create({
+    await db.modelPriceVersion.create({
       data: {
-        routeId: route.id,
+        modelId: route.id,
         version: 1,
         source: "manual",
         effectiveFrom: now,
@@ -98,10 +98,10 @@ test("gateway reserves, records provider usage durably and retries commit across
         },
       },
     });
-    const draft = await db.routePriceVersion.findFirstOrThrow({
-      where: { routeId: route.id },
+    const draft = await db.modelPriceVersion.findFirstOrThrow({
+      where: { modelId: route.id },
     });
-    await db.routePriceVersion.update({
+    await db.modelPriceVersion.update({
       where: { id: draft.id },
       data: { publishedAt: now },
     });
@@ -147,7 +147,7 @@ test("gateway reserves, records provider usage durably and retries commit across
     const input = {
       accountId: account.id,
       featureId: feature.id,
-      routeId: route.id,
+      modelId: route.id,
       messages: [{ role: "user", content: "Hello" }],
       maxOutputTokens: 20,
     };
@@ -191,7 +191,7 @@ test("gateway reserves, records provider usage durably and retries commit across
       costNanos: 16000n,
       creditsChargedMilli: 32n,
       costSource: "price_table",
-      routeId: route.id,
+      modelId: route.id,
       isLate: false,
     });
     expect(await wallets.balance(account.id, product.id)).toMatchObject({
@@ -232,7 +232,7 @@ test("gateway reserves, records provider usage durably and retries commit across
     const late = await wallets.reserveMetered(product.id, "late", {
       accountId: account.id,
       featureId: feature.id,
-      routeId: route.id,
+      modelId: route.id,
       meters: { input_tokens: "1", output_tokens: "1" },
     });
     await db.creditHold.update({
@@ -265,7 +265,7 @@ test("gateway reserves, records provider usage durably and retries commit across
     const released = await wallets.reserveMetered(product.id, "released-late", {
       accountId: account.id,
       featureId: feature.id,
-      routeId: route.id,
+      modelId: route.id,
       meters: { input_tokens: "1", output_tokens: "1" },
     });
     await wallets.close(product.id, released.hold.id, "release");
@@ -279,7 +279,7 @@ test("gateway reserves, records provider usage durably and retries commit across
     const ancient = await wallets.reserveMetered(product.id, "outside-window", {
       accountId: account.id,
       featureId: feature.id,
-      routeId: route.id,
+      modelId: route.id,
       meters: { input_tokens: "1", output_tokens: "1" },
     });
     await db.creditHold.update({
@@ -304,7 +304,7 @@ test("gateway reserves, records provider usage durably and retries commit across
     const zero = await wallets.reserveMetered(product.id, "zero", {
       accountId: account.id,
       featureId: feature.id,
-      routeId: route.id,
+      modelId: route.id,
       meters: { input_tokens: "1", output_tokens: "1" },
     });
     await wallets.close(product.id, zero.hold.id, "commit", undefined, {
@@ -317,12 +317,12 @@ test("gateway reserves, records provider usage durably and retries commit across
     const small = await wallets.reserveMetered(product.id, "debt", {
       accountId: account.id,
       featureId: feature.id,
-      routeId: route.id,
+      modelId: route.id,
       meters: { input_tokens: "1", output_tokens: "1" },
     });
-    const changed = await db.routePriceVersion.create({
+    const changed = await db.modelPriceVersion.create({
       data: {
-        routeId: route.id,
+        modelId: route.id,
         version: 2,
         source: "manual",
         effectiveFrom: new Date(),
@@ -335,7 +335,7 @@ test("gateway reserves, records provider usage durably and retries commit across
       },
     });
     const changedAt = new Date();
-    await db.routePriceVersion.update({
+    await db.modelPriceVersion.update({
       where: { id: changed.id },
       data: { publishedAt: changedAt, effectiveFrom: changedAt },
     });
@@ -454,22 +454,22 @@ test("gateway OpenAI-compatible /models and /chat/completions (JSON + SSE) bill 
         publishedAt: now,
       },
     });
-    const googleRoute = await db.modelRoute.create({
+    const googleRoute = await db.aiModel.create({
       data: { provider: "google", model: "gemini-2.5-flash", kind: "llm" },
     });
-    const openRouterRoute = await db.modelRoute.create({
+    const openRouterRoute = await db.aiModel.create({
       data: { provider: "openrouter", model: "test/model", kind: "llm" },
     });
-    await db.productModelRoute.createMany({
+    await db.productAiModel.createMany({
       data: [
-        { productId: product.id, routeId: googleRoute.id, isActive: true },
-        { productId: product.id, routeId: openRouterRoute.id, isActive: true },
+        { productId: product.id, modelId: googleRoute.id, isActive: true },
+        { productId: product.id, modelId: openRouterRoute.id, isActive: true },
       ],
     });
     for (const r of [googleRoute, openRouterRoute]) {
-      const pv = await db.routePriceVersion.create({
+      const pv = await db.modelPriceVersion.create({
         data: {
-          routeId: r.id,
+          modelId: r.id,
           version: 1,
           source: "manual",
           effectiveFrom: now,
@@ -481,7 +481,7 @@ test("gateway OpenAI-compatible /models and /chat/completions (JSON + SSE) bill 
           },
         },
       });
-      await db.routePriceVersion.update({
+      await db.modelPriceVersion.update({
         where: { id: pv.id },
         data: { publishedAt: now },
       });
@@ -491,7 +491,7 @@ test("gateway OpenAI-compatible /models and /chat/completions (JSON + SSE) bill 
         productId: product.id,
         key: "llm.chat",
         pricing: "metered",
-        defaultRouteId: googleRoute.id,
+        defaultModelId: googleRoute.id,
       },
     });
     await wallets.grant(product.id, "seed-openai-compat", {

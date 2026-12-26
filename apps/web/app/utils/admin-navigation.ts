@@ -45,10 +45,10 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
     icon: "i-lucide-cpu",
     items: [
       {
-        labelKey: "admin.nav.routes",
-        to: "/admin/routes",
-        icon: "i-lucide-git-branch",
-        sectionKey: "routes",
+        labelKey: "admin.nav.models",
+        to: "/admin/models",
+        icon: "i-lucide-cpu",
+        sectionKey: "aiModels",
       },
       {
         labelKey: "admin.nav.margins",

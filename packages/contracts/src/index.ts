@@ -65,10 +65,10 @@ export const usageSchema = z.array(
     costNanos: unsignedInteger.optional(),
     costSource: z.string().optional(),
     isLate: z.boolean().optional(),
-    routeId: z.uuid().nullable().optional(),
+    modelId: z.uuid().nullable().optional(),
     provider: z.string().nullable().optional(),
     model: z.string().nullable().optional(),
-    routePriceVersionId: z.uuid().nullable().optional(),
+    modelPriceVersionId: z.uuid().nullable().optional(),
     markupPolicyVersionId: z.uuid().nullable().optional(),
     creditRateVersionId: z.uuid().nullable().optional(),
     occurredAt: z.iso.datetime(),
@@ -76,21 +76,132 @@ export const usageSchema = z.array(
   }),
 );
 
+export const AI_MODEL_KINDS = [
+  "llm",
+  "stt",
+  "tts",
+  "image",
+  "video",
+  "mt",
+  "embed",
+] as const;
+export const aiModelKindSchema = z.enum(AI_MODEL_KINDS);
+export type AiModelKind = z.infer<typeof aiModelKindSchema>;
+
+export const AI_MODEL_STATUSES = ["active", "deprecated", "disabled"] as const;
+export const aiModelStatusSchema = z.enum(AI_MODEL_STATUSES);
+export type AiModelStatus = z.infer<typeof aiModelStatusSchema>;
+
+export const AI_MODEL_VARIANTS = [
+  "standard",
+  "reasoning",
+  "batch",
+  "flex",
+] as const;
+export const aiModelVariantSchema = z.enum(AI_MODEL_VARIANTS);
+export type AiModelVariant = z.infer<typeof aiModelVariantSchema>;
+
+export type AiProviderCostMode = "price_table" | "provider_cost";
+
+export interface AiProviderSpec {
+  id: string;
+  costMode: AiProviderCostMode;
+  kinds: readonly AiModelKind[];
+  variants: readonly AiModelVariant[];
+}
+
+export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
+  openai: {
+    id: "openai",
+    costMode: "price_table",
+    kinds: ["llm", "stt", "tts", "image", "video", "embed"],
+    variants: ["standard", "reasoning", "batch", "flex"],
+  },
+  anthropic: {
+    id: "anthropic",
+    costMode: "price_table",
+    kinds: ["llm"],
+    variants: ["standard", "reasoning", "batch"],
+  },
+  google: {
+    id: "google",
+    costMode: "price_table",
+    kinds: ["llm", "image", "video", "mt", "embed"],
+    variants: ["standard", "reasoning", "batch"],
+  },
+  openrouter: {
+    id: "openrouter",
+    costMode: "provider_cost",
+    kinds: ["llm"],
+    variants: ["standard", "reasoning"],
+  },
+  deepseek: {
+    id: "deepseek",
+    costMode: "price_table",
+    kinds: ["llm"],
+    variants: ["standard", "reasoning"],
+  },
+  groq: {
+    id: "groq",
+    costMode: "price_table",
+    kinds: ["llm", "stt"],
+    variants: ["standard", "reasoning", "batch"],
+  },
+  deepgram: {
+    id: "deepgram",
+    costMode: "price_table",
+    kinds: ["stt", "tts"],
+    variants: ["standard"],
+  },
+  deepl: {
+    id: "deepl",
+    costMode: "price_table",
+    kinds: ["mt"],
+    variants: ["standard"],
+  },
+  elevenlabs: {
+    id: "elevenlabs",
+    costMode: "price_table",
+    kinds: ["tts"],
+    variants: ["standard"],
+  },
+  mistral: {
+    id: "mistral",
+    costMode: "price_table",
+    kinds: ["llm"],
+    variants: ["standard"],
+  },
+  cohere: {
+    id: "cohere",
+    costMode: "price_table",
+    kinds: ["embed"],
+    variants: ["standard"],
+  },
+};
+
+export const AI_PROVIDERS = Object.keys(AI_PROVIDER_REGISTRY);
+
+export function getAiProviderCostMode(provider: string): AiProviderCostMode {
+  return AI_PROVIDER_REGISTRY[provider]?.costMode ?? "price_table";
+}
+
 export const gatewayCatalogSchema = z.object({
-  routes: z.array(
+  models: z.array(
     z.object({
       id: z.uuid(),
       provider: z.string(),
       model: z.string(),
       variant: z.string(),
-      kind: z.string(),
+      kind: aiModelKindSchema,
+      status: aiModelStatusSchema,
+      hasActivePrice: z.boolean(),
     }),
   ),
   features: z.array(
     z.object({
       id: z.uuid(),
       key: z.string(),
-      defaultRouteId: z.uuid().nullable(),
+      defaultModelId: z.uuid().nullable(),
     }),
   ),
 });

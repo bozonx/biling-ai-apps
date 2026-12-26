@@ -16,6 +16,8 @@ import {
 } from "@nestjs/common";
 import { z } from "zod";
 import {
+  aiModelKindSchema,
+  aiModelStatusSchema,
   productApiKeyScopeSchema,
   productWebhookEventSchema,
 } from "@billing/contracts";
@@ -41,18 +43,35 @@ const limitRule = z.object({
   max: z.string().regex(/^(0|[1-9][0-9]{0,18})$/),
   feature: name.optional(),
 });
+const providerName = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(1)
+  .max(120)
+  .regex(/^[a-z0-9][a-z0-9_-]*$/);
+const modelPriceItemSchema = z.object({
+  meter: name,
+  unitNanos: z.string().regex(/^(0|[1-9][0-9]{0,18})$/),
+  per: amount,
+  minBillableUnits: amount.optional(),
+  tier: z
+    .object({ fromContextTokens: z.number().int().nonnegative() })
+    .optional(),
+});
 const actionSchema = z.discriminatedUnion("action", [
   z.object({
-    action: z.literal("route"),
-    provider: name,
+    action: z.literal("aiModel"),
+    provider: providerName,
     model: name,
     variant: name,
-    kind: z.enum(["llm", "stt", "tts", "image", "video", "mt", "embed"]),
+    kind: aiModelKindSchema,
+    status: aiModelStatusSchema.optional(),
   }),
   z.object({
-    action: z.literal("productRoute"),
+    action: z.literal("productAiModel"),
     productId: id,
-    routeId: id,
+    modelId: id,
     isActive: z.boolean().optional(),
     requires: z.record(z.string(), z.unknown()).optional(),
   }),
@@ -110,30 +129,24 @@ const actionSchema = z.discriminatedUnion("action", [
 
   z.object({
     action: z.literal("publish"),
-    target: z.enum(["version", "rate", "routePrice", "markup", "price"]),
+    target: z.enum(["version", "rate", "modelPrice", "markup", "price"]),
     id,
     effectiveFrom: z.iso.datetime(),
   }),
   z.object({ action: z.literal("revokeVersion"), id }),
 
   z.object({
-    action: z.literal("routePrice"),
-    routeId: id,
+    action: z.literal("modelPrice"),
+    modelId: id,
     version: z.number().int().positive(),
     effectiveFrom: z.iso.datetime(),
-    items: z
-      .array(
-        z.object({
-          meter: name,
-          unitNanos: z.string().regex(/^(0|[1-9][0-9]{0,18})$/),
-          per: amount,
-          minBillableUnits: amount.optional(),
-          tier: z
-            .object({ fromContextTokens: z.number().int().nonnegative() })
-            .optional(),
-        }),
-      )
-      .min(1),
+    items: z.array(modelPriceItemSchema).min(1),
+  }),
+  z.object({
+    action: z.literal("updateModelPrice"),
+    id,
+    effectiveFrom: z.iso.datetime().optional(),
+    items: z.array(modelPriceItemSchema).min(1).optional(),
   }),
   z.object({
     action: z.literal("price"),
@@ -154,7 +167,7 @@ const actionSchema = z.discriminatedUnion("action", [
     key: name,
     pricing: z.enum(["fixed", "metered"]),
     requires: z.record(z.string(), z.unknown()).optional(),
-    defaultRouteId: id.nullable().optional(),
+    defaultModelId: id.nullable().optional(),
     defaultHoldTtlSec: z.number().int().min(1).optional(),
     display: z.record(z.string(), z.unknown()).optional(),
   }),
@@ -235,7 +248,7 @@ const actionSchema = z.discriminatedUnion("action", [
     pricing: z.enum(["fixed", "metered"]).optional(),
     status: z.enum(["active", "disabled"]).optional(),
     requires: z.record(z.string(), z.unknown()).optional(),
-    defaultRouteId: id.nullable().optional(),
+    defaultModelId: id.nullable().optional(),
     defaultHoldTtlSec: z.number().int().min(1).optional(),
     display: z.record(z.string(), z.unknown()).optional(),
   }),
@@ -261,19 +274,18 @@ const actionSchema = z.discriminatedUnion("action", [
     status: z.enum(["active", "disabled"]).optional(),
   }),
   z.object({
-    action: z.literal("updateRoute"),
+    action: z.literal("updateAiModel"),
     id,
-    provider: name.optional(),
+    provider: providerName.optional(),
     model: name.optional(),
     variant: name.optional(),
-    kind: z
-      .enum(["llm", "stt", "tts", "image", "video", "mt", "embed"])
-      .optional(),
+    kind: aiModelKindSchema.optional(),
+    status: aiModelStatusSchema.optional(),
   }),
   z.object({
-    action: z.literal("updateProductRoute"),
+    action: z.literal("updateProductAiModel"),
     productId: id,
-    routeId: id,
+    modelId: id,
     isActive: z.boolean().optional(),
     requires: z.record(z.string(), z.unknown()).optional(),
   }),
@@ -301,13 +313,13 @@ const actionSchema = z.discriminatedUnion("action", [
       "product",
       "plan",
       "feature",
-      "route",
-      "productRoute",
+      "aiModel",
+      "productAiModel",
       "key",
       "price",
       "rate",
       "markup",
-      "routePrice",
+      "modelPrice",
       "version",
       "limitPolicy",
       "entitlementKey",
@@ -317,7 +329,7 @@ const actionSchema = z.discriminatedUnion("action", [
     ]),
     id: id.optional(),
     productId: id.optional(),
-    routeId: id.optional(),
+    modelId: id.optional(),
   }),
 ]);
 @Controller("admin")
@@ -352,7 +364,7 @@ export class AdminController {
   async margin(@Headers("authorization") auth?: string) {
     await this.staff.authorize(auth);
     const rows = await this.db.usageEvent.groupBy({
-      by: ["productId", "routeId", "provider", "model", "creditRateVersionId"],
+      by: ["productId", "modelId", "provider", "model", "creditRateVersionId"],
       _sum: { creditsChargedMilli: true, costNanos: true },
       _count: true,
     });
@@ -630,10 +642,10 @@ export class AdminController {
       plans,
       versions,
       keys,
-      routes,
-      routePrices,
+      aiModels,
+      modelPrices,
       markups,
-      productRoutes,
+      productAiModels,
       tasks,
       limitPolicies,
       entitlementKeys,
@@ -661,13 +673,23 @@ export class AdminController {
           revokedAt: true,
         },
       }),
-      this.db.modelRoute.findMany({ take: 100 }),
-      this.db.routePriceVersion.findMany({
-        take: 100,
+      this.db.aiModel.findMany({
+        take: 500,
+        orderBy: [{ provider: "asc" }, { model: "asc" }, { variant: "asc" }],
+      }),
+      this.db.modelPriceVersion.findMany({
+        take: 500,
+        orderBy: [{ effectiveFrom: "desc" }, { version: "desc" }],
         include: { items: true },
       }),
-      this.db.markupPolicyVersion.findMany({ take: 100 }),
-      this.db.productModelRoute.findMany({ take: 100 }),
+      this.db.markupPolicyVersion.findMany({
+        take: 500,
+        orderBy: [{ effectiveFrom: "desc" }, { version: "desc" }],
+      }),
+      this.db.productAiModel.findMany({
+        take: 500,
+        orderBy: { createdAt: "desc" },
+      }),
       this.db.adminTask.findMany({ take: 100, orderBy: { createdAt: "desc" } }),
       this.db.limitPolicy.findMany({
         take: 100,
@@ -707,10 +729,10 @@ export class AdminController {
       plans,
       versions,
       keys,
-      routes,
-      routePrices,
+      aiModels,
+      modelPrices,
       markups,
-      productRoutes,
+      productAiModels,
       tasks,
       limitPolicies,
       entitlementKeys,
@@ -734,22 +756,26 @@ export class AdminController {
       let result: { id: string };
       let secret: string | undefined;
       switch (input.action) {
-        case "route":
-          result = await tx.modelRoute.create({
+        case "aiModel":
+          result = await tx.aiModel.create({
             data: {
               provider: input.provider,
               model: input.model,
               variant: input.variant,
               kind: input.kind,
+              ...(input.status ? { status: input.status } : {}),
             },
           });
           break;
-        case "productRoute":
-          await tx.productModelRoute.upsert({
+        case "productAiModel": {
+          if (input.requires && Object.keys(input.requires).length > 0) {
+            await this.validateRequires(tx, input.productId, input.requires);
+          }
+          await tx.productAiModel.upsert({
             where: {
-              productId_routeId: {
+              productId_modelId: {
                 productId: input.productId,
-                routeId: input.routeId,
+                modelId: input.modelId,
               },
             },
             update: {
@@ -760,15 +786,16 @@ export class AdminController {
             },
             create: {
               productId: input.productId,
-              routeId: input.routeId,
+              modelId: input.modelId,
               isActive: input.isActive ?? true,
               ...(input.requires !== undefined
                 ? { requires: input.requires as Prisma.InputJsonValue }
                 : {}),
             },
           });
-          result = { id: input.routeId };
+          result = { id: `${input.productId}_${input.modelId}` };
           break;
+        }
         case "markup":
           result = await tx.markupPolicyVersion.create({
             data: {
@@ -856,7 +883,7 @@ export class AdminController {
               effectiveFrom: new Date(input.effectiveFrom),
             },
           };
-          if (input.target !== "routePrice" && args.data.effectiveFrom < now)
+          if (input.target !== "modelPrice" && args.data.effectiveFrom < now)
             throw new BadRequestException({ code: "INVALID_EFFECTIVE_FROM" });
           const rows =
             input.target === "version"
@@ -867,7 +894,10 @@ export class AdminController {
                   ? await tx.markupPolicyVersion.updateMany(args)
                   : input.target === "price"
                     ? await tx.featurePrice.updateMany(args)
-                    : await tx.routePriceVersion.updateMany(args);
+                    : await tx.modelPriceVersion.updateMany({
+                        where: args.where,
+                        data: { ...args.data, approvedBy: actorIdentityId },
+                      });
           if (rows.count !== 1)
             throw new ConflictException({ code: "VERSION_NOT_DRAFT" });
           result = { id: input.id };
@@ -879,10 +909,10 @@ export class AdminController {
             data: { revokedAt: now },
           });
           break;
-        case "routePrice":
-          result = await tx.routePriceVersion.create({
+        case "modelPrice":
+          result = await tx.modelPriceVersion.create({
             data: {
-              routeId: input.routeId,
+              modelId: input.modelId,
               version: input.version,
               effectiveFrom: new Date(input.effectiveFrom),
               source: "manual",
@@ -901,6 +931,47 @@ export class AdminController {
             },
           });
           break;
+        case "updateModelPrice": {
+          const existing = await tx.modelPriceVersion.findUnique({
+            where: { id: input.id },
+            select: { id: true, publishedAt: true },
+          });
+          if (!existing) {
+            throw new NotFoundException({ code: "PRICE_VERSION_NOT_FOUND" });
+          }
+          if (existing.publishedAt) {
+            throw new ConflictException({ code: "VERSION_NOT_DRAFT" });
+          }
+          if (input.items) {
+            await tx.modelPriceItem.deleteMany({
+              where: { priceVersionId: input.id },
+            });
+          }
+          result = await tx.modelPriceVersion.update({
+            where: { id: input.id },
+            data: {
+              ...(input.effectiveFrom
+                ? { effectiveFrom: new Date(input.effectiveFrom) }
+                : {}),
+              ...(input.items
+                ? {
+                    items: {
+                      create: input.items.map((item) => ({
+                        ...item,
+                        minBillableUnits:
+                          item.minBillableUnits === undefined
+                            ? undefined
+                            : BigInt(item.minBillableUnits),
+                        unitNanos: BigInt(item.unitNanos),
+                        per: BigInt(item.per),
+                      })),
+                    },
+                  }
+                : {}),
+            },
+          });
+          break;
+        }
         case "price": {
           const targetFeature = await tx.productFeature.findUnique({
             where: { id: input.featureId },
@@ -930,6 +1001,22 @@ export class AdminController {
           });
           break;
         case "feature":
+          if (input.defaultModelId) {
+            if (input.pricing !== "metered") {
+              throw new BadRequestException({ code: "INVALID_DEFAULT_MODEL" });
+            }
+            const linked = await tx.productAiModel.findUnique({
+              where: {
+                productId_modelId: {
+                  productId: input.productId,
+                  modelId: input.defaultModelId,
+                },
+              },
+            });
+            if (!linked) {
+              throw new BadRequestException({ code: "INVALID_DEFAULT_MODEL" });
+            }
+          }
           result = await tx.productFeature.create({
             data: {
               productId: input.productId,
@@ -938,8 +1025,8 @@ export class AdminController {
               ...(input.requires !== undefined
                 ? { requires: input.requires as Prisma.InputJsonValue }
                 : {}),
-              ...(input.defaultRouteId !== undefined
-                ? { defaultRouteId: input.defaultRouteId }
+              ...(input.defaultModelId !== undefined
+                ? { defaultModelId: input.defaultModelId }
                 : {}),
               ...(input.defaultHoldTtlSec !== undefined
                 ? { defaultHoldTtlSec: input.defaultHoldTtlSec }
@@ -1063,7 +1150,31 @@ export class AdminController {
             },
           });
           break;
-        case "updateFeature":
+        case "updateFeature": {
+          if (input.defaultModelId) {
+            const current = await tx.productFeature.findUnique({
+              where: { id: input.id },
+              select: { productId: true, pricing: true },
+            });
+            if (!current) {
+              throw new NotFoundException({ code: "FEATURE_NOT_FOUND" });
+            }
+            const nextPricing = input.pricing ?? current.pricing;
+            if (nextPricing !== "metered") {
+              throw new BadRequestException({ code: "INVALID_DEFAULT_MODEL" });
+            }
+            const linked = await tx.productAiModel.findUnique({
+              where: {
+                productId_modelId: {
+                  productId: current.productId,
+                  modelId: input.defaultModelId,
+                },
+              },
+            });
+            if (!linked) {
+              throw new BadRequestException({ code: "INVALID_DEFAULT_MODEL" });
+            }
+          }
           result = await tx.productFeature.update({
             where: { id: input.id },
             data: {
@@ -1072,8 +1183,8 @@ export class AdminController {
               ...(input.requires !== undefined
                 ? { requires: input.requires as Prisma.InputJsonValue }
                 : {}),
-              ...(input.defaultRouteId !== undefined
-                ? { defaultRouteId: input.defaultRouteId }
+              ...(input.defaultModelId !== undefined
+                ? { defaultModelId: input.defaultModelId }
                 : {}),
               ...(input.defaultHoldTtlSec !== undefined
                 ? { defaultHoldTtlSec: input.defaultHoldTtlSec }
@@ -1084,6 +1195,7 @@ export class AdminController {
             },
           });
           break;
+        }
         case "updateCreditPack":
           result = await tx.creditPack.update({
             where: { id: input.id },
@@ -1124,23 +1236,50 @@ export class AdminController {
             },
           });
           break;
-        case "updateRoute":
-          result = await tx.modelRoute.update({
+        case "updateAiModel": {
+          const current = await tx.aiModel.findUnique({
+            where: { id: input.id },
+            include: {
+              _count: { select: { priceVersions: true, holds: true } },
+            },
+          });
+          if (!current) {
+            throw new NotFoundException({ code: "MODEL_NOT_FOUND" });
+          }
+          const identityChanged =
+            (input.provider !== undefined &&
+              input.provider !== current.provider) ||
+            (input.model !== undefined && input.model !== current.model) ||
+            (input.variant !== undefined &&
+              input.variant !== current.variant) ||
+            (input.kind !== undefined && input.kind !== current.kind);
+          if (
+            identityChanged &&
+            (current._count.priceVersions > 0 || current._count.holds > 0)
+          ) {
+            throw new ConflictException({ code: "MODEL_IN_USE" });
+          }
+          result = await tx.aiModel.update({
             where: { id: input.id },
             data: {
               ...(input.provider ? { provider: input.provider } : {}),
               ...(input.model ? { model: input.model } : {}),
               ...(input.variant ? { variant: input.variant } : {}),
               ...(input.kind ? { kind: input.kind } : {}),
+              ...(input.status ? { status: input.status } : {}),
             },
           });
           break;
-        case "updateProductRoute":
-          await tx.productModelRoute.update({
+        }
+        case "updateProductAiModel": {
+          if (input.requires && Object.keys(input.requires).length > 0) {
+            await this.validateRequires(tx, input.productId, input.requires);
+          }
+          await tx.productAiModel.update({
             where: {
-              productId_routeId: {
+              productId_modelId: {
                 productId: input.productId,
-                routeId: input.routeId,
+                modelId: input.modelId,
               },
             },
             data: {
@@ -1152,8 +1291,9 @@ export class AdminController {
                 : {}),
             },
           });
-          result = { id: `${input.productId}_${input.routeId}` };
+          result = { id: `${input.productId}_${input.modelId}` };
           break;
+        }
         case "updateKey":
           result = await tx.productApiKey.update({
             where: { id: input.id },
@@ -1184,19 +1324,19 @@ export class AdminController {
           });
           break;
         case "delete": {
-          if (input.target === "productRoute") {
-            if (!input.productId || !input.routeId) {
+          if (input.target === "productAiModel") {
+            if (!input.productId || !input.modelId) {
               throw new BadRequestException({ code: "INVALID_REQUEST" });
             }
-            await tx.productModelRoute.delete({
+            await tx.productAiModel.delete({
               where: {
-                productId_routeId: {
+                productId_modelId: {
                   productId: input.productId,
-                  routeId: input.routeId,
+                  modelId: input.modelId,
                 },
               },
             });
-            result = { id: `${input.productId}_${input.routeId}` };
+            result = { id: `${input.productId}_${input.modelId}` };
           } else {
             if (!input.id) {
               throw new BadRequestException({ code: "INVALID_REQUEST" });
@@ -1214,8 +1354,8 @@ export class AdminController {
                   where: { id: targetId },
                 });
                 break;
-              case "route":
-                result = await tx.modelRoute.delete({
+              case "aiModel":
+                result = await tx.aiModel.delete({
                   where: { id: targetId },
                 });
                 break;
@@ -1239,8 +1379,8 @@ export class AdminController {
                   where: { id: targetId },
                 });
                 break;
-              case "routePrice":
-                result = await tx.routePriceVersion.delete({
+              case "modelPrice":
+                result = await tx.modelPriceVersion.delete({
                   where: { id: targetId },
                 });
                 break;
@@ -1288,7 +1428,9 @@ export class AdminController {
           targetType: inferAuditTargetType(
             input.action,
             "catalog",
-            input.action === "delete" ? input.target : undefined,
+            input.action === "delete" || input.action === "publish"
+              ? input.target
+              : undefined,
           ),
           targetId: result.id,
           after: buildAuditAfterSummary(
@@ -1299,5 +1441,37 @@ export class AdminController {
       });
       return { id: result.id, ...(secret ? { secret } : {}) };
     });
+  }
+
+  private async validateRequires(
+    tx: Prisma.TransactionClient,
+    productId: string,
+    requires: Record<string, unknown>,
+  ) {
+    const keys = await tx.productEntitlementKey.findMany({
+      where: { productId },
+    });
+    const byKey = new Map(keys.map((k) => [k.key, k] as const));
+    for (const [k, v] of Object.entries(requires)) {
+      const def = byKey.get(k);
+      if (!def) {
+        throw new BadRequestException({ code: "INVALID_REQUIRES_KEY" });
+      }
+      if (def.type === "bool" && typeof v !== "boolean") {
+        throw new BadRequestException({ code: "INVALID_REQUIRES_VALUE" });
+      }
+      if (
+        def.type === "int" &&
+        (typeof v !== "number" || !Number.isInteger(v))
+      ) {
+        throw new BadRequestException({ code: "INVALID_REQUIRES_VALUE" });
+      }
+      if (
+        def.type === "enum" &&
+        (typeof v !== "string" || !def.enumValues.includes(v))
+      ) {
+        throw new BadRequestException({ code: "INVALID_REQUIRES_VALUE" });
+      }
+    }
   }
 }

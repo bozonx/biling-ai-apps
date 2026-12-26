@@ -9,11 +9,12 @@ const ACTION_TARGET_TYPE: Record<string, string> = {
   publish: "planVersion",
   endVersion: "planVersion",
   revokeVersion: "planVersion",
-  route: "route",
-  updateRoute: "route",
-  productRoute: "productRoute",
-  updateProductRoute: "productRoute",
-  routePrice: "routePrice",
+  aiModel: "aiModel",
+  updateAiModel: "aiModel",
+  productAiModel: "productAiModel",
+  updateProductAiModel: "productAiModel",
+  modelPrice: "modelPrice",
+  updateModelPrice: "modelPrice",
   feature: "feature",
   updateFeature: "feature",
   price: "price",
@@ -42,12 +43,22 @@ const ACTION_TARGET_TYPE: Record<string, string> = {
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const PUBLISH_TARGET_TYPE: Record<string, string> = {
+  version: "planVersion",
+  rate: "rate",
+  modelPrice: "modelPrice",
+  markup: "markup",
+  price: "price",
+};
+
 export function inferAuditTargetType(
   action: string,
   targetType: string,
-  deleteTarget?: string,
+  actionTarget?: string,
 ): string {
-  if (action === "delete" && deleteTarget) return deleteTarget;
+  if (action === "delete" && actionTarget) return actionTarget;
+  if (action === "publish" && actionTarget)
+    return PUBLISH_TARGET_TYPE[actionTarget] ?? actionTarget;
   if (targetType && targetType !== "catalog") return targetType;
   return ACTION_TARGET_TYPE[action] ?? targetType;
 }
@@ -98,7 +109,7 @@ export async function enrichAuditLogs(db: Database, rows: RawAuditRow[]) {
   const actorIds = new Set<string>();
   const productIds = new Set<string>();
   const planIds = new Set<string>();
-  const routeIds = new Set<string>();
+  const modelIds = new Set<string>();
   const featureIds = new Set<string>();
   const accountIds = new Set<string>();
   const staffIds = new Set<string>();
@@ -111,12 +122,18 @@ export async function enrichAuditLogs(db: Database, rows: RawAuditRow[]) {
       productIds.add(tid);
     } else if (resolvedType === "plan" && UUID_RE.test(tid)) {
       planIds.add(tid);
-    } else if (resolvedType === "route" && UUID_RE.test(tid)) {
-      routeIds.add(tid);
-    } else if (resolvedType === "productRoute") {
-      const [pid, rid] = tid.split("_");
+    } else if (
+      (resolvedType === "aiModel" || resolvedType === "route") &&
+      UUID_RE.test(tid)
+    ) {
+      modelIds.add(tid);
+    } else if (
+      resolvedType === "productAiModel" ||
+      resolvedType === "productRoute"
+    ) {
+      const [pid, mid] = tid.split("_");
       if (pid && UUID_RE.test(pid)) productIds.add(pid);
-      if (rid && UUID_RE.test(rid)) routeIds.add(rid);
+      if (mid && UUID_RE.test(mid)) modelIds.add(mid);
     } else if (resolvedType === "feature" && UUID_RE.test(tid)) {
       featureIds.add(tid);
     } else if (resolvedType === "staff" && UUID_RE.test(tid)) {
@@ -137,7 +154,7 @@ export async function enrichAuditLogs(db: Database, rows: RawAuditRow[]) {
 
   for (const sid of staffIds) actorIds.add(sid);
 
-  const [identities, products, plans, routes, features, accounts] =
+  const [identities, products, plans, aiModels, features, accounts] =
     await Promise.all([
       actorIds.size > 0
         ? db.identity.findMany({
@@ -174,9 +191,9 @@ export async function enrichAuditLogs(db: Database, rows: RawAuditRow[]) {
         : Promise.resolve(
             [] as Array<{ id: string; name: string; code: string }>,
           ),
-      routeIds.size > 0
-        ? db.modelRoute.findMany({
-            where: { id: { in: [...routeIds] } },
+      modelIds.size > 0
+        ? db.aiModel.findMany({
+            where: { id: { in: [...modelIds] } },
             select: { id: true, provider: true, model: true, variant: true },
           })
         : Promise.resolve(
@@ -210,7 +227,7 @@ export async function enrichAuditLogs(db: Database, rows: RawAuditRow[]) {
   const identityMap = new Map(identities.map((i) => [i.id, i] as const));
   const productMap = new Map(products.map((p) => [p.id, p] as const));
   const planMap = new Map(plans.map((p) => [p.id, p] as const));
-  const routeMap = new Map(routes.map((r) => [r.id, r] as const));
+  const modelMap = new Map(aiModels.map((m) => [m.id, m] as const));
   const featureMap = new Map(features.map((f) => [f.id, f] as const));
   const accountMap = new Map(accounts.map((a) => [a.id, a] as const));
 
@@ -235,17 +252,23 @@ export async function enrichAuditLogs(db: Database, rows: RawAuditRow[]) {
       const p = planMap.get(row.targetId);
       if (p) targetLabel = `${p.name} (${p.code})`;
       targetPath = `/admin/plans/${row.targetId}`;
-    } else if (resolvedTargetType === "route") {
-      const r = routeMap.get(row.targetId);
-      if (r) targetLabel = `${r.provider} / ${r.model}`;
-      targetPath = `/admin/routes/${row.targetId}`;
-    } else if (resolvedTargetType === "productRoute") {
-      const [pid, rid] = row.targetId.split("_");
+    } else if (
+      resolvedTargetType === "aiModel" ||
+      resolvedTargetType === "route"
+    ) {
+      const m = modelMap.get(row.targetId);
+      if (m) targetLabel = `${m.provider} / ${m.model}`;
+      targetPath = `/admin/models/${row.targetId}`;
+    } else if (
+      resolvedTargetType === "productAiModel" ||
+      resolvedTargetType === "productRoute"
+    ) {
+      const [pid, mid] = row.targetId.split("_");
       const p = pid ? productMap.get(pid) : undefined;
-      const r = rid ? routeMap.get(rid) : undefined;
-      if (p && r) targetLabel = `${p.code} → ${r.provider}/${r.model}`;
+      const m = mid ? modelMap.get(mid) : undefined;
+      if (p && m) targetLabel = `${p.code} → ${m.provider}/${m.model}`;
       else if (p) targetLabel = p.name;
-      else if (r) targetLabel = `${r.provider}/${r.model}`;
+      else if (m) targetLabel = `${m.provider}/${m.model}`;
       if (pid) targetPath = `/admin/products/${pid}`;
     } else if (resolvedTargetType === "feature") {
       const f = featureMap.get(row.targetId);

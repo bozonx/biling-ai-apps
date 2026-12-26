@@ -144,7 +144,7 @@ watch(
   () => values.kind,
   (newKind) => {
     if (
-      props.action === "route" &&
+      props.action === "aiModel" &&
       newKind &&
       isOpen.value &&
       props.mode === "create"
@@ -166,7 +166,7 @@ watch(
   () => values.provider,
   (newProvider) => {
     if (
-      props.action === "route" &&
+      props.action === "aiModel" &&
       newProvider &&
       isOpen.value &&
       props.mode === "create"
@@ -278,7 +278,7 @@ function isOptionalField(field: string): boolean {
     "enumValues",
     "description",
     "requires",
-    "defaultRouteId",
+    "defaultModelId",
     "defaultHoldTtlSec",
     "overPolicy",
   ].includes(field);
@@ -323,9 +323,9 @@ async function onSubmit() {
   } else {
     const id = props.initialData?.id;
     const extra: Record<string, unknown> = {};
-    if (props.action === "productRoute") {
+    if (props.action === "productAiModel") {
       extra.productId = props.initialData?.productId;
-      extra.routeId = props.initialData?.routeId;
+      extra.modelId = props.initialData?.modelId;
     }
     const success = await admin.updateEntity(
       props.action,
