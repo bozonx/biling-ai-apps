@@ -30,6 +30,9 @@ services:
       API_PORT: 3010
       GATEWAY_PORT: 3011
       RUN_MIGRATIONS_ON_START: "true"
+      STAFF_OIDC_ISSUER: ${STAFF_OIDC_ISSUER:-}
+      STAFF_OIDC_AUDIENCE: ${STAFF_OIDC_AUDIENCE:-}
+      STAFF_OIDC_JWKS_URL: ${STAFF_OIDC_JWKS_URL:-}
     ports: ["127.0.0.1:3010:3010"]
     depends_on:
       postgres: { condition: service_healthy }
