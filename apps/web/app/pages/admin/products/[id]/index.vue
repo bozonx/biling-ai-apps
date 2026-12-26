@@ -158,16 +158,11 @@ const productEntitlementKeys = computed(() => {
 });
 
 // Tabs
-type TabKey = "overview" | "economy" | "limits" | "settings";
-const validTabs = new Set<TabKey>([
-  "overview",
-  "economy",
-  "limits",
-  "settings",
-]);
+type TabKey = "economy" | "limits" | "settings";
+const validTabs = new Set<TabKey>(["economy", "limits", "settings"]);
 function resolveInitialTab(): TabKey {
   const q = String(route.query.tab ?? "");
-  return validTabs.has(q as TabKey) ? (q as TabKey) : "overview";
+  return validTabs.has(q as TabKey) ? (q as TabKey) : "economy";
 }
 const activeTab = ref<TabKey>(resolveInitialTab());
 watch(
@@ -182,16 +177,12 @@ watch(
 
 const tabs = computed(() => [
   {
-    id: "overview" as TabKey,
-    label: t("admin.productDetail.tabs.overview"),
-    icon: "i-lucide-layout-dashboard",
-    count: productFeatures.value.length + productPlans.value.length,
-  },
-  {
     id: "economy" as TabKey,
     label: t("admin.productDetail.tabs.economy"),
     icon: "i-lucide-coins",
     count:
+      productFeatures.value.length +
+      productPlans.value.length +
       productRoutes.value.length +
       productRates.value.length +
       productCreditPacks.value.length,
@@ -212,6 +203,64 @@ const tabs = computed(() => [
     count: productKeys.value.length + productWebhooks.value.length,
   },
 ]);
+
+interface ProductDisplayConfig {
+  iconUrl?: string;
+  accentColor?: string;
+  title?: { ru?: string; "en-US"?: string };
+  shortDescription?: { ru?: string; "en-US"?: string };
+  appUrl?: string;
+  docsUrl?: string;
+  supportUrl?: string;
+  creditUnitLabel?: { ru?: string; "en-US"?: string };
+}
+
+function readLocalizedMap(
+  value: unknown,
+): { ru?: string; "en-US"?: string } | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const obj = value as Record<string, unknown>;
+  const ru = typeof obj.ru === "string" ? obj.ru.trim() : "";
+  const enUs = typeof obj["en-US"] === "string" ? obj["en-US"].trim() : "";
+  if (!ru && !enUs) return undefined;
+  return {
+    ...(ru ? { ru } : {}),
+    ...(enUs ? { "en-US": enUs } : {}),
+  };
+}
+
+const productDisplay = computed<ProductDisplayConfig>(() => {
+  const raw = product.value?.display;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return {};
+  }
+  const obj = raw as Record<string, unknown>;
+  return {
+    iconUrl: typeof obj.iconUrl === "string" ? obj.iconUrl.trim() : undefined,
+    accentColor:
+      typeof obj.accentColor === "string" ? obj.accentColor.trim() : undefined,
+    title: readLocalizedMap(obj.title),
+    shortDescription: readLocalizedMap(obj.shortDescription),
+    appUrl: typeof obj.appUrl === "string" ? obj.appUrl.trim() : undefined,
+    docsUrl: typeof obj.docsUrl === "string" ? obj.docsUrl.trim() : undefined,
+    supportUrl:
+      typeof obj.supportUrl === "string" ? obj.supportUrl.trim() : undefined,
+    creditUnitLabel: readLocalizedMap(obj.creditUnitLabel),
+  };
+});
+
+const iconLoadError = ref(false);
+watch(
+  () => productDisplay.value.iconUrl,
+  () => {
+    iconLoadError.value = false;
+  },
+);
+const hasValidIcon = computed(
+  () => Boolean(productDisplay.value.iconUrl) && !iconLoadError.value,
+);
 
 // Edit product name modal state
 const isEditNameModalOpen = ref(false);
@@ -275,7 +324,6 @@ const productModalScope = computed(() =>
 const isEditSettingsModalOpen = ref(false);
 const editLateCommitWindowSec = ref(604800);
 const editSettingsJson = ref("{}");
-const editDisplayJson = ref("{}");
 const settingsError = ref("");
 const isSavingSettings = ref(false);
 
@@ -290,7 +338,6 @@ function openEditSettingsModal() {
     null,
     2,
   );
-  editDisplayJson.value = JSON.stringify(product.value.display ?? {}, null, 2);
   isEditSettingsModalOpen.value = true;
 }
 
@@ -298,10 +345,8 @@ async function submitEditSettings() {
   if (!product.value?.id) return;
   settingsError.value = "";
   let parsedSettings: Record<string, unknown>;
-  let parsedDisplay: Record<string, unknown>;
   try {
     parsedSettings = JSON.parse(editSettingsJson.value || "{}");
-    parsedDisplay = JSON.parse(editDisplayJson.value || "{}");
   } catch {
     settingsError.value = t("admin.invalidJson");
     return;
@@ -311,11 +356,10 @@ async function submitEditSettings() {
     const ok = await admin.updateEntity(
       "product",
       product.value.id,
-      ["lateCommitWindowSec", "settings", "display"],
+      ["lateCommitWindowSec", "settings"],
       {
         lateCommitWindowSec: Number(editLateCommitWindowSec.value),
         settings: parsedSettings,
-        display: parsedDisplay,
       },
     );
     if (ok) {
@@ -325,6 +369,111 @@ async function submitEditSettings() {
     }
   } finally {
     isSavingSettings.value = false;
+  }
+}
+
+// Edit product display settings modal state
+const isEditDisplayModalOpen = ref(false);
+const editDisplayIconUrl = ref("");
+const editDisplayAccentColor = ref("");
+const editDisplayTitleRu = ref("");
+const editDisplayTitleEn = ref("");
+const editDisplayDescRu = ref("");
+const editDisplayDescEn = ref("");
+const editDisplayAppUrl = ref("");
+const editDisplayDocsUrl = ref("");
+const editDisplaySupportUrl = ref("");
+const editDisplayCreditUnitRu = ref("");
+const editDisplayCreditUnitEn = ref("");
+const displayError = ref("");
+const isSavingDisplay = ref(false);
+
+function openEditDisplayModal() {
+  if (!product.value) return;
+  displayError.value = "";
+  const d = productDisplay.value;
+  editDisplayIconUrl.value = d.iconUrl ?? "";
+  editDisplayAccentColor.value = d.accentColor ?? "";
+  editDisplayTitleRu.value = d.title?.ru ?? "";
+  editDisplayTitleEn.value = d.title?.["en-US"] ?? "";
+  editDisplayDescRu.value = d.shortDescription?.ru ?? "";
+  editDisplayDescEn.value = d.shortDescription?.["en-US"] ?? "";
+  editDisplayAppUrl.value = d.appUrl ?? "";
+  editDisplayDocsUrl.value = d.docsUrl ?? "";
+  editDisplaySupportUrl.value = d.supportUrl ?? "";
+  editDisplayCreditUnitRu.value = d.creditUnitLabel?.ru ?? "";
+  editDisplayCreditUnitEn.value = d.creditUnitLabel?.["en-US"] ?? "";
+  isEditDisplayModalOpen.value = true;
+}
+
+async function submitEditDisplay() {
+  if (!product.value?.id) return;
+  displayError.value = "";
+  const existing =
+    product.value.display &&
+    typeof product.value.display === "object" &&
+    !Array.isArray(product.value.display)
+      ? { ...(product.value.display as Record<string, unknown>) }
+      : {};
+
+  const setOrDelete = (key: string, val: string) => {
+    const trimmed = val.trim();
+    if (trimmed) {
+      existing[key] = trimmed;
+    } else {
+      delete existing[key];
+    }
+  };
+
+  const setOrDeleteLocalized = (key: string, ru: string, en: string) => {
+    const ruTrimmed = ru.trim();
+    const enTrimmed = en.trim();
+    if (ruTrimmed || enTrimmed) {
+      existing[key] = {
+        ...(ruTrimmed ? { ru: ruTrimmed } : {}),
+        ...(enTrimmed ? { "en-US": enTrimmed } : {}),
+      };
+    } else {
+      delete existing[key];
+    }
+  };
+
+  setOrDelete("iconUrl", editDisplayIconUrl.value);
+  setOrDelete("accentColor", editDisplayAccentColor.value);
+  setOrDeleteLocalized(
+    "title",
+    editDisplayTitleRu.value,
+    editDisplayTitleEn.value,
+  );
+  setOrDeleteLocalized(
+    "shortDescription",
+    editDisplayDescRu.value,
+    editDisplayDescEn.value,
+  );
+  setOrDelete("appUrl", editDisplayAppUrl.value);
+  setOrDelete("docsUrl", editDisplayDocsUrl.value);
+  setOrDelete("supportUrl", editDisplaySupportUrl.value);
+  setOrDeleteLocalized(
+    "creditUnitLabel",
+    editDisplayCreditUnitRu.value,
+    editDisplayCreditUnitEn.value,
+  );
+
+  isSavingDisplay.value = true;
+  try {
+    const ok = await admin.updateEntity(
+      "product",
+      product.value.id,
+      ["display"],
+      { display: existing },
+    );
+    if (ok) {
+      isEditDisplayModalOpen.value = false;
+    } else {
+      displayError.value = admin.error ? t(admin.error) : t("admin.failed");
+    }
+  } finally {
+    isSavingDisplay.value = false;
   }
 }
 </script>
@@ -369,8 +518,24 @@ async function submitEditSettings() {
           class="flex flex-col sm:flex-row sm:items-start justify-between gap-4"
         >
           <div class="flex items-start gap-3 min-w-0">
-            <div class="p-2.5 rounded-lg bg-primary/10 text-primary shrink-0">
-              <UIcon name="i-lucide-package" class="size-6" />
+            <div
+              v-if="hasValidIcon"
+              class="size-11 rounded-lg border border-default bg-muted/20 overflow-hidden shrink-0 flex items-center justify-center"
+            >
+              <img
+                :src="productDisplay.iconUrl"
+                :alt="product.name"
+                class="size-full object-cover"
+                @error="iconLoadError = true"
+              />
+            </div>
+            <div
+              v-else
+              class="size-11 rounded-lg border border-dashed border-default bg-muted/30 text-muted shrink-0 flex items-center justify-center"
+              :title="t('admin.productDetail.display.noIcon')"
+              :aria-label="t('admin.productDetail.display.noIcon')"
+            >
+              <UIcon name="i-lucide-image-off" class="size-5" />
             </div>
             <div class="min-w-0 space-y-2">
               <div class="flex flex-wrap items-center gap-2">
@@ -462,8 +627,8 @@ async function submitEditSettings() {
         </UButton>
       </div>
 
-      <!-- Tab Content: Overview (Features & Plans) -->
-      <div v-if="activeTab === 'overview'" class="space-y-6">
+      <!-- Tab Content: Economy (Features, Plans, AI Routes + Markup + Margin, Rates, Credit Packs) -->
+      <div v-if="activeTab === 'economy'" class="space-y-6">
         <AdminDataTable
           section="features"
           :rows="productFeatures"
@@ -481,10 +646,7 @@ async function submitEditSettings() {
           :default-values="{ productScope: [product.code] }"
           :scope="productModalScope"
         />
-      </div>
 
-      <!-- Tab Content: Economy (AI Routes + Markup + Margin, Rates, Credit Packs) -->
-      <div v-else-if="activeTab === 'economy'" class="space-y-6">
         <AdminProductAiRoutesCard
           :product-id="product.id"
           :product-routes="productRoutes"
@@ -562,6 +724,174 @@ async function submitEditSettings() {
           :scope="productModalScope"
         />
 
+        <AppSection :title="t('admin.productDetail.display.sectionTitle')">
+          <template #actions>
+            <UButton
+              color="neutral"
+              variant="soft"
+              size="xs"
+              icon="i-lucide-pencil"
+              @click="openEditDisplayModal"
+            >
+              {{ t("common.edit") }}
+            </UButton>
+          </template>
+          <AppSettingRow
+            :title="t('admin.productDetail.display.iconUrl')"
+            :description="t('admin.productDetail.display.iconUrlHint')"
+          >
+            <div v-if="productDisplay.iconUrl" class="flex items-center gap-2">
+              <img
+                v-if="!iconLoadError"
+                :src="productDisplay.iconUrl"
+                :alt="product.name"
+                class="size-7 rounded border border-default object-cover shrink-0"
+              />
+              <span class="text-xs font-mono text-muted truncate max-w-xs">
+                {{ productDisplay.iconUrl }}
+              </span>
+            </div>
+            <span v-else class="text-sm text-muted">
+              {{ t("admin.productDetail.display.notSet") }}
+            </span>
+          </AppSettingRow>
+          <USeparator />
+          <AppSettingRow
+            :title="t('admin.productDetail.display.accentColor')"
+            :description="t('admin.productDetail.display.accentColorHint')"
+          >
+            <div
+              v-if="productDisplay.accentColor"
+              class="flex items-center gap-2"
+            >
+              <span
+                class="size-4 rounded-full border border-default shrink-0"
+                :style="{ backgroundColor: productDisplay.accentColor }"
+              />
+              <span class="text-xs font-mono">
+                {{ productDisplay.accentColor }}
+              </span>
+            </div>
+            <span v-else class="text-sm text-muted">
+              {{ t("admin.productDetail.display.notSet") }}
+            </span>
+          </AppSettingRow>
+          <USeparator />
+          <AppSettingRow
+            :title="t('admin.productDetail.display.publicTitle')"
+            :description="t('admin.productDetail.display.publicTitleHint')"
+          >
+            <div
+              v-if="productDisplay.title"
+              class="flex flex-col items-end gap-0.5 text-sm"
+            >
+              <span v-if="productDisplay.title.ru">
+                <span class="text-xs text-muted mr-1">RU:</span>
+                {{ productDisplay.title.ru }}
+              </span>
+              <span v-if="productDisplay.title['en-US']">
+                <span class="text-xs text-muted mr-1">EN:</span>
+                {{ productDisplay.title["en-US"] }}
+              </span>
+            </div>
+            <span v-else class="text-sm text-muted">
+              {{ t("admin.productDetail.display.notSet") }}
+            </span>
+          </AppSettingRow>
+          <USeparator />
+          <AppSettingRow
+            :title="t('admin.productDetail.display.shortDescription')"
+            :description="t('admin.productDetail.display.shortDescriptionHint')"
+          >
+            <div
+              v-if="productDisplay.shortDescription"
+              class="flex flex-col items-end gap-0.5 text-sm max-w-md text-right"
+            >
+              <span v-if="productDisplay.shortDescription.ru">
+                <span class="text-xs text-muted mr-1">RU:</span>
+                {{ productDisplay.shortDescription.ru }}
+              </span>
+              <span v-if="productDisplay.shortDescription['en-US']">
+                <span class="text-xs text-muted mr-1">EN:</span>
+                {{ productDisplay.shortDescription["en-US"] }}
+              </span>
+            </div>
+            <span v-else class="text-sm text-muted">
+              {{ t("admin.productDetail.display.notSet") }}
+            </span>
+          </AppSettingRow>
+          <USeparator />
+          <AppSettingRow
+            :title="t('admin.productDetail.display.links')"
+            :description="t('admin.productDetail.display.linksHint')"
+          >
+            <div
+              v-if="
+                productDisplay.appUrl ||
+                productDisplay.docsUrl ||
+                productDisplay.supportUrl
+              "
+              class="flex flex-col items-end gap-1 text-xs font-mono"
+            >
+              <a
+                v-if="productDisplay.appUrl"
+                :href="productDisplay.appUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-primary hover:underline truncate max-w-xs"
+              >
+                {{ t("admin.productDetail.display.appUrl") }}:
+                {{ productDisplay.appUrl }}
+              </a>
+              <a
+                v-if="productDisplay.docsUrl"
+                :href="productDisplay.docsUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-primary hover:underline truncate max-w-xs"
+              >
+                {{ t("admin.productDetail.display.docsUrl") }}:
+                {{ productDisplay.docsUrl }}
+              </a>
+              <a
+                v-if="productDisplay.supportUrl"
+                :href="productDisplay.supportUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-primary hover:underline truncate max-w-xs"
+              >
+                {{ t("admin.productDetail.display.supportUrl") }}:
+                {{ productDisplay.supportUrl }}
+              </a>
+            </div>
+            <span v-else class="text-sm text-muted">
+              {{ t("admin.productDetail.display.notSet") }}
+            </span>
+          </AppSettingRow>
+          <USeparator />
+          <AppSettingRow
+            :title="t('admin.productDetail.display.creditUnitLabel')"
+            :description="t('admin.productDetail.display.creditUnitLabelHint')"
+          >
+            <div
+              v-if="productDisplay.creditUnitLabel"
+              class="flex flex-col items-end gap-0.5 text-sm"
+            >
+              <span v-if="productDisplay.creditUnitLabel.ru">
+                <span class="text-xs text-muted mr-1">RU:</span>
+                {{ productDisplay.creditUnitLabel.ru }}
+              </span>
+              <span v-if="productDisplay.creditUnitLabel['en-US']">
+                <span class="text-xs text-muted mr-1">EN:</span>
+                {{ productDisplay.creditUnitLabel["en-US"] }}
+              </span>
+            </div>
+            <span v-else class="text-sm text-muted">
+              {{ t("admin.productDetail.display.notSet") }}
+            </span>
+          </AppSettingRow>
+        </AppSection>
+
         <AppSection :title="t('admin.productDetail.settings')">
           <template #actions>
             <UButton
@@ -597,21 +927,6 @@ async function submitEditSettings() {
             </div>
             <span v-else class="text-sm text-muted">
               {{ t("admin.productDetail.noCustomSettings") }}
-            </span>
-          </AppSettingRow>
-          <USeparator />
-          <AppSettingRow
-            :title="t('admin.productDetail.displaySettings')"
-            :description="t('admin.productDetail.displaySettingsHint')"
-            :align="hasJsonContent(product.display) ? 'start' : 'center'"
-          >
-            <div v-if="hasJsonContent(product.display)" class="max-w-xl w-full">
-              <pre
-                class="rounded-lg bg-muted/40 p-3 text-xs font-mono overflow-x-auto text-default"
-                >{{ JSON.stringify(product.display, null, 2) }}</pre>
-            </div>
-            <span v-else class="text-sm text-muted">
-              {{ t("admin.productDetail.noDisplaySettings") }}
             </span>
           </AppSettingRow>
         </AppSection>
@@ -689,9 +1004,6 @@ async function submitEditSettings() {
             <UFormField :label="t('admin.productDetail.customSettings')">
               <AppJsonTextarea v-model="editSettingsJson" :template="{}" />
             </UFormField>
-            <UFormField :label="t('admin.productDetail.displaySettings')">
-              <AppJsonTextarea v-model="editDisplayJson" :template="{}" />
-            </UFormField>
           </form>
         </template>
         <template #footer>
@@ -708,6 +1020,153 @@ async function submitEditSettings() {
               form="edit-product-settings-form"
               color="primary"
               :loading="isSavingSettings"
+            >
+              {{ t("common.save") }}
+            </UButton>
+          </div>
+        </template>
+      </UModal>
+
+      <!-- Modal for editing product display settings -->
+      <UModal
+        v-model:open="isEditDisplayModalOpen"
+        :title="t('admin.productDetail.display.sectionTitle')"
+      >
+        <template #body>
+          <form
+            id="edit-product-display-form"
+            class="space-y-4"
+            @submit.prevent="submitEditDisplay"
+          >
+            <UAlert
+              v-if="displayError"
+              color="error"
+              variant="subtle"
+              :title="displayError"
+              icon="i-lucide-alert-circle"
+            />
+            <UFormField
+              :label="t('admin.productDetail.display.iconUrl')"
+              :hint="t('admin.productDetail.display.iconUrlHint')"
+            >
+              <UInput
+                v-model="editDisplayIconUrl"
+                type="url"
+                placeholder="https://example.com/icon.png"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              :label="t('admin.productDetail.display.accentColor')"
+              :hint="t('admin.productDetail.display.accentColorHint')"
+            >
+              <div class="flex items-center gap-2">
+                <input
+                  v-model="editDisplayAccentColor"
+                  type="color"
+                  class="h-9 w-11 rounded border border-default bg-transparent p-0.5 cursor-pointer"
+                />
+                <UInput
+                  v-model="editDisplayAccentColor"
+                  placeholder="#6366f1"
+                  class="flex-1 font-mono"
+                />
+              </div>
+            </UFormField>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <UFormField
+                :label="t('admin.productDetail.display.publicTitleRu')"
+              >
+                <UInput v-model="editDisplayTitleRu" class="w-full" />
+              </UFormField>
+              <UFormField
+                :label="t('admin.productDetail.display.publicTitleEn')"
+              >
+                <UInput v-model="editDisplayTitleEn" class="w-full" />
+              </UFormField>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <UFormField
+                :label="t('admin.productDetail.display.shortDescriptionRu')"
+              >
+                <UTextarea
+                  v-model="editDisplayDescRu"
+                  :rows="2"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField
+                :label="t('admin.productDetail.display.shortDescriptionEn')"
+              >
+                <UTextarea
+                  v-model="editDisplayDescEn"
+                  :rows="2"
+                  class="w-full"
+                />
+              </UFormField>
+            </div>
+            <UFormField :label="t('admin.productDetail.display.appUrl')">
+              <UInput
+                v-model="editDisplayAppUrl"
+                type="url"
+                placeholder="https://app.example.com"
+                class="w-full"
+              />
+            </UFormField>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <UFormField :label="t('admin.productDetail.display.docsUrl')">
+                <UInput
+                  v-model="editDisplayDocsUrl"
+                  type="url"
+                  placeholder="https://docs.example.com"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField :label="t('admin.productDetail.display.supportUrl')">
+                <UInput
+                  v-model="editDisplaySupportUrl"
+                  type="url"
+                  placeholder="https://support.example.com"
+                  class="w-full"
+                />
+              </UFormField>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <UFormField
+                :label="t('admin.productDetail.display.creditUnitLabelRu')"
+              >
+                <UInput
+                  v-model="editDisplayCreditUnitRu"
+                  placeholder="кредиты"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField
+                :label="t('admin.productDetail.display.creditUnitLabelEn')"
+              >
+                <UInput
+                  v-model="editDisplayCreditUnitEn"
+                  placeholder="credits"
+                  class="w-full"
+                />
+              </UFormField>
+            </div>
+          </form>
+        </template>
+        <template #footer>
+          <div class="flex justify-end gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              @click="isEditDisplayModalOpen = false"
+            >
+              {{ t("common.cancel") }}
+            </UButton>
+            <UButton
+              type="submit"
+              form="edit-product-display-form"
+              color="primary"
+              :loading="isSavingDisplay"
             >
               {{ t("common.save") }}
             </UButton>
