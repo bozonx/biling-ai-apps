@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import rateLimit from "@fastify/rate-limit";
 import { Redis } from "ioredis";
 import type { FastifyInstance } from "fastify";
@@ -12,8 +13,15 @@ export async function registerRateLimit(
   });
   await app.register(rateLimit, {
     redis,
-    max: 120,
+    max: (req) => (req.url.startsWith("/api/v1/s2s/") ? 1200 : 120),
     timeWindow: 60_000,
+    keyGenerator: (req) => {
+      const auth = req.headers.authorization;
+      if (req.url.startsWith("/api/v1/s2s/") && auth?.startsWith("Bearer ")) {
+        return `s2s:${createHash("sha256").update(auth.slice(7)).digest("hex")}`;
+      }
+      return req.ip;
+    },
     errorResponseBuilder: () => ({ statusCode: 429, code: "RATE_LIMITED" }),
   });
 }

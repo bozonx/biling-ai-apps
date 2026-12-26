@@ -1,11 +1,15 @@
 import {
   walletSchema,
   operationsSchema,
+  operationSchema,
   healthSchema,
   holdSchema,
   entitlementsSchema,
   usageSchema,
   gatewayCatalogSchema,
+  catalogPlansSchema,
+  catalogCreditPacksSchema,
+  s2sSubscriptionsSchema,
   externalAccountResponseSchema,
 } from "@billing/contracts";
 export class BillingHttpError extends Error {
@@ -133,12 +137,16 @@ export class BillingClient {
       ),
     );
   }
-  async commit(holdId: string, apiKey: string) {
+  async commit(
+    holdId: string,
+    apiKey: string,
+    actual?: { creditsMilli: string; costNanos: string },
+  ) {
     return holdSchema.parse(
       await this.read(
         `/api/v1/s2s/holds/${encodeURIComponent(holdId)}/commit`,
         apiKey,
-        {},
+        actual ?? {},
       ),
     );
   }
@@ -151,9 +159,62 @@ export class BillingClient {
       ),
     );
   }
+  async extendHold(holdId: string, apiKey: string, extendSec?: number) {
+    return holdSchema.parse(
+      await this.read(
+        `/api/v1/s2s/holds/${encodeURIComponent(holdId)}/extend`,
+        apiKey,
+        extendSec === undefined ? {} : { extendSec },
+      ),
+    );
+  }
+  async grant(
+    input: {
+      accountId: string;
+      amountMilli: string;
+      creditRateVersionId: string;
+    },
+    apiKey: string,
+    idempotencyKey: string,
+  ) {
+    return operationSchema.parse(
+      await this.read(
+        "/api/v1/s2s/credits/grant",
+        apiKey,
+        input,
+        idempotencyKey,
+      ),
+    );
+  }
   async catalogModels(apiKey: string) {
     return gatewayCatalogSchema.parse(
       await this.read("/api/v1/s2s/catalog/models", apiKey),
+    );
+  }
+  async catalogPlans(
+    apiKey: string,
+    filters?: { source?: string; region?: string; currency?: string },
+  ) {
+    const params = new URLSearchParams();
+    if (filters?.source) params.set("source", filters.source);
+    if (filters?.region) params.set("region", filters.region);
+    if (filters?.currency) params.set("currency", filters.currency);
+    const query = params.size > 0 ? `?${params}` : "";
+    return catalogPlansSchema.parse(
+      await this.read(`/api/v1/s2s/catalog/plans${query}`, apiKey),
+    );
+  }
+  async catalogCreditPacks(
+    apiKey: string,
+    filters?: { source?: string; region?: string; currency?: string },
+  ) {
+    const params = new URLSearchParams();
+    if (filters?.source) params.set("source", filters.source);
+    if (filters?.region) params.set("region", filters.region);
+    if (filters?.currency) params.set("currency", filters.currency);
+    const query = params.size > 0 ? `?${params}` : "";
+    return catalogCreditPacksSchema.parse(
+      await this.read(`/api/v1/s2s/catalog/credit-packs${query}`, apiKey),
     );
   }
   async entitlements(accountId: string, apiKey: string) {
@@ -164,11 +225,27 @@ export class BillingClient {
       ),
     );
   }
+  async subscriptions(accountId: string, apiKey: string) {
+    return s2sSubscriptionsSchema.parse(
+      await this.read(
+        `/api/v1/s2s/subscriptions/${encodeURIComponent(accountId)}`,
+        apiKey,
+      ),
+    );
+  }
   async usage(accountId: string, apiKey: string, before?: string) {
     const query = before ? `?${new URLSearchParams({ before })}` : "";
     return usageSchema.parse(
       await this.read(
         `/api/v1/s2s/usage/${encodeURIComponent(accountId)}${query}`,
+        apiKey,
+      ),
+    );
+  }
+  async findExternalAccount(subject: string, apiKey: string) {
+    return externalAccountResponseSchema.parse(
+      await this.read(
+        `/api/v1/s2s/accounts/external/${encodeURIComponent(subject)}`,
         apiKey,
       ),
     );

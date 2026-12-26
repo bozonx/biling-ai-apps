@@ -1467,6 +1467,7 @@ model ProductApiKey {
   scopes     String[]
   status     ApiKeyStatus @default(active)
   lastUsedAt DateTime?    @db.Timestamptz(3)
+  expiresAt  DateTime?    @db.Timestamptz(3)
   createdAt  DateTime     @default(now()) @db.Timestamptz(3)
   revokedAt  DateTime?    @db.Timestamptz(3)
 

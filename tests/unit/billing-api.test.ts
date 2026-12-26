@@ -45,14 +45,96 @@ test("S2S rejects missing keys and scopes and derives product exclusively from t
     scopes: ["wallets:read"],
     status: "active",
     revokedAt: null,
+    expiresAt: new Date(Date.now() - 1000),
+    product: { status: "active" },
+  };
+  await expect(
+    controller.balance("Bearer secret", accountId),
+  ).rejects.toThrow();
+  key = {
+    productId: "product",
+    scopes: ["wallets:read"],
+    status: "active",
+    revokedAt: null,
+    expiresAt: null,
     product: { status: "active" },
   };
   expect(await controller.balance("Bearer secret", accountId)).toMatchObject({
     balanceMilli: "123",
+    availableMilli: "123",
+    buckets: [],
   });
   expect(calls).toEqual([[accountId, "product"]]);
   expect(lookupArgs).toEqual({
     where: { keyHash: createHash("sha256").update("secret").digest("hex") },
     include: { product: true },
   });
+});
+
+test("S2S catalogPlans scopes plan version fields to current product only", async () => {
+  const productId = "019a85e0-1111-7111-8111-111111111112";
+  const planId = "019a85e0-1111-7111-8111-111111111113";
+  const versionId = "019a85e0-1111-7111-8111-111111111114";
+  const controller = new BillingController(
+    {
+      productApiKey: {
+        findUnique: async () => ({
+          id: "019a85e0-1111-7111-8111-111111111115",
+          productId,
+          scopes: ["catalog:read"],
+          status: "active",
+          revokedAt: null,
+          expiresAt: null,
+          lastUsedAt: new Date(),
+          product: { status: "active" },
+        }),
+        updateMany: async () => ({}),
+      },
+      product: {
+        findUniqueOrThrow: async () => ({ code: "app_a" }),
+      },
+      plan: {
+        findMany: async () => [
+          {
+            id: planId,
+            code: "bundle_pro",
+            name: "Bundle Pro",
+            kind: "bundle",
+            productScope: ["app_a", "app_b"],
+            sortOrder: 1,
+            display: {},
+            versions: [
+              {
+                id: versionId,
+                version: 1,
+                creditGrantInterval: "month",
+                creditGrantIntervalCount: 1,
+                creditGrants: { app_a: "1000", app_b: "5000" },
+                trialCreditGrants: { app_a: "100", app_b: "500" },
+                entitlements: {
+                  app_a: { pro: true },
+                  app_b: { secretFeature: true },
+                },
+                quotas: { app_a: { storage: 10 }, app_b: { storage: 99 } },
+                limits: { app_a: [], app_b: [{ max: "10" }] },
+                effectiveFrom: new Date("2026-01-01T00:00:00.000Z"),
+                offers: [],
+              },
+            ],
+          },
+        ],
+      },
+    } as unknown as Database,
+    {} as unknown as WalletService,
+  );
+  const res = await controller.catalogPlans("Bearer secret");
+  expect(res.plans).toHaveLength(1);
+  expect(res.plans[0]!.activeVersion.creditGrants).toEqual({ app_a: "1000" });
+  expect(res.plans[0]!.activeVersion.entitlements).toEqual({
+    app_a: { pro: true },
+  });
+  expect(res.plans[0]!.activeVersion.quotas).toEqual({
+    app_a: { storage: 10 },
+  });
+  expect(res.plans[0]!.activeVersion.limits).toEqual({ app_a: [] });
 });

@@ -328,6 +328,7 @@ const actionSchema = z.discriminatedUnion("action", [
     productId: id,
     name,
     scopes: z.array(productApiKeyScopeSchema).min(1),
+    expiresAt: z.iso.datetime().nullable().optional(),
   }),
   z.object({ action: z.literal("revokeKey"), id }),
   z.object({
@@ -401,6 +402,7 @@ const actionSchema = z.discriminatedUnion("action", [
     id,
     name: name.optional(),
     scopes: z.array(productApiKeyScopeSchema).min(1).optional(),
+    expiresAt: z.iso.datetime().nullable().optional(),
   }),
   z.object({
     action: z.literal("updatePrice"),
@@ -1407,6 +1409,7 @@ export class AdminController {
           scopes: true,
           status: true,
           lastUsedAt: true,
+          expiresAt: true,
           createdAt: true,
           revokedAt: true,
         },
@@ -2013,7 +2016,8 @@ export class AdminController {
             data: {
               productId: input.productId,
               name: input.name,
-              scopes: input.scopes,
+              scopes: Array.from(new Set(input.scopes)),
+              expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
               prefix: secret.slice(0, 12),
               keyHash: createHash("sha256").update(secret).digest("hex"),
             },
@@ -2281,15 +2285,32 @@ export class AdminController {
           result = { id: `${input.productId}_${input.modelId}` };
           break;
         }
-        case "updateKey":
+        case "updateKey": {
+          const existing = await tx.productApiKey.findUnique({
+            where: { id: input.id },
+          });
+          if (!existing) throw new NotFoundException({ code: "KEY_NOT_FOUND" });
+          if (existing.status !== "active" || existing.revokedAt) {
+            throw new ConflictException({ code: "KEY_REVOKED" });
+          }
           result = await tx.productApiKey.update({
             where: { id: input.id },
             data: {
               ...(input.name ? { name: input.name } : {}),
-              ...(input.scopes ? { scopes: input.scopes } : {}),
+              ...(input.scopes
+                ? { scopes: Array.from(new Set(input.scopes)) }
+                : {}),
+              ...(input.expiresAt !== undefined
+                ? {
+                    expiresAt: input.expiresAt
+                      ? new Date(input.expiresAt)
+                      : null,
+                  }
+                : {}),
             },
           });
           break;
+        }
         case "updatePrice":
           result = await tx.featurePrice.update({
             where: { id: input.id },
@@ -2353,11 +2374,20 @@ export class AdminController {
                   where: { id: targetId },
                 });
                 break;
-              case "key":
+              case "key": {
+                const existingKey = await tx.productApiKey.findUnique({
+                  where: { id: targetId },
+                });
+                if (!existingKey)
+                  throw new NotFoundException({ code: "KEY_NOT_FOUND" });
+                if (existingKey.status === "active" && !existingKey.revokedAt) {
+                  throw new ConflictException({ code: "KEY_NOT_REVOKED" });
+                }
                 result = await tx.productApiKey.delete({
                   where: { id: targetId },
                 });
                 break;
+              }
               case "price":
                 result = await tx.featurePrice.delete({
                   where: { id: targetId },

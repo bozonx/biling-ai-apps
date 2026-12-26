@@ -821,4 +821,36 @@ export class WalletService {
       });
     });
   }
+
+  async extendHold(productId: string, holdId: string, extendSec?: number) {
+    return this.db.$transaction(async (tx) => {
+      const initial = await tx.creditHold.findFirst({
+        where: { id: holdId, productId },
+      });
+      if (!initial) throw new NotFoundException({ code: "HOLD_NOT_FOUND" });
+      await this.lock(tx, initial.accountId, productId);
+      const hold = await tx.creditHold.findUniqueOrThrow({
+        where: { id: holdId },
+      });
+      if (hold.status !== "open") fail("HOLD_CLOSED");
+      const now = Date.now();
+      if (hold.expiresAt.getTime() <= now) fail("HOLD_EXPIRED");
+      let ttlSec = extendSec;
+      if (ttlSec === undefined) {
+        const feature = hold.featureId
+          ? await tx.productFeature.findUnique({
+              where: { id: hold.featureId },
+              select: { defaultHoldTtlSec: true },
+            })
+          : null;
+        ttlSec = feature?.defaultHoldTtlSec ?? 300;
+      }
+      return tx.creditHold.update({
+        where: { id: holdId },
+        data: {
+          expiresAt: new Date(now + ttlSec * 1000),
+        },
+      });
+    });
+  }
 }

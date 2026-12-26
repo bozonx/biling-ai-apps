@@ -12,6 +12,7 @@ import {
   UnauthorizedException,
   ForbiddenException,
   BadRequestException,
+  NotFoundException,
 } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import {
@@ -19,6 +20,8 @@ import {
   operationsSchema,
   gatewayCatalogSchema,
   catalogPlansSchema,
+  catalogCreditPacksSchema,
+  s2sSubscriptionsSchema,
   externalAccountResponseSchema,
 } from "@billing/contracts";
 import { z } from "zod";
@@ -54,13 +57,57 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
     throw new BadRequestException({ code: "INVALID_REQUEST" });
   return result.data;
 }
+function pickProductScope(
+  value: unknown,
+  productCode: string,
+): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const record = value as Record<string, unknown>;
+  return Object.prototype.hasOwnProperty.call(record, productCode)
+    ? { [productCode]: record[productCode] }
+    : {};
+}
+function parseOfferFilters(
+  source?: string,
+  region?: string,
+  currency?: string,
+) {
+  return {
+    ...(source !== undefined
+      ? {
+          source: parse(
+            z.enum(["paddle", "polar", "revenuecat", "manual"]),
+            source,
+          ),
+        }
+      : {}),
+    ...(region !== undefined
+      ? { region: parse(z.string().trim().min(1).max(32), region) }
+      : {}),
+    ...(currency !== undefined
+      ? {
+          currency: parse(
+            z
+              .string()
+              .trim()
+              .length(3)
+              .transform((v) => v.toUpperCase()),
+            currency,
+          ),
+        }
+      : {}),
+  };
+}
 @Controller("s2s")
 export class BillingController {
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(WalletService) private readonly wallets: WalletService,
   ) {}
-  private async authorize(authorization: string | undefined, scope: string) {
+  private async authorize(
+    authorization: string | undefined,
+    scope: string | string[],
+  ) {
     if (!authorization?.startsWith("Bearer "))
       throw new UnauthorizedException({ code: "INVALID_API_KEY" });
     const keyHash = createHash("sha256")
@@ -70,16 +117,18 @@ export class BillingController {
       where: { keyHash },
       include: { product: true },
     });
+    const now = new Date();
     if (
       !key ||
       key.status !== "active" ||
       key.revokedAt ||
+      (key.expiresAt && key.expiresAt <= now) ||
       key.product.status !== "active"
     )
       throw new UnauthorizedException({ code: "INVALID_API_KEY" });
-    if (!key.scopes.includes(scope))
+    const requiredScopes = Array.isArray(scope) ? scope : [scope];
+    if (!requiredScopes.some((s) => key.scopes.includes(s)))
       throw new ForbiddenException({ code: "INSUFFICIENT_SCOPE" });
-    const now = new Date();
     const cutoff = new Date(now.getTime() - 60_000);
     if (!key.lastUsedAt || key.lastUsedAt < cutoff) {
       await this.db.productApiKey.updateMany({
@@ -97,7 +146,10 @@ export class BillingController {
   }
   @Get("catalog/models")
   async catalogModels(@Headers("authorization") auth: string | undefined) {
-    const productId = await this.authorize(auth, "holds:write");
+    const productId = await this.authorize(auth, [
+      "catalog:read",
+      "holds:write",
+    ]);
     const now = new Date();
     const [productModels, features] = await Promise.all([
       this.db.productAiModel.findMany({
@@ -148,8 +200,17 @@ export class BillingController {
     });
   }
   @Get("catalog/plans")
-  async catalogPlans(@Headers("authorization") auth: string | undefined) {
-    const productId = await this.authorize(auth, "entitlements:read");
+  async catalogPlans(
+    @Headers("authorization") auth: string | undefined,
+    @Query("source") source?: string,
+    @Query("region") region?: string,
+    @Query("currency") currency?: string,
+  ) {
+    const productId = await this.authorize(auth, [
+      "catalog:read",
+      "entitlements:read",
+    ]);
+    const offerFilters = parseOfferFilters(source, region, currency);
     const product = await this.db.product.findUniqueOrThrow({
       where: { id: productId },
       select: { code: true },
@@ -173,7 +234,7 @@ export class BillingController {
           take: 1,
           include: {
             offers: {
-              where: { isActive: true },
+              where: { isActive: true, ...offerFilters },
               orderBy: [{ amountMicros: "asc" }, { createdAt: "asc" }],
             },
           },
@@ -204,36 +265,14 @@ export class BillingController {
                 version: v.version,
                 creditGrantInterval: v.creditGrantInterval,
                 creditGrantIntervalCount: v.creditGrantIntervalCount,
-                creditGrants:
-                  v.creditGrants &&
-                  typeof v.creditGrants === "object" &&
-                  !Array.isArray(v.creditGrants)
-                    ? (v.creditGrants as Record<string, unknown>)
-                    : {},
-                trialCreditGrants:
-                  v.trialCreditGrants &&
-                  typeof v.trialCreditGrants === "object" &&
-                  !Array.isArray(v.trialCreditGrants)
-                    ? (v.trialCreditGrants as Record<string, unknown>)
-                    : {},
-                entitlements:
-                  v.entitlements &&
-                  typeof v.entitlements === "object" &&
-                  !Array.isArray(v.entitlements)
-                    ? (v.entitlements as Record<string, unknown>)
-                    : {},
-                quotas:
-                  v.quotas &&
-                  typeof v.quotas === "object" &&
-                  !Array.isArray(v.quotas)
-                    ? (v.quotas as Record<string, unknown>)
-                    : {},
-                limits:
-                  v.limits &&
-                  typeof v.limits === "object" &&
-                  !Array.isArray(v.limits)
-                    ? (v.limits as Record<string, unknown>)
-                    : {},
+                creditGrants: pickProductScope(v.creditGrants, product.code),
+                trialCreditGrants: pickProductScope(
+                  v.trialCreditGrants,
+                  product.code,
+                ),
+                entitlements: pickProductScope(v.entitlements, product.code),
+                quotas: pickProductScope(v.quotas, product.code),
+                limits: pickProductScope(v.limits, product.code),
                 effectiveFrom: v.effectiveFrom,
                 offers: v.offers.map((o) => ({
                   id: o.id,
@@ -249,6 +288,128 @@ export class BillingController {
               },
             };
           }),
+      }),
+    );
+  }
+  @Get("catalog/credit-packs")
+  async catalogCreditPacks(
+    @Headers("authorization") auth: string | undefined,
+    @Query("source") source?: string,
+    @Query("region") region?: string,
+    @Query("currency") currency?: string,
+  ) {
+    const productId = await this.authorize(auth, [
+      "catalog:read",
+      "entitlements:read",
+    ]);
+    const offerFilters = parseOfferFilters(source, region, currency);
+    const packs = await this.db.creditPack.findMany({
+      where: { productId, visibility: "public" },
+      orderBy: [{ creditsMilli: "asc" }, { createdAt: "asc" }],
+      include: {
+        offers: {
+          where: { isActive: true, ...offerFilters },
+          orderBy: [{ amountMicros: "asc" }, { createdAt: "asc" }],
+        },
+      },
+    });
+    return catalogCreditPacksSchema.parse(
+      json({
+        creditPacks: packs.map((pack) => ({
+          id: pack.id,
+          code: pack.code,
+          creditsMilli: pack.creditsMilli,
+          validityDays: pack.validityDays,
+          display:
+            pack.display &&
+            typeof pack.display === "object" &&
+            !Array.isArray(pack.display)
+              ? (pack.display as Record<string, unknown>)
+              : {},
+          offers: pack.offers.map((o) => ({
+            id: o.id,
+            source: o.source,
+            externalPriceId: o.externalPriceId,
+            amountMicros: o.amountMicros,
+            currency: o.currency,
+            region: o.region,
+          })),
+        })),
+      }),
+    );
+  }
+  @Get("subscriptions/:accountId")
+  async subscriptions(
+    @Headers("authorization") auth: string | undefined,
+    @Param("accountId") accountId: string,
+  ) {
+    const productId = await this.authorize(auth, [
+      "subscriptions:read",
+      "entitlements:read",
+    ]);
+    const parsedAccountId = parse(z.uuid(), accountId);
+    const now = new Date();
+    const product = await this.db.product.findUniqueOrThrow({
+      where: { id: productId },
+      select: { code: true },
+    });
+    const [subscriptions, grants] = await Promise.all([
+      this.db.subscription.findMany({
+        where: {
+          accountId: parsedAccountId,
+          status: { in: ["active", "trialing", "past_due", "read_only"] },
+          endedAt: null,
+          planVersion: {
+            plan: { productScope: { has: product.code } },
+          },
+        },
+        include: {
+          planVersion: {
+            include: { plan: { select: { code: true, name: true } } },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+      this.db.planGrant.findMany({
+        where: {
+          accountId: parsedAccountId,
+          productId,
+          status: "active",
+          startsAt: { lte: now },
+          OR: [{ endsAt: null }, { endsAt: { gt: now } }],
+        },
+        include: {
+          plan: { select: { code: true, name: true } },
+          planVersion: {
+            select: { plan: { select: { code: true, name: true } } },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+    ]);
+    return s2sSubscriptionsSchema.parse(
+      json({
+        subscriptions: subscriptions.map((s) => ({
+          id: s.id,
+          source: s.source,
+          status: s.status,
+          planCode: s.planVersion.plan.code,
+          planName: s.planVersion.plan.name,
+          planVersionId: s.planVersionId,
+          currentPeriodStart: s.currentPeriodStart,
+          currentPeriodEnd: s.currentPeriodEnd,
+          trialEndsAt: s.trialEndsAt,
+          cancelAtPeriodEnd: s.cancelAtPeriodEnd,
+        })),
+        planGrants: grants.map((g) => ({
+          id: g.id,
+          source: g.source,
+          status: g.status,
+          planCode: g.planVersion?.plan.code ?? g.plan?.code ?? null,
+          planName: g.planVersion?.plan.name ?? g.plan?.name ?? null,
+          startsAt: g.startsAt,
+          endsAt: g.endsAt,
+        })),
       }),
     );
   }
@@ -286,8 +447,37 @@ export class BillingController {
     @Param("accountId") accountId: string,
   ) {
     const productId = await this.authorize(auth, "wallets:read");
+    const parsedAccountId = parse(z.uuid(), accountId);
+    const balance = await this.wallets.balance(parsedAccountId, productId);
+    const buckets = this.db.creditBucket
+      ? await this.db.creditBucket.findMany({
+          where: {
+            accountId: parsedAccountId,
+            productId,
+            expiredAt: null,
+            remainingMilli: { gt: 0n },
+          },
+          orderBy: [{ expiresAt: "asc" }, { createdAt: "asc" }],
+          take: 50,
+        })
+      : [];
+    const availableMilli =
+      balance.balanceMilli > balance.heldMilli
+        ? balance.balanceMilli - balance.heldMilli
+        : 0n;
     return walletSchema.parse(
-      json(await this.wallets.balance(parse(z.uuid(), accountId), productId)),
+      json({
+        ...balance,
+        availableMilli,
+        buckets: buckets.map((b) => ({
+          id: b.id,
+          kind: b.kind,
+          grantedMilli: b.grantedMilli,
+          remainingMilli: b.remainingMilli,
+          expiresAt: b.expiresAt,
+          createdAt: b.createdAt,
+        })),
+      }),
     );
   }
   @Get("wallets/:accountId/operations")
@@ -310,6 +500,39 @@ export class BillingController {
         ),
       ),
     );
+  }
+  @Get("accounts/external/:subject")
+  async findExternalAccount(
+    @Headers("authorization") auth: string | undefined,
+    @Param("subject") subject: string,
+  ) {
+    const productId = await this.authorize(auth, [
+      "accounts:write",
+      "wallets:read",
+    ]);
+    const parsedSubject = parse(z.string().trim().min(1).max(200), subject);
+    const issuer = `product:${productId}`;
+    const existing = await this.db.identityBinding.findUnique({
+      where: { issuer_subject: { issuer, subject: parsedSubject } },
+      include: {
+        identity: {
+          include: { personalAccount: true },
+        },
+      },
+    });
+    if (
+      !existing ||
+      existing.deletedAt ||
+      existing.identity.deletedAt ||
+      !existing.identity.personalAccount
+    ) {
+      throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND" });
+    }
+    return externalAccountResponseSchema.parse({
+      accountId: existing.identity.personalAccount.id,
+      identityId: existing.identityId,
+      created: false,
+    });
   }
   @Post("accounts/external")
   async ensureExternalAccount(
@@ -367,6 +590,12 @@ export class BillingController {
           identityId: existing.identityId,
           created: true,
         };
+      }
+      if (existing) {
+        await tx.identityBinding.update({
+          where: { id: existing.id },
+          data: { issuer: null, subject: null },
+        });
       }
       const identity = await tx.identity.create({
         data: {
@@ -500,6 +729,35 @@ export class BillingController {
         productId,
         this.key(key),
         parse(reserveSchema, body),
+      ),
+    );
+  }
+  @Post("holds/:holdId/extend")
+  async extendHold(
+    @Headers("authorization") auth: string | undefined,
+    @Param("holdId") holdId: string,
+    @Body() body?: unknown,
+  ) {
+    const productId = await this.authorize(auth, "holds:write");
+    const parsedBody =
+      body === undefined ||
+      (typeof body === "object" &&
+        body !== null &&
+        Object.keys(body).length === 0)
+        ? {}
+        : parse(
+            z
+              .object({
+                extendSec: z.number().int().min(1).max(3600).optional(),
+              })
+              .strict(),
+            body,
+          );
+    return json(
+      await this.wallets.extendHold(
+        productId,
+        parse(z.uuid(), holdId),
+        parsedBody.extendSec,
       ),
     );
   }

@@ -31,6 +31,7 @@ export const walletSchema = z.object({
   productId: z.uuid(),
   balanceMilli: unsignedInteger,
   heldMilli: unsignedInteger,
+  availableMilli: unsignedInteger.optional(),
   debtMilli: unsignedInteger,
   buckets: z.array(creditBucketSchema).optional(),
 });
@@ -342,9 +343,58 @@ export const catalogPlansSchema = z.object({
 });
 export type CatalogPlans = z.infer<typeof catalogPlansSchema>;
 
+export const catalogCreditPackOfferSchema = z.object({
+  id: z.uuid(),
+  source: z.enum(["paddle", "polar", "revenuecat", "manual"]),
+  externalPriceId: z.string().nullable(),
+  amountMicros: unsignedInteger,
+  currency: z.string().length(3),
+  region: z.string().nullable(),
+});
+export type CatalogCreditPackOffer = z.infer<
+  typeof catalogCreditPackOfferSchema
+>;
+
+export const catalogCreditPackSchema = z.object({
+  id: z.uuid(),
+  code: z.string(),
+  creditsMilli: unsignedInteger,
+  validityDays: z.number().int().min(1),
+  display: z.record(z.string(), z.unknown()),
+  offers: z.array(catalogCreditPackOfferSchema),
+});
+export type CatalogCreditPack = z.infer<typeof catalogCreditPackSchema>;
+
+export const catalogCreditPacksSchema = z.object({
+  creditPacks: z.array(catalogCreditPackSchema),
+});
+export type CatalogCreditPacks = z.infer<typeof catalogCreditPacksSchema>;
+
+export const s2sSubscriptionSchema = z.object({
+  id: z.uuid(),
+  source: z.string(),
+  status: z.string(),
+  planCode: z.string(),
+  planName: z.string(),
+  planVersionId: z.uuid(),
+  currentPeriodStart: z.iso.datetime(),
+  currentPeriodEnd: z.iso.datetime(),
+  trialEndsAt: z.iso.datetime().nullable(),
+  cancelAtPeriodEnd: z.boolean(),
+});
+export type S2sSubscription = z.infer<typeof s2sSubscriptionSchema>;
+
+export const s2sSubscriptionsSchema = z.object({
+  subscriptions: z.array(s2sSubscriptionSchema),
+  planGrants: z.array(mePlanGrantSchema),
+});
+export type S2sSubscriptions = z.infer<typeof s2sSubscriptionsSchema>;
+
 export const PRODUCT_API_KEY_SCOPES = [
+  "catalog:read",
   "wallets:read",
   "entitlements:read",
+  "subscriptions:read",
   "usage:read",
   "holds:write",
   "credits:grant",
