@@ -18,6 +18,7 @@ export interface AdminFieldConfig {
   min?: number;
   max?: number;
   step?: number;
+  scale?: number;
   placeholder?: string;
   defaultValue?: string | number;
   enumKey?: string;
@@ -173,7 +174,13 @@ export function getFieldConfig(
     return { control: "number", min: 0, step: 1 };
   }
   if (field === "creditValueMicros") {
-    return { control: "number", min: 1, step: 1 };
+    return {
+      control: "number",
+      min: 0.000001,
+      step: 0.01,
+      defaultValue: 0.01,
+      scale: 1_000_000,
+    };
   }
   if (field === "per") {
     return { control: "number", min: 1, step: 1 };

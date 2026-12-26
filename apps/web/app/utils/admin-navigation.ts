@@ -22,6 +22,11 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
         icon: "i-lucide-layout-dashboard",
       },
       {
+        labelKey: "admin.nav.economy",
+        to: "/admin/economy",
+        icon: "i-lucide-coins",
+      },
+      {
         labelKey: "admin.nav.products",
         to: "/admin/products",
         icon: "i-lucide-package",

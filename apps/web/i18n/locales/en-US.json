@@ -139,6 +139,7 @@
     "secret": "Save this key: it is shown only once",
     "nav": {
       "overview": "Overview",
+      "economy": "Economy",
       "products": "Products",
       "plans": "Plans & Versions",
       "pricing": "Features & Pricing",
@@ -156,6 +157,29 @@
         "customers": "Customers",
         "operations": "Operations",
         "system": "System"
+      }
+    },
+    "economy": {
+      "title": "Economy Overview",
+      "info": "Unified view of plans, credit packs, credit rates, markups, and margins. Follow links to edit individual entities.",
+      "openProduct": "Open product",
+      "storefrontTitle": "Storefront (paid offerings)",
+      "storefrontInfo": "Subscription plans and credit packs sold to customers via Merchant of Record.",
+      "internalTitle": "Internal economy (credits & usage)",
+      "internalInfo": "Credit rates, markup policies, and fixed feature prices.",
+      "managePlans": "Manage plans",
+      "manageInProducts": "Manage in product",
+      "managePricing": "Manage pricing & rates",
+      "manageMargins": "Manage markups",
+      "stats": {
+        "plans": "Plans",
+        "creditPacks": "Credit packs",
+        "features": "Features",
+        "featuresBreakdown": "Fixed: {fixed}, metered: {metered}",
+        "creditRate": "Credit rate",
+        "creditRateHint": "Active version (USD)",
+        "margin": "Margin",
+        "cost": "Cost: {cost}"
       }
     },
     "overview": {
@@ -267,7 +291,7 @@
       "key": "Feature key",
       "pricing": "Pricing model",
       "version": "Version number",
-      "creditValueMicros": "Credit value, micro USD",
+      "creditValueMicros": "Credit value, USD",
       "productScope": "Plan products",
       "kind": "Kind",
       "planId": "Plan",
@@ -613,7 +637,7 @@
       "display": "JSON metadata for storefront display (title, description, etc.). Example: {'{'}\"title\":\"100 credits\",\"description\":\"One-time pack\"{'}'}.",
       "unit": "Base consumption measurement unit (e.g. request, token, second, image).",
       "per": "Number of units per specified price (e.g. 1 for a single request, or 1000 for 1k tokens).",
-      "creditValueMicros": "Value of 1 credit in US dollar micros ($1.00 = 1,000,000 micros).",
+      "creditValueMicros": "Value of 1 credit in US dollars (e.g., 0.01 = 1 cent; stored as micro-USD in DB).",
       "amountMilli": "Credit amount in milli-credits (e.g. 10000 = 10.0 credits).",
       "tiers": "JSON definition of tiered markup or discount brackets. Example: [{'{'}\"upTo\":10000,\"markupPercent\":20{'}'}].",
       "minChargeMilli": "Minimum charge threshold per single request in milli-credits.",

@@ -94,6 +94,8 @@ function initValues() {
         values[field] = Array.isArray(existing)
           ? existing.join(", ")
           : String(existing);
+      } else if (config.control === "number" && config.scale) {
+        values[field] = Number(existing) / config.scale;
       } else {
         values[field] = existing;
       }
@@ -288,11 +290,25 @@ function hasFieldHint(field: string): boolean {
 
 async function onSubmit() {
   formError.value = "";
+  const submitValues: Record<string, any> = { ...values };
+  for (const field of fields.value) {
+    const config = getFieldConfig(props.action, field);
+    if (
+      config.control === "number" &&
+      config.scale &&
+      submitValues[field] !== undefined &&
+      submitValues[field] !== ""
+    ) {
+      submitValues[field] = Math.round(
+        Number(submitValues[field]) * config.scale,
+      );
+    }
+  }
   if (props.mode === "create") {
     const success = await admin.executeAction(
       props.action,
       fields.value,
-      values,
+      submitValues,
     );
     if (success) {
       if (admin.secret) {
@@ -315,7 +331,7 @@ async function onSubmit() {
       props.action,
       id,
       fields.value,
-      values,
+      submitValues,
       extra,
     );
     if (success) {
