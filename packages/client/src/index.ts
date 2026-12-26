@@ -6,6 +6,7 @@ import {
   entitlementsSchema,
   usageSchema,
   gatewayCatalogSchema,
+  externalAccountResponseSchema,
 } from "@billing/contracts";
 export class BillingHttpError extends Error {
   constructor(
@@ -170,6 +171,20 @@ export class BillingClient {
         `/api/v1/s2s/usage/${encodeURIComponent(accountId)}${query}`,
         apiKey,
       ),
+    );
+  }
+  async ensureExternalAccount(
+    input: {
+      subject: string;
+      email?: string;
+      displayName?: string;
+      country?: string;
+      locale?: string;
+    },
+    apiKey: string,
+  ) {
+    return externalAccountResponseSchema.parse(
+      await this.read("/api/v1/s2s/accounts/external", apiKey, input),
     );
   }
   async health() {

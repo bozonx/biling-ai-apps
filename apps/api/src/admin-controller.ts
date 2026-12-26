@@ -1,4 +1,4 @@
-import type { Prisma } from "./generated/prisma/client.js";
+import { Prisma } from "./generated/prisma/client.js";
 import { tiersSchema } from "./metering.js";
 import { WalletService } from "./wallet.js";
 import {
@@ -399,23 +399,53 @@ export class AdminController {
   async accounts(
     @Headers("authorization") auth?: string,
     @Query("q") q?: string,
+    @Query("status") status?: string,
+    @Query("reviewFlag") reviewFlag?: string,
   ) {
     await this.staff.authorize(auth);
     const search = q?.trim();
     const isUuid = search ? id.safeParse(search).success : false;
+    const validStatus =
+      status === "active" || status === "suspended" || status === "deleted"
+        ? status
+        : undefined;
+    const validReviewFlag =
+      reviewFlag === "true" ? true : reviewFlag === "false" ? false : undefined;
     const rows = await this.db.billingAccount.findMany({
       take: 100,
       orderBy: { createdAt: "desc" },
-      where: search
-        ? {
-            OR: [
-              ...(isUuid ? [{ id: search }] : []),
-              { email: { contains: search, mode: "insensitive" } },
-              { externalRef: { contains: search, mode: "insensitive" } },
-            ],
-          }
-        : undefined,
+      where: {
+        ...(validStatus ? { status: validStatus } : {}),
+        ...(validReviewFlag !== undefined
+          ? { reviewFlag: validReviewFlag }
+          : {}),
+        ...(search
+          ? {
+              OR: [
+                ...(isUuid ? [{ id: search }] : []),
+                { email: { contains: search, mode: "insensitive" } },
+                { externalRef: { contains: search, mode: "insensitive" } },
+                {
+                  owner: {
+                    displayName: { contains: search, mode: "insensitive" },
+                  },
+                },
+                {
+                  owner: {
+                    bindings: {
+                      some: {
+                        deletedAt: null,
+                        subject: { contains: search, mode: "insensitive" },
+                      },
+                    },
+                  },
+                },
+              ],
+            }
+          : {}),
+      },
       include: {
+        owner: { select: { id: true, displayName: true } },
         wallets: {
           select: {
             productId: true,
@@ -430,6 +460,68 @@ export class AdminController {
     return json(rows);
   }
 
+  @Post("accounts")
+  async createAccount(
+    @Headers("authorization") auth: string | undefined,
+    @Body() body: unknown,
+  ) {
+    const actorIdentityId = await this.staff.authorize(auth, true);
+    const parsed = z
+      .object({
+        email: z.string().trim().email().max(320).nullable().optional(),
+        displayName: z.string().trim().max(120).nullable().optional(),
+        country: z
+          .string()
+          .trim()
+          .length(2)
+          .transform((v) => v.toUpperCase())
+          .nullable()
+          .optional(),
+        locale: z.string().trim().min(2).max(20).optional(),
+      })
+      .strict()
+      .safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    const input = parsed.data;
+    return json(
+      await this.db.$transaction(async (tx) => {
+        const identity = await tx.identity.create({
+          data: { displayName: input.displayName || null },
+        });
+        const account = await tx.billingAccount.create({
+          data: {
+            kind: "personal",
+            ownerIdentityId: identity.id,
+            personalOwnerId: identity.id,
+            email: input.email || null,
+            country: input.country || null,
+            locale: input.locale ?? "en-US",
+          },
+          include: {
+            owner: { select: { id: true, displayName: true } },
+            wallets: true,
+          },
+        });
+        await tx.adminAuditLog.create({
+          data: {
+            actorIdentityId,
+            action: "account.create",
+            targetType: "BillingAccount",
+            targetId: account.id,
+            after: {
+              kind: account.kind,
+              status: account.status,
+              locale: account.locale,
+            },
+          },
+        });
+        return account;
+      }),
+    );
+  }
+
   @Get("accounts/:id")
   async accountDetail(
     @Headers("authorization") auth: string | undefined,
@@ -442,16 +534,496 @@ export class AdminController {
     const account = await this.db.billingAccount.findUnique({
       where: { id: accountId },
       include: {
+        owner: {
+          include: {
+            bindings: {
+              where: { deletedAt: null },
+              select: {
+                id: true,
+                issuer: true,
+                subject: true,
+                createdAt: true,
+              },
+            },
+          },
+        },
         wallets: true,
         buckets: { take: 50, orderBy: { createdAt: "desc" } },
         operations: { take: 50, orderBy: { createdAt: "desc" } },
-        planGrants: { take: 50, orderBy: { createdAt: "desc" } },
+        planGrants: {
+          take: 50,
+          orderBy: { createdAt: "desc" },
+          include: {
+            plan: { select: { id: true, code: true, name: true } },
+            planVersion: {
+              select: {
+                id: true,
+                version: true,
+                plan: { select: { id: true, code: true, name: true } },
+              },
+            },
+          },
+        },
+        entitlementOverrides: { take: 50, orderBy: { createdAt: "desc" } },
+        limitOverrides: { take: 50, orderBy: { createdAt: "desc" } },
+        subscriptions: { take: 20, orderBy: { createdAt: "desc" } },
       },
     });
     if (!account) {
       throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND" });
     }
     return json(account);
+  }
+
+  @Post("accounts/:id")
+  async updateAccount(
+    @Headers("authorization") auth: string | undefined,
+    @Param("id") accountId: string,
+    @Body() body: unknown,
+  ) {
+    const actorIdentityId = await this.staff.authorize(auth, true);
+    if (!id.safeParse(accountId).success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    const parsed = z
+      .object({
+        status: z.enum(["active", "suspended"]).optional(),
+        reviewFlag: z.boolean().optional(),
+        email: z.string().trim().email().max(320).nullable().optional(),
+        displayName: z.string().trim().max(120).nullable().optional(),
+        country: z
+          .string()
+          .trim()
+          .length(2)
+          .transform((v) => v.toUpperCase())
+          .nullable()
+          .optional(),
+        locale: z.string().trim().min(2).max(20).optional(),
+      })
+      .strict()
+      .safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    const input = parsed.data;
+    return json(
+      await this.db.$transaction(async (tx) => {
+        const existing = await tx.billingAccount.findUnique({
+          where: { id: accountId },
+          include: { owner: true },
+        });
+        if (!existing) {
+          throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND" });
+        }
+        if (existing.status === "deleted") {
+          throw new ConflictException({ code: "ACCOUNT_DELETED" });
+        }
+        const updated = await tx.billingAccount.update({
+          where: { id: accountId },
+          data: {
+            ...(input.status !== undefined ? { status: input.status } : {}),
+            ...(input.reviewFlag !== undefined
+              ? { reviewFlag: input.reviewFlag }
+              : {}),
+            ...(input.email !== undefined
+              ? { email: input.email || null }
+              : {}),
+            ...(input.country !== undefined
+              ? { country: input.country || null }
+              : {}),
+            ...(input.locale !== undefined ? { locale: input.locale } : {}),
+          },
+        });
+        if (input.displayName !== undefined && existing.ownerIdentityId) {
+          await tx.identity.update({
+            where: { id: existing.ownerIdentityId },
+            data: { displayName: input.displayName || null },
+          });
+        }
+        await tx.adminAuditLog.create({
+          data: {
+            actorIdentityId,
+            action: "account.update",
+            targetType: "BillingAccount",
+            targetId: accountId,
+            before: {
+              status: existing.status,
+              reviewFlag: existing.reviewFlag,
+              locale: existing.locale,
+            },
+            after: {
+              status: updated.status,
+              reviewFlag: updated.reviewFlag,
+              locale: updated.locale,
+            },
+          },
+        });
+        return updated;
+      }),
+    );
+  }
+
+  @Post("accounts/:id/delete")
+  async deleteAccount(
+    @Headers("authorization") auth: string | undefined,
+    @Param("id") accountId: string,
+  ) {
+    const actorIdentityId = await this.staff.authorize(auth, true);
+    if (!id.safeParse(accountId).success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    return json(
+      await this.db.$transaction(async (tx) => {
+        const existing = await tx.billingAccount.findUnique({
+          where: { id: accountId },
+        });
+        if (!existing) {
+          throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND" });
+        }
+        if (existing.status === "deleted") {
+          return existing;
+        }
+        const now = new Date();
+        const updated = await tx.billingAccount.update({
+          where: { id: accountId },
+          data: {
+            status: "deleted",
+            email: null,
+            country: null,
+            reviewFlag: false,
+          },
+        });
+        if (existing.ownerIdentityId && existing.kind === "personal") {
+          await tx.identityBinding.updateMany({
+            where: { identityId: existing.ownerIdentityId, deletedAt: null },
+            data: { issuer: null, subject: null, deletedAt: now },
+          });
+          await tx.identity.update({
+            where: { id: existing.ownerIdentityId },
+            data: { displayName: null, deletedAt: now },
+          });
+        }
+        await tx.mailOutbox.deleteMany({ where: { accountId } });
+        await tx.billingWebhookEvent.updateMany({
+          where: { accountId },
+          data: { payload: Prisma.DbNull, payloadPurgedAt: now },
+        });
+        await tx.adminAuditLog.create({
+          data: {
+            actorIdentityId,
+            action: "account.delete",
+            targetType: "BillingAccount",
+            targetId: accountId,
+            before: { status: existing.status },
+            after: { status: "deleted" },
+          },
+        });
+        return updated;
+      }),
+    );
+  }
+
+  @Post("accounts/:id/plan-grants")
+  async createPlanGrant(
+    @Headers("authorization") auth: string | undefined,
+    @Param("id") accountId: string,
+    @Body() body: unknown,
+  ) {
+    const actorIdentityId = await this.staff.authorize(auth, true);
+    if (!id.safeParse(accountId).success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    const parsed = z
+      .object({
+        productId: id,
+        planVersionId: id,
+        source: z
+          .enum(["default", "referral", "promo", "manual", "beta"])
+          .default("manual"),
+        endsAt: z.iso.datetime().nullable().optional(),
+        reason: z.string().trim().max(500).nullable().optional(),
+      })
+      .strict()
+      .safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    const input = parsed.data;
+    return json(
+      await this.db.$transaction(async (tx) => {
+        const account = await tx.billingAccount.findUnique({
+          where: { id: accountId },
+        });
+        if (!account)
+          throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND" });
+        if (account.status === "deleted")
+          throw new ConflictException({ code: "ACCOUNT_DELETED" });
+        const grant = await tx.planGrant.create({
+          data: {
+            accountId,
+            productId: input.productId,
+            planVersionId: input.planVersionId,
+            source: input.source,
+            status: "active",
+            idempotencyKey: `admin:${crypto.randomUUID()}`,
+            startsAt: new Date(),
+            endsAt: input.endsAt ? new Date(input.endsAt) : null,
+          },
+        });
+        await tx.adminAuditLog.create({
+          data: {
+            actorIdentityId,
+            action: "planGrant.create",
+            targetType: "PlanGrant",
+            targetId: grant.id,
+            after: {
+              accountId,
+              productId: grant.productId,
+              planVersionId: grant.planVersionId,
+              source: grant.source,
+              ...(input.reason ? { reason: input.reason } : {}),
+            },
+          },
+        });
+        return grant;
+      }),
+    );
+  }
+
+  @Post("accounts/:id/plan-grants/:grantId/revoke")
+  async revokePlanGrant(
+    @Headers("authorization") auth: string | undefined,
+    @Param("id") accountId: string,
+    @Param("grantId") grantId: string,
+  ) {
+    const actorIdentityId = await this.staff.authorize(auth, true);
+    if (!id.safeParse(accountId).success || !id.safeParse(grantId).success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    return json(
+      await this.db.$transaction(async (tx) => {
+        const existing = await tx.planGrant.findFirst({
+          where: { id: grantId, accountId },
+        });
+        if (!existing) throw new NotFoundException({ code: "GRANT_NOT_FOUND" });
+        const updated = await tx.planGrant.update({
+          where: { id: grantId },
+          data: { status: "revoked" },
+        });
+        await tx.adminAuditLog.create({
+          data: {
+            actorIdentityId,
+            action: "planGrant.revoke",
+            targetType: "PlanGrant",
+            targetId: grantId,
+            before: { status: existing.status },
+            after: { status: "revoked" },
+          },
+        });
+        return updated;
+      }),
+    );
+  }
+
+  @Post("accounts/:id/entitlement-overrides")
+  async createEntitlementOverride(
+    @Headers("authorization") auth: string | undefined,
+    @Param("id") accountId: string,
+    @Body() body: unknown,
+  ) {
+    const actorIdentityId = await this.staff.authorize(auth, true);
+    if (!id.safeParse(accountId).success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    const parsed = z
+      .object({
+        productId: id,
+        key: z.string().trim().min(1).max(120),
+        value: z.union([z.boolean(), z.number(), z.string()]),
+        reason: z.string().trim().min(1).max(500),
+        expiresAt: z.iso.datetime().nullable().optional(),
+      })
+      .strict()
+      .safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    const input = parsed.data;
+    return json(
+      await this.db.$transaction(async (tx) => {
+        const account = await tx.billingAccount.findUnique({
+          where: { id: accountId },
+        });
+        if (!account)
+          throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND" });
+        const override = await tx.entitlementOverride.create({
+          data: {
+            accountId,
+            productId: input.productId,
+            key: input.key,
+            value: input.value,
+            reason: input.reason,
+            createdBy: actorIdentityId,
+            expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
+          },
+        });
+        await tx.adminAuditLog.create({
+          data: {
+            actorIdentityId,
+            action: "entitlementOverride.create",
+            targetType: "EntitlementOverride",
+            targetId: override.id,
+            after: {
+              accountId,
+              productId: override.productId,
+              key: override.key,
+              value: override.value,
+              reason: override.reason,
+            },
+          },
+        });
+        return override;
+      }),
+    );
+  }
+
+  @Post("accounts/:id/entitlement-overrides/:overrideId/revoke")
+  async revokeEntitlementOverride(
+    @Headers("authorization") auth: string | undefined,
+    @Param("id") accountId: string,
+    @Param("overrideId") overrideId: string,
+  ) {
+    const actorIdentityId = await this.staff.authorize(auth, true);
+    if (!id.safeParse(accountId).success || !id.safeParse(overrideId).success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    return json(
+      await this.db.$transaction(async (tx) => {
+        const existing = await tx.entitlementOverride.findFirst({
+          where: { id: overrideId, accountId },
+        });
+        if (!existing)
+          throw new NotFoundException({ code: "OVERRIDE_NOT_FOUND" });
+        const updated = await tx.entitlementOverride.update({
+          where: { id: overrideId },
+          data: { revokedAt: new Date() },
+        });
+        await tx.adminAuditLog.create({
+          data: {
+            actorIdentityId,
+            action: "entitlementOverride.revoke",
+            targetType: "EntitlementOverride",
+            targetId: overrideId,
+            before: { revokedAt: existing.revokedAt },
+            after: { revokedAt: updated.revokedAt },
+          },
+        });
+        return updated;
+      }),
+    );
+  }
+
+  @Post("accounts/:id/limit-overrides")
+  async createLimitOverride(
+    @Headers("authorization") auth: string | undefined,
+    @Param("id") accountId: string,
+    @Body() body: unknown,
+  ) {
+    const actorIdentityId = await this.staff.authorize(auth, true);
+    if (!id.safeParse(accountId).success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    const parsed = z
+      .object({
+        productId: id,
+        rule: z
+          .object({
+            scope: z.enum(["account", "actor"]),
+            window: z.enum(["minute", "hour", "day", "month"]),
+            meter: z.enum(["credits", "requests", "cost_nanos"]),
+            max: z.string().regex(/^(0|[1-9][0-9]{0,18})$/),
+            feature: z.string().optional(),
+          })
+          .strict(),
+        reason: z.string().trim().min(1).max(500),
+        expiresAt: z.iso.datetime().nullable().optional(),
+      })
+      .strict()
+      .safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    const input = parsed.data;
+    return json(
+      await this.db.$transaction(async (tx) => {
+        const account = await tx.billingAccount.findUnique({
+          where: { id: accountId },
+        });
+        if (!account)
+          throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND" });
+        const override = await tx.limitOverride.create({
+          data: {
+            accountId,
+            productId: input.productId,
+            rule: input.rule,
+            reason: input.reason,
+            createdBy: actorIdentityId,
+            expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
+          },
+        });
+        await tx.adminAuditLog.create({
+          data: {
+            actorIdentityId,
+            action: "limitOverride.create",
+            targetType: "LimitOverride",
+            targetId: override.id,
+            after: {
+              accountId,
+              productId: override.productId,
+              rule: override.rule,
+              reason: override.reason,
+            },
+          },
+        });
+        return override;
+      }),
+    );
+  }
+
+  @Post("accounts/:id/limit-overrides/:overrideId/revoke")
+  async revokeLimitOverride(
+    @Headers("authorization") auth: string | undefined,
+    @Param("id") accountId: string,
+    @Param("overrideId") overrideId: string,
+  ) {
+    const actorIdentityId = await this.staff.authorize(auth, true);
+    if (!id.safeParse(accountId).success || !id.safeParse(overrideId).success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    return json(
+      await this.db.$transaction(async (tx) => {
+        const existing = await tx.limitOverride.findFirst({
+          where: { id: overrideId, accountId },
+        });
+        if (!existing)
+          throw new NotFoundException({ code: "OVERRIDE_NOT_FOUND" });
+        const updated = await tx.limitOverride.update({
+          where: { id: overrideId },
+          data: { revokedAt: new Date() },
+        });
+        await tx.adminAuditLog.create({
+          data: {
+            actorIdentityId,
+            action: "limitOverride.revoke",
+            targetType: "LimitOverride",
+            targetId: overrideId,
+            before: { revokedAt: existing.revokedAt },
+            after: { revokedAt: updated.revokedAt },
+          },
+        });
+        return updated;
+      }),
+    );
   }
 
   @Get("audit")
@@ -547,7 +1119,7 @@ export class AdminController {
     @Param("id") staffId: string,
     @Body() body: unknown,
   ) {
-    const actorIdentityId = await this.staff.authorize(auth);
+    const actorIdentityId = await this.staff.authorize(auth, true);
     const parsedId = id.safeParse(staffId);
     if (!parsedId.success) {
       throw new BadRequestException({ code: "INVALID_STAFF_ID" });
@@ -610,6 +1182,10 @@ export class AdminController {
             action: "updateStaff",
             targetType: "staff",
             targetId,
+            before: {
+              displayName: existing.displayName,
+              roles: existing.staffRoles.map((r) => r.role),
+            },
             after: {
               displayName: updated.displayName,
               roles: updated.staffRoles.map((r) => r.role),

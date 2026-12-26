@@ -307,15 +307,38 @@ export const useAdminStore = defineStore("admin", () => {
     }
   }
 
-  async function fetchAccounts(q?: string) {
+  async function fetchAccounts(
+    q?: string,
+    filters?: { status?: string; reviewFlag?: string },
+  ) {
     if (!token.value) return [];
-    const query = q?.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
+    const params = new URLSearchParams();
+    if (q?.trim()) params.set("q", q.trim());
+    if (filters?.status && filters.status !== "all")
+      params.set("status", filters.status);
+    if (filters?.reviewFlag && filters.reviewFlag !== "all")
+      params.set("reviewFlag", filters.reviewFlag);
+    const qs = params.toString();
     return $fetch<Array<Record<string, unknown>>>(
-      `/api/v1/admin/accounts${query}`,
+      `/api/v1/admin/accounts${qs ? `?${qs}` : ""}`,
       {
         headers: { Authorization: `Bearer ${token.value}` },
       },
     );
+  }
+
+  async function createAccount(payload: {
+    email?: string | null;
+    displayName?: string | null;
+    country?: string | null;
+    locale?: string;
+  }) {
+    if (!token.value) return null;
+    return $fetch<Record<string, unknown>>("/api/v1/admin/accounts", {
+      method: "POST",
+      body: payload,
+      headers: { Authorization: `Bearer ${token.value}` },
+    });
   }
 
   async function fetchAccountDetail(accountId: string) {
@@ -323,6 +346,143 @@ export const useAdminStore = defineStore("admin", () => {
     return $fetch<Record<string, unknown>>(
       `/api/v1/admin/accounts/${encodeURIComponent(accountId)}`,
       {
+        headers: { Authorization: `Bearer ${token.value}` },
+      },
+    );
+  }
+
+  async function updateAccount(
+    accountId: string,
+    payload: {
+      status?: "active" | "suspended";
+      reviewFlag?: boolean;
+      email?: string | null;
+      displayName?: string | null;
+      country?: string | null;
+      locale?: string;
+    },
+  ) {
+    if (!token.value) return null;
+    return $fetch<Record<string, unknown>>(
+      `/api/v1/admin/accounts/${encodeURIComponent(accountId)}`,
+      {
+        method: "POST",
+        body: payload,
+        headers: { Authorization: `Bearer ${token.value}` },
+      },
+    );
+  }
+
+  async function deleteAccount(accountId: string) {
+    if (!token.value) return null;
+    return $fetch<Record<string, unknown>>(
+      `/api/v1/admin/accounts/${encodeURIComponent(accountId)}/delete`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token.value}` },
+      },
+    );
+  }
+
+  async function createPlanGrant(
+    accountId: string,
+    payload: {
+      productId: string;
+      planVersionId: string;
+      source?: string;
+      endsAt?: string | null;
+      reason?: string | null;
+    },
+  ) {
+    if (!token.value) return null;
+    return $fetch<Record<string, unknown>>(
+      `/api/v1/admin/accounts/${encodeURIComponent(accountId)}/plan-grants`,
+      {
+        method: "POST",
+        body: payload,
+        headers: { Authorization: `Bearer ${token.value}` },
+      },
+    );
+  }
+
+  async function revokePlanGrant(accountId: string, grantId: string) {
+    if (!token.value) return null;
+    return $fetch<Record<string, unknown>>(
+      `/api/v1/admin/accounts/${encodeURIComponent(accountId)}/plan-grants/${encodeURIComponent(grantId)}/revoke`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token.value}` },
+      },
+    );
+  }
+
+  async function createEntitlementOverride(
+    accountId: string,
+    payload: {
+      productId: string;
+      key: string;
+      value: boolean | number | string;
+      reason: string;
+      expiresAt?: string | null;
+    },
+  ) {
+    if (!token.value) return null;
+    return $fetch<Record<string, unknown>>(
+      `/api/v1/admin/accounts/${encodeURIComponent(accountId)}/entitlement-overrides`,
+      {
+        method: "POST",
+        body: payload,
+        headers: { Authorization: `Bearer ${token.value}` },
+      },
+    );
+  }
+
+  async function revokeEntitlementOverride(
+    accountId: string,
+    overrideId: string,
+  ) {
+    if (!token.value) return null;
+    return $fetch<Record<string, unknown>>(
+      `/api/v1/admin/accounts/${encodeURIComponent(accountId)}/entitlement-overrides/${encodeURIComponent(overrideId)}/revoke`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token.value}` },
+      },
+    );
+  }
+
+  async function createLimitOverride(
+    accountId: string,
+    payload: {
+      productId: string;
+      rule: {
+        scope: "account" | "actor";
+        window: "minute" | "hour" | "day" | "month";
+        meter: "credits" | "requests" | "cost_nanos";
+        max: string;
+        feature?: string;
+      };
+      reason: string;
+      expiresAt?: string | null;
+    },
+  ) {
+    if (!token.value) return null;
+    return $fetch<Record<string, unknown>>(
+      `/api/v1/admin/accounts/${encodeURIComponent(accountId)}/limit-overrides`,
+      {
+        method: "POST",
+        body: payload,
+        headers: { Authorization: `Bearer ${token.value}` },
+      },
+    );
+  }
+
+  async function revokeLimitOverride(accountId: string, overrideId: string) {
+    if (!token.value) return null;
+    return $fetch<Record<string, unknown>>(
+      `/api/v1/admin/accounts/${encodeURIComponent(accountId)}/limit-overrides/${encodeURIComponent(overrideId)}/revoke`,
+      {
+        method: "POST",
         headers: { Authorization: `Bearer ${token.value}` },
       },
     );
@@ -409,7 +569,16 @@ export const useAdminStore = defineStore("admin", () => {
     updateEntity,
     deleteEntity,
     fetchAccounts,
+    createAccount,
     fetchAccountDetail,
+    updateAccount,
+    deleteAccount,
+    createPlanGrant,
+    revokePlanGrant,
+    createEntitlementOverride,
+    revokeEntitlementOverride,
+    createLimitOverride,
+    revokeLimitOverride,
     fetchStaff,
     fetchStaffDetail,
     updateStaff,

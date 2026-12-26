@@ -10,12 +10,66 @@ const account = ref<Record<string, any> | null>(null);
 const loading = ref(false);
 const isGrantModalOpen = ref(false);
 
+const isEditModalOpen = ref(false);
+const editSaving = ref(false);
+const editError = ref<unknown>(null);
+const editForm = reactive({
+  status: "active" as "active" | "suspended",
+  reviewFlag: false,
+  displayName: "",
+  email: "",
+  country: "",
+  locale: "en-US",
+});
+
+const isDeleteConfirmOpen = ref(false);
+const deleteBusy = ref(false);
+
+const isPlanGrantModalOpen = ref(false);
+const planGrantSaving = ref(false);
+const planGrantForm = reactive({
+  productId: "",
+  planVersionId: "",
+  source: "manual",
+  reason: "",
+});
+
+const isEntitlementModalOpen = ref(false);
+const entitlementSaving = ref(false);
+const entitlementForm = reactive({
+  productId: "",
+  key: "",
+  value: "true",
+  reason: "",
+});
+
 useHead({
   title: () =>
     account.value?.email
       ? String(account.value.email)
       : `${t("admin.nav.accounts")} (${accountId.value.slice(0, 8)})`,
 });
+
+const products = computed(
+  () => (admin.catalog.products as Array<Record<string, any>>) ?? [],
+);
+const planVersions = computed(
+  () => (admin.catalog.planVersions as Array<Record<string, any>>) ?? [],
+);
+
+const productItems = computed(() =>
+  products.value.map((p) => ({
+    label: `${p.name} (${p.code})`,
+    value: String(p.id),
+  })),
+);
+
+const planVersionItems = computed(() =>
+  planVersions.value.map((v) => ({
+    label: `${v.plan?.code ?? v.planId} v${v.version}`,
+    value: String(v.id),
+  })),
+);
 
 async function loadAccount() {
   if (!admin.isAuthenticated || !accountId.value) return;
@@ -38,9 +92,113 @@ watch([() => admin.isAuthenticated, () => accountId.value], ([auth]) => {
 });
 
 function findProductLabel(productId: string): string {
-  const list = admin.catalog.products as Array<Record<string, any>> | undefined;
-  const p = list?.find((item) => item.id === productId);
+  const p = products.value.find((item) => item.id === productId);
   return p ? `${p.name} (${p.code})` : productId;
+}
+
+function openEditModal() {
+  if (!account.value) return;
+  editForm.status =
+    account.value.status === "suspended" ? "suspended" : "active";
+  editForm.reviewFlag = Boolean(account.value.reviewFlag);
+  editForm.displayName = account.value.owner?.displayName ?? "";
+  editForm.email = account.value.email ?? "";
+  editForm.country = account.value.country ?? "";
+  editForm.locale = account.value.locale ?? "en-US";
+  editError.value = null;
+  isEditModalOpen.value = true;
+}
+
+async function submitEdit() {
+  editSaving.value = true;
+  editError.value = null;
+  try {
+    await admin.updateAccount(accountId.value, {
+      status: editForm.status,
+      reviewFlag: editForm.reviewFlag,
+      displayName: editForm.displayName.trim() || null,
+      email: editForm.email.trim() || null,
+      country: editForm.country.trim() || null,
+      locale: editForm.locale,
+    });
+    isEditModalOpen.value = false;
+    await loadAccount();
+  } catch (err) {
+    editError.value = err;
+  } finally {
+    editSaving.value = false;
+  }
+}
+
+async function confirmDelete() {
+  deleteBusy.value = true;
+  try {
+    await admin.deleteAccount(accountId.value);
+    isDeleteConfirmOpen.value = false;
+    await loadAccount();
+  } finally {
+    deleteBusy.value = false;
+  }
+}
+
+async function submitPlanGrant() {
+  if (!planGrantForm.productId || !planGrantForm.planVersionId) return;
+  planGrantSaving.value = true;
+  try {
+    await admin.createPlanGrant(accountId.value, {
+      productId: planGrantForm.productId,
+      planVersionId: planGrantForm.planVersionId,
+      source: planGrantForm.source,
+      reason: planGrantForm.reason.trim() || null,
+    });
+    isPlanGrantModalOpen.value = false;
+    planGrantForm.reason = "";
+    await loadAccount();
+  } finally {
+    planGrantSaving.value = false;
+  }
+}
+
+async function revokeGrant(grantId: string) {
+  await admin.revokePlanGrant(accountId.value, grantId);
+  await loadAccount();
+}
+
+function parseOverrideValue(raw: string): boolean | number | string {
+  const trimmed = raw.trim();
+  if (trimmed === "true") return true;
+  if (trimmed === "false") return false;
+  if (/^-?\d+(\.\d+)?$/.test(trimmed)) return Number(trimmed);
+  return trimmed;
+}
+
+async function submitEntitlementOverride() {
+  if (
+    !entitlementForm.productId ||
+    !entitlementForm.key.trim() ||
+    !entitlementForm.reason.trim()
+  )
+    return;
+  entitlementSaving.value = true;
+  try {
+    await admin.createEntitlementOverride(accountId.value, {
+      productId: entitlementForm.productId,
+      key: entitlementForm.key.trim(),
+      value: parseOverrideValue(entitlementForm.value),
+      reason: entitlementForm.reason.trim(),
+    });
+    isEntitlementModalOpen.value = false;
+    entitlementForm.key = "";
+    entitlementForm.reason = "";
+    await loadAccount();
+  } finally {
+    entitlementSaving.value = false;
+  }
+}
+
+async function revokeOverride(overrideId: string) {
+  await admin.revokeEntitlementOverride(accountId.value, overrideId);
+  await loadAccount();
 }
 </script>
 
@@ -80,12 +238,22 @@ function findProductLabel(productId: string): string {
               <UIcon name="i-lucide-user" class="size-6" />
             </div>
             <div>
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-2">
                 <h1 class="text-xl font-bold tracking-tight">
-                  {{ account.email || t("admin.accounts.unnamedAccount") }}
+                  {{
+                    account.owner?.displayName ||
+                    account.email ||
+                    t("admin.accounts.unnamedAccount")
+                  }}
                 </h1>
                 <UBadge
-                  :color="account.status === 'active' ? 'success' : 'warning'"
+                  :color="
+                    account.status === 'active'
+                      ? 'success'
+                      : account.status === 'suspended'
+                        ? 'warning'
+                        : 'error'
+                  "
                   variant="subtle"
                   size="sm"
                 >
@@ -94,8 +262,22 @@ function findProductLabel(productId: string): string {
                 <UBadge color="neutral" variant="outline" size="sm">
                   {{ account.kind }}
                 </UBadge>
+                <UBadge
+                  v-if="account.reviewFlag"
+                  color="error"
+                  variant="subtle"
+                  size="sm"
+                >
+                  {{ t("admin.accounts.reviewFlag") }}
+                </UBadge>
               </div>
-              <div class="flex items-center gap-3 text-xs text-muted pt-1">
+              <div
+                class="flex flex-wrap items-center gap-3 text-xs text-muted pt-1"
+              >
+                <span v-if="account.email">{{ account.email }}</span>
+                <span v-if="account.country">· {{ account.country }}</span>
+                <span v-if="account.locale">· {{ account.locale }}</span>
+                <span>·</span>
                 <div class="flex items-center gap-1 font-mono">
                   <span>ID:</span>
                   <AppCopyValue :value="account.id" />
@@ -109,7 +291,19 @@ function findProductLabel(productId: string): string {
             </div>
           </div>
 
-          <div class="flex items-center gap-2">
+          <div
+            v-if="account.status !== 'deleted'"
+            class="flex flex-wrap items-center gap-2"
+          >
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="sm"
+              icon="i-lucide-pencil"
+              @click="openEditModal"
+            >
+              {{ t("common.edit") }}
+            </UButton>
             <UButton
               color="primary"
               size="sm"
@@ -118,8 +312,47 @@ function findProductLabel(productId: string): string {
             >
               {{ t("admin.accounts.grantCredits") }}
             </UButton>
+            <UButton
+              color="error"
+              variant="ghost"
+              size="sm"
+              icon="i-lucide-trash-2"
+              @click="isDeleteConfirmOpen = true"
+            >
+              {{ t("admin.accounts.anonymize") }}
+            </UButton>
           </div>
         </div>
+      </UCard>
+
+      <!-- Identity & Bindings -->
+      <UCard
+        v-if="account.owner?.bindings?.length"
+        :ui="{ body: 'p-0 overflow-x-auto' }"
+      >
+        <template #header>
+          <h2 class="font-semibold text-base">
+            {{ t("admin.accounts.identityBindings") }}
+          </h2>
+        </template>
+        <table class="w-full text-left text-sm">
+          <thead class="bg-muted/40 text-muted font-medium text-xs">
+            <tr>
+              <th class="px-4 py-3">{{ t("admin.accounts.issuer") }}</th>
+              <th class="px-4 py-3">{{ t("admin.accounts.subject") }}</th>
+              <th class="px-4 py-3">{{ t("admin.fields.createdAt") }}</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-default">
+            <tr v-for="b in account.owner.bindings" :key="b.id">
+              <td class="px-4 py-2.5 font-mono text-xs">{{ b.issuer }}</td>
+              <td class="px-4 py-2.5 font-mono text-xs">{{ b.subject }}</td>
+              <td class="px-4 py-2.5 text-xs">
+                <AppDateTime :value="String(b.createdAt)" />
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </UCard>
 
       <!-- Wallets -->
@@ -156,6 +389,201 @@ function findProductLabel(productId: string): string {
               </td>
               <td class="px-4 py-2.5 font-mono text-xs">
                 <AppCredits :milli="w.debtMilli" />
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </UCard>
+
+      <!-- Credit Buckets -->
+      <UCard :ui="{ body: 'p-0 overflow-x-auto' }">
+        <template #header>
+          <h2 class="font-semibold text-base">
+            {{ t("admin.accounts.buckets") }}
+          </h2>
+        </template>
+        <table class="w-full text-left text-sm">
+          <thead class="bg-muted/40 text-muted font-medium text-xs">
+            <tr>
+              <th class="px-4 py-3">{{ t("admin.fields.productId") }}</th>
+              <th class="px-4 py-3">{{ t("admin.fields.kind") }}</th>
+              <th class="px-4 py-3">{{ t("admin.accounts.remaining") }}</th>
+              <th class="px-4 py-3">{{ t("admin.accounts.granted") }}</th>
+              <th class="px-4 py-3">{{ t("admin.accounts.expiresAt") }}</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-default">
+            <tr v-if="!account.buckets?.length">
+              <td colspan="5" class="px-4 py-6 text-center text-muted text-sm">
+                {{ t("common.noData") }}
+              </td>
+            </tr>
+            <tr v-for="bucket in account.buckets" :key="bucket.id">
+              <td class="px-4 py-2.5 text-xs">
+                {{ findProductLabel(bucket.productId) }}
+              </td>
+              <td class="px-4 py-2.5 text-xs">
+                <UBadge color="neutral" variant="subtle" size="xs">
+                  {{ bucket.kind }}
+                </UBadge>
+              </td>
+              <td class="px-4 py-2.5 font-mono text-xs">
+                <AppCredits :milli="bucket.remainingMilli" />
+              </td>
+              <td class="px-4 py-2.5 font-mono text-xs text-muted">
+                <AppCredits :milli="bucket.grantedMilli" />
+              </td>
+              <td class="px-4 py-2.5 text-xs">
+                <AppDateTime
+                  v-if="bucket.expiresAt"
+                  :value="String(bucket.expiresAt)"
+                />
+                <span v-else class="text-muted">—</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </UCard>
+
+      <!-- Plan Grants -->
+      <UCard :ui="{ body: 'p-0 overflow-x-auto' }">
+        <template #header>
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="font-semibold text-base">
+              {{ t("admin.accounts.planGrants") }}
+            </h2>
+            <UButton
+              v-if="account.status !== 'deleted'"
+              size="xs"
+              color="primary"
+              variant="soft"
+              icon="i-lucide-plus"
+              @click="isPlanGrantModalOpen = true"
+            >
+              {{ t("admin.accounts.addPlanGrant") }}
+            </UButton>
+          </div>
+        </template>
+        <table class="w-full text-left text-sm">
+          <thead class="bg-muted/40 text-muted font-medium text-xs">
+            <tr>
+              <th class="px-4 py-3">{{ t("admin.fields.productId") }}</th>
+              <th class="px-4 py-3">{{ t("admin.accounts.plan") }}</th>
+              <th class="px-4 py-3">{{ t("admin.accounts.source") }}</th>
+              <th class="px-4 py-3">{{ t("admin.fields.status") }}</th>
+              <th class="px-4 py-3 text-right">
+                {{ t("admin.actionsColumn") }}
+              </th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-default">
+            <tr v-if="!account.planGrants?.length">
+              <td colspan="5" class="px-4 py-6 text-center text-muted text-sm">
+                {{ t("common.noData") }}
+              </td>
+            </tr>
+            <tr v-for="g in account.planGrants" :key="g.id">
+              <td class="px-4 py-2.5 text-xs">
+                {{ findProductLabel(g.productId) }}
+              </td>
+              <td class="px-4 py-2.5 text-xs font-medium">
+                {{
+                  g.planVersion?.plan?.name ||
+                  g.plan?.name ||
+                  g.planVersionId ||
+                  "—"
+                }}
+              </td>
+              <td class="px-4 py-2.5 text-xs">{{ g.source }}</td>
+              <td class="px-4 py-2.5 text-xs">
+                <UBadge
+                  :color="g.status === 'active' ? 'success' : 'neutral'"
+                  variant="subtle"
+                  size="xs"
+                >
+                  {{ g.status }}
+                </UBadge>
+              </td>
+              <td class="px-4 py-2.5 text-right">
+                <UButton
+                  v-if="g.status === 'active'"
+                  size="xs"
+                  color="error"
+                  variant="ghost"
+                  @click="revokeGrant(g.id)"
+                >
+                  {{ t("admin.accounts.revoke") }}
+                </UButton>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </UCard>
+
+      <!-- Entitlement Overrides -->
+      <UCard :ui="{ body: 'p-0 overflow-x-auto' }">
+        <template #header>
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="font-semibold text-base">
+              {{ t("admin.accounts.entitlementOverrides") }}
+            </h2>
+            <UButton
+              v-if="account.status !== 'deleted'"
+              size="xs"
+              color="primary"
+              variant="soft"
+              icon="i-lucide-plus"
+              @click="isEntitlementModalOpen = true"
+            >
+              {{ t("admin.accounts.addOverride") }}
+            </UButton>
+          </div>
+        </template>
+        <table class="w-full text-left text-sm">
+          <thead class="bg-muted/40 text-muted font-medium text-xs">
+            <tr>
+              <th class="px-4 py-3">{{ t("admin.fields.productId") }}</th>
+              <th class="px-4 py-3">{{ t("admin.fields.key") }}</th>
+              <th class="px-4 py-3">{{ t("admin.accounts.value") }}</th>
+              <th class="px-4 py-3">{{ t("admin.accounts.reason") }}</th>
+              <th class="px-4 py-3 text-right">
+                {{ t("admin.actionsColumn") }}
+              </th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-default">
+            <tr v-if="!account.entitlementOverrides?.length">
+              <td colspan="5" class="px-4 py-6 text-center text-muted text-sm">
+                {{ t("common.noData") }}
+              </td>
+            </tr>
+            <tr v-for="ov in account.entitlementOverrides" :key="ov.id">
+              <td class="px-4 py-2.5 text-xs">
+                {{ findProductLabel(ov.productId) }}
+              </td>
+              <td class="px-4 py-2.5 font-mono text-xs">{{ ov.key }}</td>
+              <td class="px-4 py-2.5 font-mono text-xs">
+                {{ JSON.stringify(ov.value) }}
+              </td>
+              <td class="px-4 py-2.5 text-xs text-muted">{{ ov.reason }}</td>
+              <td class="px-4 py-2.5 text-right">
+                <UBadge
+                  v-if="ov.revokedAt"
+                  color="neutral"
+                  variant="subtle"
+                  size="xs"
+                >
+                  {{ t("admin.accounts.revoked") }}
+                </UBadge>
+                <UButton
+                  v-else
+                  size="xs"
+                  color="error"
+                  variant="ghost"
+                  @click="revokeOverride(ov.id)"
+                >
+                  {{ t("admin.accounts.revoke") }}
+                </UButton>
               </td>
             </tr>
           </tbody>
@@ -213,6 +641,155 @@ function findProductLabel(productId: string): string {
         :account-id="account.id"
         :account-label="account.email || account.id"
         @success="loadAccount"
+      />
+
+      <AppModal
+        v-model:open="isEditModalOpen"
+        :title="t('admin.accounts.editAccount')"
+      >
+        <form class="space-y-4" @submit.prevent="submitEdit">
+          <UFormField :label="t('admin.fields.status')">
+            <USelect
+              v-model="editForm.status"
+              :items="['active', 'suspended']"
+              class="w-full"
+            />
+          </UFormField>
+          <UCheckbox
+            v-model="editForm.reviewFlag"
+            :label="t('admin.accounts.reviewFlag')"
+          />
+          <UFormField :label="t('admin.accounts.displayName')">
+            <UInput v-model="editForm.displayName" class="w-full" />
+          </UFormField>
+          <UFormField :label="t('admin.accounts.email')">
+            <UInput v-model="editForm.email" type="email" class="w-full" />
+          </UFormField>
+          <div class="grid grid-cols-2 gap-3">
+            <UFormField :label="t('admin.accounts.country')">
+              <UInput v-model="editForm.country" maxlength="2" class="w-full" />
+            </UFormField>
+            <UFormField :label="t('admin.accounts.locale')">
+              <USelect
+                v-model="editForm.locale"
+                :items="['en-US', 'ru']"
+                class="w-full"
+              />
+            </UFormField>
+          </div>
+          <UAlert
+            v-if="editError"
+            color="error"
+            variant="subtle"
+            :description="t(errorMessageKey(editError))"
+          />
+          <div class="flex justify-end gap-2 pt-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              @click="isEditModalOpen = false"
+            >
+              {{ t("common.cancel") }}
+            </UButton>
+            <UButton type="submit" color="primary" :loading="editSaving">
+              {{ t("common.save") }}
+            </UButton>
+          </div>
+        </form>
+      </AppModal>
+
+      <AppModal
+        v-model:open="isPlanGrantModalOpen"
+        :title="t('admin.accounts.addPlanGrant')"
+      >
+        <form class="space-y-4" @submit.prevent="submitPlanGrant">
+          <UFormField :label="t('admin.fields.productId')">
+            <USelect
+              v-model="planGrantForm.productId"
+              :items="productItems"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField :label="t('admin.accounts.plan')">
+            <USelect
+              v-model="planGrantForm.planVersionId"
+              :items="planVersionItems"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField :label="t('admin.accounts.source')">
+            <USelect
+              v-model="planGrantForm.source"
+              :items="['manual', 'beta', 'promo', 'referral', 'default']"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField :label="t('admin.accounts.reason')">
+            <UInput v-model="planGrantForm.reason" class="w-full" />
+          </UFormField>
+          <div class="flex justify-end gap-2 pt-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              @click="isPlanGrantModalOpen = false"
+            >
+              {{ t("common.cancel") }}
+            </UButton>
+            <UButton type="submit" color="primary" :loading="planGrantSaving">
+              {{ t("common.create") }}
+            </UButton>
+          </div>
+        </form>
+      </AppModal>
+
+      <AppModal
+        v-model:open="isEntitlementModalOpen"
+        :title="t('admin.accounts.addOverride')"
+      >
+        <form class="space-y-4" @submit.prevent="submitEntitlementOverride">
+          <UFormField :label="t('admin.fields.productId')">
+            <USelect
+              v-model="entitlementForm.productId"
+              :items="productItems"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField :label="t('admin.fields.key')">
+            <UInput
+              v-model="entitlementForm.key"
+              placeholder="ai.enabled"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField :label="t('admin.accounts.value')">
+            <UInput v-model="entitlementForm.value" class="w-full" />
+          </UFormField>
+          <UFormField :label="t('admin.accounts.reason')">
+            <UInput v-model="entitlementForm.reason" class="w-full" />
+          </UFormField>
+          <div class="flex justify-end gap-2 pt-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              @click="isEntitlementModalOpen = false"
+            >
+              {{ t("common.cancel") }}
+            </UButton>
+            <UButton type="submit" color="primary" :loading="entitlementSaving">
+              {{ t("common.create") }}
+            </UButton>
+          </div>
+        </form>
+      </AppModal>
+
+      <AppConfirmModal
+        v-model:open="isDeleteConfirmOpen"
+        :title="t('admin.accounts.anonymizeTitle')"
+        :description="t('admin.accounts.anonymizeDescription')"
+        :confirm-label="t('admin.accounts.anonymize')"
+        confirm-color="error"
+        :loading="deleteBusy"
+        @confirm="confirmDelete"
       />
     </div>
   </div>

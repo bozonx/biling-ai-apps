@@ -1,8 +1,27 @@
 <script setup lang="ts">
 const { t } = useI18n();
 useHead({ title: () => t("nav.dashboard") });
+const auth = useAuthStore();
 const wallet = useWalletStore();
 onMounted(() => void wallet.refresh());
+
+const productItems = computed(() =>
+  (auth.account?.products ?? []).map((p) => ({
+    label: `${p.productName} (${p.productCode})`,
+    value: p.productId,
+  })),
+);
+
+const selectedProduct = computed({
+  get: () => wallet.activeProductId ?? "",
+  set: (val: string) => {
+    if (val) wallet.selectProduct(val);
+  },
+});
+
+const entitlementEntries = computed(() =>
+  Object.entries(wallet.entitlements?.entitlements ?? {}),
+);
 
 const columns = computed(() => [
   { key: "kind", label: t("operations.kind") },
@@ -26,14 +45,23 @@ const columns = computed(() => [
       :description="t('dashboard.description')"
     >
       <template #actions>
-        <UButton
-          icon="i-lucide-refresh-cw"
-          color="neutral"
-          variant="outline"
-          :label="t('common.refresh')"
-          :loading="wallet.walletLoading || wallet.operationsLoading"
-          @click="wallet.refresh()"
-        />
+        <div class="flex items-center gap-2">
+          <USelect
+            v-if="productItems.length > 1"
+            v-model="selectedProduct"
+            :items="productItems"
+            size="sm"
+            class="w-48"
+          />
+          <UButton
+            icon="i-lucide-refresh-cw"
+            color="neutral"
+            variant="outline"
+            :label="t('common.refresh')"
+            :loading="wallet.walletLoading || wallet.operationsLoading"
+            @click="wallet.refresh()"
+          />
+        </div>
       </template>
     </AppPageHeader>
 
@@ -77,6 +105,64 @@ const columns = computed(() => [
       >
         <AppCredits :milli="wallet.wallet?.debtMilli" />
       </AppStatCard>
+    </div>
+
+    <div
+      v-if="wallet.wallet?.buckets?.length"
+      class="grid gap-6 lg:grid-cols-2"
+    >
+      <AppSection :title="t('dashboard.activeBuckets')">
+        <div class="divide-y divide-default text-sm">
+          <div
+            v-for="bucket in wallet.wallet.buckets"
+            :key="bucket.id"
+            class="flex items-center justify-between py-2.5"
+          >
+            <div class="flex items-center gap-2">
+              <UBadge color="neutral" variant="subtle" size="xs">
+                {{ bucket.kind }}
+              </UBadge>
+              <span v-if="bucket.expiresAt" class="text-xs text-muted">
+                {{ t("dashboard.expiresAt") }}
+                <AppDateTime :value="bucket.expiresAt" />
+              </span>
+            </div>
+            <AppCredits :milli="bucket.remainingMilli" class="font-mono" />
+          </div>
+        </div>
+      </AppSection>
+
+      <AppSection :title="t('dashboard.planAndEntitlements')">
+        <div
+          v-if="wallet.entitlements?.planGrants?.length"
+          class="flex flex-wrap gap-2 pb-3"
+        >
+          <UBadge
+            v-for="g in wallet.entitlements.planGrants"
+            :key="g.id"
+            color="primary"
+            variant="subtle"
+          >
+            {{ g.planName || g.planCode || g.source }}
+          </UBadge>
+        </div>
+        <div
+          v-if="entitlementEntries.length"
+          class="divide-y divide-default text-sm"
+        >
+          <div
+            v-for="[key, val] in entitlementEntries"
+            :key="key"
+            class="flex items-center justify-between py-2"
+          >
+            <span class="font-mono text-xs text-muted">{{ key }}</span>
+            <span class="font-mono text-xs font-medium">{{ String(val) }}</span>
+          </div>
+        </div>
+        <p v-else class="text-sm text-muted">
+          {{ t("dashboard.noEntitlements") }}
+        </p>
+      </AppSection>
     </div>
 
     <AppSection :title="t('dashboard.recentOperations')">

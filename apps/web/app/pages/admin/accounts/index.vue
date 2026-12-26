@@ -6,17 +6,44 @@ const admin = useAdminStore();
 useHead({ title: () => t("admin.nav.accounts") });
 
 const searchQuery = ref("");
+const statusFilter = ref("all");
+const reviewFlagFilter = ref("all");
 const accounts = ref<Array<Record<string, any>>>([]);
 const loading = ref(false);
 
 const isGrantModalOpen = ref(false);
 const grantTargetAccount = ref<Record<string, any> | null>(null);
 
+const isCreateModalOpen = ref(false);
+const createSaving = ref(false);
+const createError = ref<unknown>(null);
+const createForm = reactive({
+  displayName: "",
+  email: "",
+  country: "",
+  locale: "en-US",
+});
+
+const statusOptions = computed(() => [
+  { label: t("admin.accounts.filterAllStatuses"), value: "all" },
+  { label: "active", value: "active" },
+  { label: "suspended", value: "suspended" },
+  { label: "deleted", value: "deleted" },
+]);
+
+const reviewOptions = computed(() => [
+  { label: t("admin.accounts.filterAllReview"), value: "all" },
+  { label: t("admin.accounts.reviewOnly"), value: "true" },
+]);
+
 async function loadAccounts() {
   if (!admin.isAuthenticated) return;
   loading.value = true;
   try {
-    accounts.value = await admin.fetchAccounts(searchQuery.value);
+    accounts.value = await admin.fetchAccounts(searchQuery.value, {
+      status: statusFilter.value,
+      reviewFlag: reviewFlagFilter.value,
+    });
   } catch {
     accounts.value = [];
   } finally {
@@ -35,6 +62,10 @@ watch(
   },
 );
 
+watch([statusFilter, reviewFlagFilter], () => {
+  if (admin.isAuthenticated) void loadAccounts();
+});
+
 function findProductCode(productId: string): string {
   const list = admin.catalog.products as Array<Record<string, any>> | undefined;
   return list?.find((p) => p.id === productId)?.code ?? productId.slice(0, 8);
@@ -43,6 +74,29 @@ function findProductCode(productId: string): string {
 function openGrantModal(acc: Record<string, any>) {
   grantTargetAccount.value = acc;
   isGrantModalOpen.value = true;
+}
+
+async function submitCreateAccount() {
+  createSaving.value = true;
+  createError.value = null;
+  try {
+    await admin.createAccount({
+      displayName: createForm.displayName.trim() || null,
+      email: createForm.email.trim() || null,
+      country: createForm.country.trim() || null,
+      locale: createForm.locale || "en-US",
+    });
+    createForm.displayName = "";
+    createForm.email = "";
+    createForm.country = "";
+    createForm.locale = "en-US";
+    isCreateModalOpen.value = false;
+    await loadAccounts();
+  } catch (err) {
+    createError.value = err;
+  } finally {
+    createSaving.value = false;
+  }
 }
 </script>
 
@@ -56,27 +110,46 @@ function openGrantModal(acc: Record<string, any>) {
         :info="t('admin.accounts.info')"
       />
 
-      <form
-        class="flex items-center gap-2 shrink-0"
-        @submit.prevent="loadAccounts"
-      >
-        <UInput
-          v-model="searchQuery"
-          :placeholder="t('admin.accounts.searchPlaceholder')"
-          icon="i-lucide-search"
+      <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <USelect
+          v-model="statusFilter"
+          :items="statusOptions"
           size="sm"
-          class="w-64"
+          class="w-36"
         />
-        <UButton
-          type="submit"
-          color="neutral"
-          variant="outline"
+        <USelect
+          v-model="reviewFlagFilter"
+          :items="reviewOptions"
           size="sm"
-          :loading="loading"
+          class="w-36"
+        />
+        <form class="flex items-center gap-2" @submit.prevent="loadAccounts">
+          <UInput
+            v-model="searchQuery"
+            :placeholder="t('admin.accounts.searchPlaceholder')"
+            icon="i-lucide-search"
+            size="sm"
+            class="w-56"
+          />
+          <UButton
+            type="submit"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            :loading="loading"
+          >
+            {{ t("common.search") }}
+          </UButton>
+        </form>
+        <UButton
+          color="primary"
+          size="sm"
+          icon="i-lucide-user-plus"
+          @click="isCreateModalOpen = true"
         >
-          {{ t("common.search") }}
+          {{ t("admin.accounts.createAccount") }}
         </UButton>
-      </form>
+      </div>
     </div>
 
     <UCard :ui="{ body: 'p-0 overflow-x-auto' }">
@@ -111,6 +184,9 @@ function openGrantModal(acc: Record<string, any>) {
                 {{ t("admin.fields.id") }}
               </th>
               <th class="px-4 py-3 whitespace-nowrap">
+                {{ t("admin.accounts.displayName") }}
+              </th>
+              <th class="px-4 py-3 whitespace-nowrap">
                 {{ t("admin.accounts.email") }}
               </th>
               <th class="px-4 py-3 whitespace-nowrap">
@@ -129,7 +205,7 @@ function openGrantModal(acc: Record<string, any>) {
           </thead>
           <tbody class="divide-y divide-default">
             <tr v-if="accounts.length === 0">
-              <td colspan="6" class="px-4 py-8 text-center text-muted text-sm">
+              <td colspan="7" class="px-4 py-8 text-center text-muted text-sm">
                 {{ t("common.noData") }}
               </td>
             </tr>
@@ -152,23 +228,39 @@ function openGrantModal(acc: Record<string, any>) {
                 </NuxtLink>
               </td>
               <td class="px-4 py-2.5 text-xs">
+                <span v-if="acc.owner?.displayName">{{
+                  acc.owner.displayName
+                }}</span>
+                <span v-else class="text-muted">—</span>
+              </td>
+              <td class="px-4 py-2.5 text-xs">
                 <span v-if="acc.email">{{ acc.email }}</span>
                 <span v-else class="text-muted">—</span>
               </td>
               <td class="px-4 py-2.5 text-xs">
-                <UBadge
-                  :color="
-                    acc.status === 'active'
-                      ? 'success'
-                      : acc.status === 'suspended'
-                        ? 'warning'
-                        : 'error'
-                  "
-                  variant="subtle"
-                  size="xs"
-                >
-                  {{ acc.status }}
-                </UBadge>
+                <div class="flex items-center gap-1.5">
+                  <UBadge
+                    :color="
+                      acc.status === 'active'
+                        ? 'success'
+                        : acc.status === 'suspended'
+                          ? 'warning'
+                          : 'error'
+                    "
+                    variant="subtle"
+                    size="xs"
+                  >
+                    {{ acc.status }}
+                  </UBadge>
+                  <UBadge
+                    v-if="acc.reviewFlag"
+                    color="error"
+                    variant="outline"
+                    size="xs"
+                  >
+                    {{ t("admin.accounts.reviewFlag") }}
+                  </UBadge>
+                </div>
               </td>
               <td class="px-4 py-2.5 text-xs">
                 <div
@@ -198,6 +290,7 @@ function openGrantModal(acc: Record<string, any>) {
               <td class="px-4 py-2 text-right whitespace-nowrap">
                 <div class="flex items-center justify-end gap-1">
                   <UButton
+                    v-if="acc.status !== 'deleted'"
                     color="primary"
                     variant="soft"
                     size="xs"
@@ -229,5 +322,54 @@ function openGrantModal(acc: Record<string, any>) {
       :account-label="grantTargetAccount.email || grantTargetAccount.id"
       @success="loadAccounts"
     />
+
+    <AppModal
+      v-model:open="isCreateModalOpen"
+      :title="t('admin.accounts.createAccount')"
+    >
+      <form class="space-y-4" @submit.prevent="submitCreateAccount">
+        <UFormField :label="t('admin.accounts.displayName')">
+          <UInput v-model="createForm.displayName" class="w-full" />
+        </UFormField>
+        <UFormField :label="t('admin.accounts.email')">
+          <UInput v-model="createForm.email" type="email" class="w-full" />
+        </UFormField>
+        <div class="grid grid-cols-2 gap-3">
+          <UFormField :label="t('admin.accounts.country')">
+            <UInput
+              v-model="createForm.country"
+              maxlength="2"
+              placeholder="US"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField :label="t('admin.accounts.locale')">
+            <USelect
+              v-model="createForm.locale"
+              :items="['en-US', 'ru']"
+              class="w-full"
+            />
+          </UFormField>
+        </div>
+        <UAlert
+          v-if="createError"
+          color="error"
+          variant="subtle"
+          :description="t(errorMessageKey(createError))"
+        />
+        <div class="flex justify-end gap-2 pt-2">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            @click="isCreateModalOpen = false"
+          >
+            {{ t("common.cancel") }}
+          </UButton>
+          <UButton type="submit" color="primary" :loading="createSaving">
+            {{ t("common.create") }}
+          </UButton>
+        </div>
+      </form>
+    </AppModal>
   </div>
 </template>

@@ -17,7 +17,8 @@
     "delete": "Delete",
     "actions": "Actions",
     "close": "Close",
-    "search": "Search"
+    "search": "Search",
+    "loadMore": "Load more"
   },
   "nav": {
     "menu": "Menu",
@@ -53,7 +54,11 @@
   "dashboard": {
     "title": "Overview",
     "description": "Credit wallet status",
-    "recentOperations": "Recent operations"
+    "recentOperations": "Recent operations",
+    "activeBuckets": "Active credit buckets",
+    "expiresAt": "expires",
+    "planAndEntitlements": "Plan & entitlements",
+    "noEntitlements": "No active entitlements for this product."
   },
   "wallet": {
     "available": "Available",
@@ -94,9 +99,18 @@
       "description": "Current sign-in details",
       "details": "Details",
       "signInMethod": "Sign-in method",
+      "status": "Status",
       "accountId": "Account ID",
       "productId": "Product ID",
       "signOutDescription": "End the session in this browser."
+    },
+    "profile": {
+      "title": "Profile",
+      "displayName": "Display name",
+      "email": "Email",
+      "country": "Country (ISO-2)",
+      "locale": "Notification language",
+      "saved": "Profile saved"
     }
   },
   "errors": {
@@ -433,8 +447,11 @@
     },
     "accounts": {
       "info": "Customer billing accounts: inspect product wallets, credit operation history, and grant manual credits.",
-      "searchPlaceholder": "Search by email or UUID...",
+      "searchPlaceholder": "Search by name, email, subject, or UUID...",
       "email": "Email",
+      "displayName": "Name",
+      "country": "Country (ISO-2)",
+      "locale": "Locale",
       "wallets": "Wallets",
       "grantCredits": "Grant credits",
       "grantCreditsTitle": "Grant manual credits",
@@ -447,7 +464,33 @@
       "debt": "Debt",
       "operations": "Recent operations",
       "balanceAfter": "Balance after",
-      "operationKey": "Operation key"
+      "operationKey": "Operation key",
+      "filterAllStatuses": "All statuses",
+      "filterAllReview": "All accounts",
+      "reviewOnly": "Flagged for review",
+      "reviewFlag": "Review",
+      "createAccount": "Create account",
+      "editAccount": "Edit account",
+      "anonymize": "Anonymize",
+      "anonymizeTitle": "Anonymize account?",
+      "anonymizeDescription": "The account will be marked as deleted and email, country, display name, and external bindings will be cleared. The financial ledger remains anonymized.",
+      "identityBindings": "External bindings (Identity)",
+      "issuer": "Issuer",
+      "subject": "Subject",
+      "buckets": "Credit buckets",
+      "remaining": "Remaining",
+      "granted": "Granted",
+      "expiresAt": "Expires at",
+      "planGrants": "Plan grants",
+      "addPlanGrant": "Add plan grant",
+      "plan": "Plan",
+      "source": "Source",
+      "revoke": "Revoke",
+      "revoked": "Revoked",
+      "entitlementOverrides": "Entitlement overrides",
+      "addOverride": "Add override",
+      "value": "Value",
+      "reason": "Reason"
     },
     "staff": {
       "info": "Staff members with access to the billing admin panel and their roles.",

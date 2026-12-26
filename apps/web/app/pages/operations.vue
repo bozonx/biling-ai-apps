@@ -73,5 +73,16 @@ const columns = computed(() => [
         /></template>
       </AppDataTable>
     </UCard>
+
+    <div v-if="wallet.operationsHasMore" class="flex justify-center">
+      <UButton
+        color="neutral"
+        variant="outline"
+        :loading="wallet.operationsLoadingMore"
+        @click="wallet.loadMoreOperations()"
+      >
+        {{ t("common.loadMore") }}
+      </UButton>
+    </div>
   </div>
 </template>

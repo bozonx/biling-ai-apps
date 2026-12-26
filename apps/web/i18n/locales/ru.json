@@ -17,7 +17,8 @@
     "delete": "Удалить",
     "actions": "Действия",
     "close": "Закрыть",
-    "search": "Поиск"
+    "search": "Поиск",
+    "loadMore": "Загрузить ещё"
   },
   "nav": {
     "menu": "Меню",
@@ -53,7 +54,11 @@
   "dashboard": {
     "title": "Обзор",
     "description": "Состояние кошелька кредитов",
-    "recentOperations": "Последние операции"
+    "recentOperations": "Последние операции",
+    "activeBuckets": "Активные партии кредитов",
+    "expiresAt": "истекает",
+    "planAndEntitlements": "Тариф и права",
+    "noEntitlements": "Нет активных прав для этого продукта."
   },
   "wallet": {
     "available": "Доступно",
@@ -94,9 +99,18 @@
       "description": "Данные текущего входа",
       "details": "Сведения",
       "signInMethod": "Способ входа",
+      "status": "Статус",
       "accountId": "ID аккаунта",
       "productId": "ID продукта",
       "signOutDescription": "Завершить сеанс в этом браузере."
+    },
+    "profile": {
+      "title": "Профиль",
+      "displayName": "Имя",
+      "email": "Email",
+      "country": "Страна (ISO-2)",
+      "locale": "Язык уведомлений",
+      "saved": "Профиль сохранён"
     }
   },
   "errors": {
@@ -433,8 +447,11 @@
     },
     "accounts": {
       "info": "Список биллинг-аккаунтов клиентов: просмотр кошельков по продуктам, история кредитных операций и ручное начисление кредитов.",
-      "searchPlaceholder": "Поиск по email или UUID...",
+      "searchPlaceholder": "Поиск по имени, email, subject или UUID...",
       "email": "Email",
+      "displayName": "Имя",
+      "country": "Страна (ISO-2)",
+      "locale": "Язык",
       "wallets": "Кошельки",
       "grantCredits": "Начислить кредиты",
       "grantCreditsTitle": "Ручное начисление кредитов",
@@ -447,7 +464,33 @@
       "debt": "Долг",
       "operations": "Последние операции",
       "balanceAfter": "Баланс после",
-      "operationKey": "Ключ операции"
+      "operationKey": "Ключ операции",
+      "filterAllStatuses": "Все статусы",
+      "filterAllReview": "Все аккаунты",
+      "reviewOnly": "На проверке",
+      "reviewFlag": "На проверке",
+      "createAccount": "Создать аккаунт",
+      "editAccount": "Редактировать аккаунт",
+      "anonymize": "Обезличить",
+      "anonymizeTitle": "Обезличить аккаунт?",
+      "anonymizeDescription": "Аккаунт будет помечен как удалённый, email, страна, имя и внешние привязки будут очищены. Финансовый журнал сохранится обезличенным.",
+      "identityBindings": "Внешние привязки (Identity)",
+      "issuer": "Issuer",
+      "subject": "Subject",
+      "buckets": "Партии кредитов (Buckets)",
+      "remaining": "Остаток",
+      "granted": "Выдано",
+      "expiresAt": "Сгорает",
+      "planGrants": "Выданные тарифы (Plan Grants)",
+      "addPlanGrant": "Выдать тариф",
+      "plan": "Тариф",
+      "source": "Источник",
+      "revoke": "Отозвать",
+      "revoked": "Отозван",
+      "entitlementOverrides": "Переопределения прав (Overrides)",
+      "addOverride": "Добавить override",
+      "value": "Значение",
+      "reason": "Причина"
     },
     "staff": {
       "info": "Сотрудники с доступом в панель управления биллингом и их роли.",

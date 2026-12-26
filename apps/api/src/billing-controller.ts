@@ -18,6 +18,7 @@ import {
   walletSchema,
   operationsSchema,
   gatewayCatalogSchema,
+  externalAccountResponseSchema,
 } from "@billing/contracts";
 import { z } from "zod";
 import { Database } from "./database.js";
@@ -203,6 +204,93 @@ export class BillingController {
         ),
       ),
     );
+  }
+  @Post("accounts/external")
+  async ensureExternalAccount(
+    @Headers("authorization") auth: string | undefined,
+    @Body() body: unknown,
+  ) {
+    const productId = await this.authorize(auth, "accounts:write");
+    const input = parse(
+      z
+        .object({
+          subject: z.string().trim().min(1).max(200),
+          email: z.string().trim().email().max(320).optional(),
+          displayName: z.string().trim().min(1).max(120).optional(),
+          country: z
+            .string()
+            .trim()
+            .length(2)
+            .transform((v) => v.toUpperCase())
+            .optional(),
+          locale: z.string().trim().min(2).max(20).optional(),
+        })
+        .strict(),
+      body,
+    );
+    const issuer = `product:${productId}`;
+    const result = await this.db.$transaction(async (tx) => {
+      const existing = await tx.identityBinding.findUnique({
+        where: { issuer_subject: { issuer, subject: input.subject } },
+        include: {
+          identity: {
+            include: { personalAccount: true },
+          },
+        },
+      });
+      if (existing && !existing.deletedAt && !existing.identity.deletedAt) {
+        if (existing.identity.personalAccount) {
+          return {
+            accountId: existing.identity.personalAccount.id,
+            identityId: existing.identityId,
+            created: false,
+          };
+        }
+        const account = await tx.billingAccount.create({
+          data: {
+            kind: "personal",
+            ownerIdentityId: existing.identityId,
+            personalOwnerId: existing.identityId,
+            email: input.email ?? null,
+            country: input.country ?? null,
+            locale: input.locale ?? "en-US",
+          },
+        });
+        return {
+          accountId: account.id,
+          identityId: existing.identityId,
+          created: true,
+        };
+      }
+      const identity = await tx.identity.create({
+        data: {
+          displayName: input.displayName ?? null,
+        },
+      });
+      await tx.identityBinding.create({
+        data: {
+          identityId: identity.id,
+          issuer,
+          subject: input.subject,
+        },
+      });
+      const account = await tx.billingAccount.create({
+        data: {
+          kind: "personal",
+          ownerIdentityId: identity.id,
+          personalOwnerId: identity.id,
+          email: input.email ?? null,
+          country: input.country ?? null,
+          locale: input.locale ?? "en-US",
+        },
+      });
+      return {
+        accountId: account.id,
+        identityId: identity.id,
+        created: true,
+      };
+    });
+    return externalAccountResponseSchema.parse(result);
   }
   @Post("credits/grant")
   async grant(

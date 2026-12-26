@@ -209,6 +209,10 @@ export class WalletService {
   ) {
     return this.db.$transaction(async (tx) => {
       await this.lock(tx, input.accountId, productId);
+      const account = await tx.billingAccount.findUniqueOrThrow({
+        where: { id: input.accountId },
+      });
+      if (account.status === "deleted") fail("ACCOUNT_INACTIVE");
       await this.expireBuckets(tx, input.accountId, productId);
       await accrueGrants(tx, input.accountId, productId);
       const wallet = await this.expireBuckets(tx, input.accountId, productId);

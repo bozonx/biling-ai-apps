@@ -16,12 +16,23 @@ export const estimateResponseSchema = z.object({
   creditsMilli: unsignedInteger,
 });
 
+export const creditBucketSchema = z.object({
+  id: z.uuid(),
+  kind: z.string(),
+  grantedMilli: unsignedInteger,
+  remainingMilli: unsignedInteger,
+  expiresAt: z.iso.datetime().nullable(),
+  createdAt: z.iso.datetime(),
+});
+export type CreditBucketInfo = z.infer<typeof creditBucketSchema>;
+
 export const walletSchema = z.object({
   accountId: z.uuid(),
   productId: z.uuid(),
   balanceMilli: unsignedInteger,
   heldMilli: unsignedInteger,
   debtMilli: unsignedInteger,
+  buckets: z.array(creditBucketSchema).optional(),
 });
 export const operationSchema = z.object({
   id: z.uuid(),
@@ -33,13 +44,58 @@ export const operationSchema = z.object({
 });
 export const operationsSchema = z.array(operationSchema);
 
+export const accountProductWalletSchema = z.object({
+  productId: z.uuid(),
+  productCode: z.string(),
+  productName: z.string(),
+  balanceMilli: unsignedInteger,
+  heldMilli: unsignedInteger,
+  debtMilli: unsignedInteger,
+});
+export type AccountProductWallet = z.infer<typeof accountProductWalletSchema>;
+
 export const accountContextSchema = z.object({
   accountId: z.uuid(),
   productId: z.uuid(),
+  email: z.string().nullable().optional(),
+  displayName: z.string().nullable().optional(),
+  country: z.string().nullable().optional(),
+  locale: z.string().optional(),
+  status: z.enum(["active", "suspended", "deleted"]).optional(),
+  products: z.array(accountProductWalletSchema).optional(),
 });
 export type AccountContext = z.infer<typeof accountContextSchema>;
 export type Wallet = z.infer<typeof walletSchema>;
 export type Operation = z.infer<typeof operationSchema>;
+
+export const mePlanGrantSchema = z.object({
+  id: z.uuid(),
+  source: z.string(),
+  status: z.string(),
+  planCode: z.string().nullable(),
+  planName: z.string().nullable(),
+  startsAt: z.iso.datetime(),
+  endsAt: z.iso.datetime().nullable(),
+});
+export type MePlanGrant = z.infer<typeof mePlanGrantSchema>;
+
+export const meEntitlementsSchema = z.object({
+  entitlements: z.record(
+    z.string(),
+    z.union([z.boolean(), z.number(), z.string()]),
+  ),
+  planGrants: z.array(mePlanGrantSchema),
+});
+export type MeEntitlements = z.infer<typeof meEntitlementsSchema>;
+
+export const externalAccountResponseSchema = z.object({
+  accountId: z.uuid(),
+  identityId: z.uuid(),
+  created: z.boolean(),
+});
+export type ExternalAccountResponse = z.infer<
+  typeof externalAccountResponseSchema
+>;
 
 export const holdSchema = z.object({
   id: z.uuid(),
@@ -250,6 +306,7 @@ export const PRODUCT_API_KEY_SCOPES = [
   "usage:read",
   "holds:write",
   "credits:grant",
+  "accounts:write",
 ] as const;
 export const productApiKeyScopeSchema = z.enum(PRODUCT_API_KEY_SCOPES);
 export type ProductApiKeyScope = z.infer<typeof productApiKeyScopeSchema>;

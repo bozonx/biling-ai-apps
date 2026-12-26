@@ -84,6 +84,21 @@ export const useAuthStore = defineStore("auth", () => {
     writeMethod("dev");
   }
 
+  async function updateProfile(payload: {
+    displayName?: string | null;
+    email?: string | null;
+    country?: string | null;
+    locale?: string;
+  }) {
+    const updated = await useApi().request(
+      "/me/profile",
+      accountContextSchema,
+      { method: "POST", body: payload },
+    );
+    account.value = updated;
+    return updated;
+  }
+
   async function signOut() {
     generation.value++;
     restoreError.value = null;
@@ -103,6 +118,7 @@ export const useAuthStore = defineStore("auth", () => {
     isSignedIn,
     resolve,
     signInDev,
+    updateProfile,
     signOut,
   };
 });
