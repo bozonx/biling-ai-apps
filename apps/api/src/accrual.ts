@@ -29,7 +29,7 @@ export async function accrueGrants(
   const subscriptions = await tx.subscription.findMany({
     where: {
       accountId,
-      status: "active",
+      status: { in: ["active", "trialing"] },
       endedAt: null,
       currentPeriodStart: { lte: now },
       currentPeriodEnd: { gt: now },
@@ -37,7 +37,7 @@ export async function accrueGrants(
     include: {
       planVersion: { include: { plan: true } },
       payments: {
-        where: { status: "succeeded", refundedMicros: 0n },
+        where: { status: { in: ["succeeded", "partially_refunded"] } },
       },
     },
   });
@@ -46,28 +46,44 @@ export async function accrueGrants(
       ...grant,
       sourceType: "plan_grant" as const,
       keyPrefix: "grant",
+      bucketKind: "plan" as const,
+      isTrial: false,
       quantity: 1,
     })),
     ...subscriptions
-      .filter((subscription) =>
-        subscription.payments.some(
+      .filter((subscription) => {
+        if (subscription.status === "trialing") {
+          const trialEnd =
+            subscription.trialEndsAt ?? subscription.currentPeriodEnd;
+          return trialEnd > now;
+        }
+        return subscription.payments.some(
           (payment) =>
             payment.accountId === accountId &&
             payment.planVersionId === subscription.planVersionId &&
+            payment.refundedMicros < payment.grossMicros &&
             payment.periodStart &&
             payment.periodStart <= subscription.currentPeriodStart &&
             payment.periodEnd &&
             payment.periodEnd >= subscription.currentPeriodEnd,
-        ),
-      )
+        );
+      })
       .map((subscription) => ({
         id: subscription.id,
         planVersion: subscription.planVersion,
         planId: null,
         startsAt: subscription.currentPeriodStart,
-        endsAt: subscription.currentPeriodEnd,
+        endsAt:
+          subscription.status === "trialing"
+            ? (subscription.trialEndsAt ?? subscription.currentPeriodEnd)
+            : subscription.currentPeriodEnd,
         sourceType: "subscription" as const,
-        keyPrefix: "sub",
+        keyPrefix: subscription.status === "trialing" ? "sub:trial" : "sub",
+        bucketKind:
+          subscription.status === "trialing"
+            ? ("trial" as const)
+            : ("plan" as const),
+        isTrial: subscription.status === "trialing",
         quantity: subscription.quantity,
       })),
   ];
@@ -91,6 +107,7 @@ export async function accrueGrants(
     if (
       !version ||
       !version.publishedAt ||
+      version.revokedAt ||
       version.effectiveFrom > now ||
       !version.plan.productScope.includes(product.code)
     )
@@ -127,13 +144,12 @@ export async function accrueGrants(
     );
     const end = grant.endsAt && grant.endsAt < fullEnd ? grant.endsAt : fullEnd;
     if (!nextAccrualAt || end < nextAccrualAt) nextAccrualAt = end;
-    if (
-      !version.creditGrants ||
-      typeof version.creditGrants !== "object" ||
-      Array.isArray(version.creditGrants)
-    )
+    const rawGrants = grant.isTrial
+      ? version.trialCreditGrants
+      : version.creditGrants;
+    if (!rawGrants || typeof rawGrants !== "object" || Array.isArray(rawGrants))
       throw new ConflictException({ code: "INVALID_ACCRUAL_CONFIGURATION" });
-    const values = version.creditGrants as Record<string, unknown>;
+    const values = rawGrants as Record<string, unknown>;
     const value = values[product.code];
     if (value === undefined || value === 0 || value === "0") continue;
     if (
@@ -141,11 +157,12 @@ export async function accrueGrants(
       !(typeof value === "number" && Number.isSafeInteger(value) && value > 0)
     )
       throw new ConflictException({ code: "INVALID_ACCRUAL_CONFIGURATION" });
-    const amount =
-      (BigInt(value as string | number) *
-        BigInt(grant.quantity) *
-        BigInt(end.getTime() - start.getTime())) /
-      BigInt(fullEnd.getTime() - start.getTime());
+    const amount = grant.isTrial
+      ? BigInt(value as string | number) * BigInt(grant.quantity)
+      : (BigInt(value as string | number) *
+          BigInt(grant.quantity) *
+          BigInt(end.getTime() - start.getTime())) /
+        BigInt(fullEnd.getTime() - start.getTime());
     if (amount === 0n) continue;
     const operationKey = `accrual:${grant.keyPrefix}:${grant.id}:${start.toISOString()}:${version.id}`;
     if (
@@ -184,7 +201,7 @@ export async function accrueGrants(
       data: {
         accountId,
         productId,
-        kind: "plan",
+        kind: grant.bucketKind,
         grantedMilli: amount,
         remainingMilli: available,
         expiresAt: end,

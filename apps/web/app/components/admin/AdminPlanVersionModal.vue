@@ -14,6 +14,7 @@ interface CustomEntitlementRow {
 
 interface ProductVersionDraft {
   credits: number | undefined;
+  trialCredits: number | undefined;
   knownEntitlements: Record<string, string>;
   customEntitlements: CustomEntitlementRow[];
   limits: LimitRuleRow[];
@@ -23,6 +24,7 @@ const props = defineProps<{
   planId: string;
   productScope: string[];
   nextVersion: number;
+  editVersionId?: string | null;
   initialData?: Record<string, any> | null;
 }>();
 
@@ -118,6 +120,10 @@ function initForm() {
   creditGrantIntervalCount.value = Number(src?.creditGrantIntervalCount) || 1;
 
   const srcGrants = (src?.creditGrants ?? {}) as Record<string, unknown>;
+  const srcTrialGrants = (src?.trialCreditGrants ?? {}) as Record<
+    string,
+    unknown
+  >;
   const srcEntitlements = (src?.entitlements ?? {}) as Record<
     string,
     Record<string, unknown>
@@ -132,6 +138,13 @@ function initForm() {
     const credits =
       rawMilli !== undefined && rawMilli !== null && rawMilli !== ""
         ? Number(rawMilli) / 1000
+        : undefined;
+    const rawTrialMilli = srcTrialGrants[code];
+    const trialCredits =
+      rawTrialMilli !== undefined &&
+      rawTrialMilli !== null &&
+      rawTrialMilli !== ""
+        ? Number(rawTrialMilli) / 1000
         : undefined;
 
     const knownKeys = getEntitlementKeysForProduct(code);
@@ -170,6 +183,7 @@ function initForm() {
 
     drafts[code] = {
       credits: Number.isFinite(credits) ? credits : undefined,
+      trialCredits: Number.isFinite(trialCredits) ? trialCredits : undefined,
       knownEntitlements,
       customEntitlements,
       limits: productLimits,
@@ -223,6 +237,7 @@ async function onSubmit() {
 
   try {
     const creditGrants: Record<string, string> = {};
+    const trialCreditGrants: Record<string, string> = {};
     const entitlements: Record<
       string,
       Record<string, boolean | number | string>
@@ -251,6 +266,17 @@ async function onSubmit() {
         creditGrants[code] = String(Math.round(Number(draft.credits) * 1000));
       }
 
+      if (
+        draft.trialCredits !== undefined &&
+        draft.trialCredits !== null &&
+        Number.isFinite(Number(draft.trialCredits)) &&
+        Number(draft.trialCredits) > 0
+      ) {
+        trialCreditGrants[code] = String(
+          Math.round(Number(draft.trialCredits) * 1000),
+        );
+      }
+
       const productEnts: Record<string, boolean | number | string> = {};
       const knownKeys = getEntitlementKeysForProduct(code);
       for (const ek of knownKeys) {
@@ -259,9 +285,9 @@ async function onSubmit() {
         if (!rawVal || rawVal === "__unset__") continue;
         if (ek.type === "bool") {
           productEnts[k] = rawVal === "true";
-        } else if (ek.type === "number") {
+        } else if (ek.type === "int") {
           const num = Number(rawVal);
-          if (!Number.isNaN(num)) productEnts[k] = num;
+          if (Number.isSafeInteger(num) && num >= 0) productEnts[k] = num;
         } else {
           productEnts[k] = rawVal;
         }
@@ -309,32 +335,56 @@ async function onSubmit() {
       }
     }
 
-    const payload = {
-      planId: props.planId,
-      version: Number(props.nextVersion),
-      creditGrants,
-      limits,
-      entitlements,
-      creditGrantInterval: creditGrantInterval.value,
-      creditGrantIntervalCount: Math.max(
-        1,
-        Math.min(120, Math.round(Number(creditGrantIntervalCount.value) || 1)),
-      ),
-    };
-
-    const success = await admin.executeAction(
-      "version",
-      [
-        "planId",
-        "version",
-        "creditGrants",
-        "limits",
-        "entitlements",
-        "creditGrantInterval",
-        "creditGrantIntervalCount",
-      ],
-      payload,
+    const intervalCount = Math.max(
+      1,
+      Math.min(120, Math.round(Number(creditGrantIntervalCount.value) || 1)),
     );
+
+    const success = props.editVersionId
+      ? await admin.executeAction(
+          "updateVersion",
+          [
+            "id",
+            "creditGrants",
+            "trialCreditGrants",
+            "limits",
+            "entitlements",
+            "creditGrantInterval",
+            "creditGrantIntervalCount",
+          ],
+          {
+            id: props.editVersionId,
+            creditGrants,
+            trialCreditGrants,
+            limits,
+            entitlements,
+            creditGrantInterval: creditGrantInterval.value,
+            creditGrantIntervalCount: intervalCount,
+          },
+        )
+      : await admin.executeAction(
+          "version",
+          [
+            "planId",
+            "version",
+            "creditGrants",
+            "trialCreditGrants",
+            "limits",
+            "entitlements",
+            "creditGrantInterval",
+            "creditGrantIntervalCount",
+          ],
+          {
+            planId: props.planId,
+            version: Number(props.nextVersion),
+            creditGrants,
+            trialCreditGrants,
+            limits,
+            entitlements,
+            creditGrantInterval: creditGrantInterval.value,
+            creditGrantIntervalCount: intervalCount,
+          },
+        );
 
     if (!success) {
       formError.value = admin.error ? t(admin.error) : t("admin.failed");
@@ -343,23 +393,20 @@ async function onSubmit() {
     }
 
     if (publishImmediately.value) {
-      const created = (
-        admin.catalog.versions as Array<Record<string, any>> | undefined
-      )?.find(
-        (v) =>
-          v.planId === props.planId &&
-          Number(v.version) === Number(props.nextVersion),
-      );
-      if (created?.id) {
-        await admin.executeAction(
-          "publish",
-          ["target", "id", "effectiveFrom"],
-          {
-            target: "version",
-            id: created.id,
-            effectiveFrom: new Date(Date.now() + 2000).toISOString(),
-          },
-        );
+      const targetId =
+        props.editVersionId ??
+        (
+          admin.catalog.versions as Array<Record<string, any>> | undefined
+        )?.find(
+          (v) =>
+            v.planId === props.planId &&
+            Number(v.version) === Number(props.nextVersion),
+        )?.id;
+      if (targetId) {
+        await admin.executeAction("publish", ["target", "id"], {
+          target: "version",
+          id: targetId,
+        });
       }
     }
 
@@ -427,17 +474,30 @@ async function onSubmit() {
 
         <template v-if="drafts[code]">
           <!-- Credits -->
-          <UFormField
-            :label="t('admin.planDetail.creditsPerPeriod')"
-            :help="t('admin.planDetail.creditsPerPeriodHelp')"
-          >
-            <AppNumberInput
-              v-model="drafts[code]!.credits"
-              :min="0"
-              :step="1"
-              placeholder="500"
-            />
-          </UFormField>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <UFormField
+              :label="t('admin.planDetail.creditsPerPeriod')"
+              :help="t('admin.planDetail.creditsPerPeriodHelp')"
+            >
+              <AppNumberInput
+                v-model="drafts[code]!.credits"
+                :min="0"
+                :step="1"
+                placeholder="500"
+              />
+            </UFormField>
+            <UFormField
+              :label="t('admin.planDetail.trialCredits')"
+              :help="t('admin.planDetail.trialCreditsHelp')"
+            >
+              <AppNumberInput
+                v-model="drafts[code]!.trialCredits"
+                :min="0"
+                :step="1"
+                placeholder="0"
+              />
+            </UFormField>
+          </div>
 
           <!-- Entitlements -->
           <div class="space-y-2.5">
@@ -487,7 +547,7 @@ async function onSubmit() {
                 <UInput
                   v-else
                   v-model="drafts[code]!.knownEntitlements[ek.key]"
-                  :type="ek.type === 'number' ? 'number' : 'text'"
+                  :type="ek.type === 'int' ? 'number' : 'text'"
                   :placeholder="t('admin.planDetail.entitlementUnset')"
                   class="w-full"
                 />
@@ -656,7 +716,7 @@ async function onSubmit() {
           {{ t("common.cancel") }}
         </UButton>
         <UButton type="submit" color="primary" :loading="isSubmitting">
-          {{ t("common.create") }}
+          {{ editVersionId ? t("common.save") : t("common.create") }}
         </UButton>
       </div>
     </form>

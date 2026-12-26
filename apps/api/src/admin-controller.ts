@@ -131,7 +131,7 @@ const actionSchema = z.discriminatedUnion("action", [
     action: z.literal("publish"),
     target: z.enum(["version", "rate", "modelPrice", "markup", "price"]),
     id,
-    effectiveFrom: z.iso.datetime(),
+    effectiveFrom: z.iso.datetime().optional(),
   }),
   z.object({ action: z.literal("revokeVersion"), id }),
 
@@ -204,20 +204,124 @@ const actionSchema = z.discriminatedUnion("action", [
     code: name,
     name,
     productScope: z.array(name).min(1),
-    kind: z.enum(["base", "addon"]),
+    kind: z.enum(["base", "addon", "bundle"]),
+    visibility: z.enum(["public", "unlisted", "archived"]).default("public"),
+    sortOrder: z.number().int().min(0).default(0),
+    display: z.record(z.string(), z.unknown()).optional(),
   }),
   z.object({
     action: z.literal("version"),
     planId: id,
     version: z.number().int().positive(),
-    creditGrants: z.record(z.string(), amount),
+    creditGrants: z.record(z.string(), amount).default({}),
+    trialCreditGrants: z.record(z.string(), amount).default({}),
+    quotas: z.record(z.string(), z.record(z.string(), amount)).default({}),
     limits: z.record(z.string(), z.array(limitRule)).default({}),
-    entitlements: z.record(
-      z.string(),
-      z.record(z.string(), z.union([z.boolean(), z.number(), z.string()])),
-    ),
+    entitlements: z
+      .record(
+        z.string(),
+        z.record(z.string(), z.union([z.boolean(), z.number(), z.string()])),
+      )
+      .default({}),
+    rules: z.record(z.string(), z.unknown()).default({}),
+    requiresBasePlanId: id.nullable().optional(),
     creditGrantInterval: z.enum(["day", "week", "month", "year"]),
     creditGrantIntervalCount: z.number().int().min(1).max(120),
+  }),
+  z.object({
+    action: z.literal("updateVersion"),
+    id,
+    creditGrants: z.record(z.string(), amount).optional(),
+    trialCreditGrants: z.record(z.string(), amount).optional(),
+    quotas: z.record(z.string(), z.record(z.string(), amount)).optional(),
+    limits: z.record(z.string(), z.array(limitRule)).optional(),
+    entitlements: z
+      .record(
+        z.string(),
+        z.record(z.string(), z.union([z.boolean(), z.number(), z.string()])),
+      )
+      .optional(),
+    rules: z.record(z.string(), z.unknown()).optional(),
+    requiresBasePlanId: id.nullable().optional(),
+    creditGrantInterval: z.enum(["day", "week", "month", "year"]).optional(),
+    creditGrantIntervalCount: z.number().int().min(1).max(120).optional(),
+  }),
+  z.object({
+    action: z.literal("offer"),
+    planVersionId: id,
+    source: z.enum(["paddle", "polar", "revenuecat", "manual"]),
+    interval: z.enum(["day", "week", "month", "year"]),
+    intervalCount: z.number().int().min(1).max(120).default(1),
+    trialDays: z.number().int().min(0).max(365).default(0),
+    externalPriceId: z.string().trim().min(1).max(200).nullable().optional(),
+    amountMicros: z
+      .string()
+      .regex(/^(0|[1-9][0-9]{0,18})$/)
+      .refine((value) => BigInt(value) <= 9223372036854775807n),
+    currency: z
+      .string()
+      .trim()
+      .length(3)
+      .transform((value) => value.toUpperCase()),
+    region: z.string().trim().min(1).max(32).nullable().optional(),
+    isActive: z.boolean().default(true),
+  }),
+  z.object({
+    action: z.literal("updateOffer"),
+    id,
+    source: z.enum(["paddle", "polar", "revenuecat", "manual"]).optional(),
+    interval: z.enum(["day", "week", "month", "year"]).optional(),
+    intervalCount: z.number().int().min(1).max(120).optional(),
+    trialDays: z.number().int().min(0).max(365).optional(),
+    externalPriceId: z.string().trim().min(1).max(200).nullable().optional(),
+    amountMicros: z
+      .string()
+      .regex(/^(0|[1-9][0-9]{0,18})$/)
+      .refine((value) => BigInt(value) <= 9223372036854775807n)
+      .optional(),
+    currency: z
+      .string()
+      .trim()
+      .length(3)
+      .transform((value) => value.toUpperCase())
+      .optional(),
+    region: z.string().trim().min(1).max(32).nullable().optional(),
+    isActive: z.boolean().optional(),
+  }),
+  z.object({
+    action: z.literal("creditPackOffer"),
+    creditPackId: id,
+    source: z.enum(["paddle", "polar", "revenuecat", "manual"]),
+    externalPriceId: z.string().trim().min(1).max(200).nullable().optional(),
+    amountMicros: z
+      .string()
+      .regex(/^(0|[1-9][0-9]{0,18})$/)
+      .refine((value) => BigInt(value) <= 9223372036854775807n),
+    currency: z
+      .string()
+      .trim()
+      .length(3)
+      .transform((value) => value.toUpperCase()),
+    region: z.string().trim().min(1).max(32).nullable().optional(),
+    isActive: z.boolean().default(true),
+  }),
+  z.object({
+    action: z.literal("updateCreditPackOffer"),
+    id,
+    externalPriceId: z.string().trim().min(1).max(200).nullable().optional(),
+    amountMicros: z
+      .string()
+      .regex(/^(0|[1-9][0-9]{0,18})$/)
+      .refine((value) => BigInt(value) <= 9223372036854775807n)
+      .optional(),
+    currency: z
+      .string()
+      .trim()
+      .length(3)
+      .transform((value) => value.toUpperCase())
+      .optional(),
+    region: z.string().trim().min(1).max(32).nullable().optional(),
+    isActive: z.boolean().optional(),
   }),
   z.object({
     action: z.literal("key"),
@@ -239,8 +343,11 @@ const actionSchema = z.discriminatedUnion("action", [
     action: z.literal("updatePlan"),
     id,
     name: name.optional(),
-    kind: z.enum(["base", "addon"]).optional(),
+    kind: z.enum(["base", "addon", "bundle"]).optional(),
     productScope: z.array(name).min(1).optional(),
+    visibility: z.enum(["public", "unlisted", "archived"]).optional(),
+    sortOrder: z.number().int().min(0).optional(),
+    display: z.record(z.string(), z.unknown()).optional(),
   }),
   z.object({
     action: z.literal("updateFeature"),
@@ -321,6 +428,8 @@ const actionSchema = z.discriminatedUnion("action", [
       "markup",
       "modelPrice",
       "version",
+      "offer",
+      "creditPackOffer",
       "limitPolicy",
       "entitlementKey",
       "creditPack",
@@ -736,10 +845,13 @@ export class AdminController {
     const parsed = z
       .object({
         productId: id,
-        planVersionId: id,
+        planId: id.nullable().optional(),
+        planVersionId: id.nullable().optional(),
         source: z
           .enum(["default", "referral", "promo", "manual", "beta"])
           .default("manual"),
+        sourceId: z.string().trim().max(200).nullable().optional(),
+        idempotencyKey: z.string().trim().min(1).max(200).optional(),
         endsAt: z.iso.datetime().nullable().optional(),
         reason: z.string().trim().max(500).nullable().optional(),
       })
@@ -749,23 +861,66 @@ export class AdminController {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
     const input = parsed.data;
+    const isDefault = input.source === "default";
+    if (isDefault && (!input.planId || input.planVersionId)) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    if (!isDefault && (!input.planVersionId || input.planId)) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    const idempotencyKey =
+      input.idempotencyKey ??
+      (isDefault ? `default:${accountId}` : `admin:${crypto.randomUUID()}`);
     return json(
       await this.db.$transaction(async (tx) => {
-        const account = await tx.billingAccount.findUnique({
-          where: { id: accountId },
-        });
+        const [account, product] = await Promise.all([
+          tx.billingAccount.findUnique({ where: { id: accountId } }),
+          tx.product.findUnique({ where: { id: input.productId } }),
+        ]);
         if (!account)
           throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND" });
         if (account.status === "deleted")
           throw new ConflictException({ code: "ACCOUNT_DELETED" });
+        if (!product)
+          throw new NotFoundException({ code: "PRODUCT_NOT_FOUND" });
+
+        if (isDefault) {
+          const plan = await tx.plan.findUnique({
+            where: { id: input.planId! },
+          });
+          if (!plan) throw new NotFoundException({ code: "PLAN_NOT_FOUND" });
+          if (!plan.productScope.includes(product.code)) {
+            throw new BadRequestException({
+              code: "PLAN_PRODUCT_SCOPE_MISMATCH",
+            });
+          }
+        } else {
+          const version = await tx.planVersion.findUnique({
+            where: { id: input.planVersionId! },
+            include: { plan: true },
+          });
+          if (!version)
+            throw new NotFoundException({ code: "PLAN_VERSION_NOT_FOUND" });
+          if (!version.publishedAt || version.revokedAt) {
+            throw new ConflictException({ code: "PLAN_VERSION_NOT_ACTIVE" });
+          }
+          if (!version.plan.productScope.includes(product.code)) {
+            throw new BadRequestException({
+              code: "PLAN_PRODUCT_SCOPE_MISMATCH",
+            });
+          }
+        }
+
         const grant = await tx.planGrant.create({
           data: {
             accountId,
             productId: input.productId,
-            planVersionId: input.planVersionId,
+            planId: isDefault ? input.planId! : null,
+            planVersionId: isDefault ? null : input.planVersionId!,
             source: input.source,
+            sourceId: input.sourceId ?? null,
             status: "active",
-            idempotencyKey: `admin:${crypto.randomUUID()}`,
+            idempotencyKey,
             startsAt: new Date(),
             endsAt: input.endsAt ? new Date(input.endsAt) : null,
           },
@@ -779,6 +934,7 @@ export class AdminController {
             after: {
               accountId,
               productId: grant.productId,
+              planId: grant.planId,
               planVersionId: grant.planVersionId,
               source: grant.source,
               ...(input.reason ? { reason: input.reason } : {}),
@@ -1217,6 +1373,7 @@ export class AdminController {
       rates,
       plans,
       versions,
+      offers,
       keys,
       aiModels,
       modelPrices,
@@ -1227,14 +1384,19 @@ export class AdminController {
       entitlementKeys,
       quotaKeys,
       creditPacks,
+      creditPackOffers,
       webhookEndpoints,
     ] = await Promise.all([
       this.db.product.findMany({ take: 500, orderBy: { createdAt: "desc" } }),
       this.db.productFeature.findMany({ take: 500 }),
       this.db.featurePrice.findMany({ take: 500 }),
       this.db.creditRateVersion.findMany({ take: 500 }),
-      this.db.plan.findMany({ take: 500 }),
+      this.db.plan.findMany({
+        take: 500,
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
+      }),
       this.db.planVersion.findMany({ take: 500 }),
+      this.db.offer.findMany({ take: 500, orderBy: { createdAt: "desc" } }),
       this.db.productApiKey.findMany({
         take: 500,
         select: {
@@ -1283,6 +1445,10 @@ export class AdminController {
         take: 200,
         orderBy: { code: "asc" },
       }),
+      this.db.creditPackOffer.findMany({
+        take: 500,
+        orderBy: { createdAt: "desc" },
+      }),
       this.db.productWebhookEndpoint.findMany({
         take: 200,
         orderBy: { createdAt: "desc" },
@@ -1304,6 +1470,7 @@ export class AdminController {
       rates,
       plans,
       versions,
+      offers,
       keys,
       aiModels,
       modelPrices,
@@ -1314,6 +1481,7 @@ export class AdminController {
       entitlementKeys,
       quotaKeys,
       creditPacks,
+      creditPackOffers,
       webhookEndpoints,
     });
   }
@@ -1452,15 +1620,32 @@ export class AdminController {
           });
           break;
         case "publish": {
+          const effectiveFrom = input.effectiveFrom
+            ? new Date(input.effectiveFrom)
+            : now;
           const args = {
             where: { id: input.id, publishedAt: null },
             data: {
               publishedAt: now,
-              effectiveFrom: new Date(input.effectiveFrom),
+              effectiveFrom,
             },
           };
           if (input.target !== "modelPrice" && args.data.effectiveFrom < now)
             throw new BadRequestException({ code: "INVALID_EFFECTIVE_FROM" });
+          if (input.target === "version") {
+            const draft = await tx.planVersion.findUnique({
+              where: { id: input.id },
+            });
+            if (draft && !draft.publishedAt) {
+              await this.validatePlanVersionPayload(tx, draft.planId, {
+                creditGrants: draft.creditGrants,
+                trialCreditGrants: draft.trialCreditGrants,
+                quotas: draft.quotas,
+                limits: draft.limits,
+                entitlements: draft.entitlements,
+              });
+            }
+          }
           const rows =
             input.target === "version"
               ? await tx.planVersion.updateMany(args)
@@ -1674,17 +1859,154 @@ export class AdminController {
               name: input.name,
               productScope: input.productScope,
               kind: input.kind,
+              visibility: input.visibility,
+              sortOrder: input.sortOrder,
+              ...(input.display !== undefined
+                ? { display: input.display as Prisma.InputJsonValue }
+                : {}),
             },
           });
           break;
         case "version": {
-          const { action: _, ...data } = input;
+          const { action: _, rules, ...data } = input;
           void _;
+          await this.validatePlanVersionPayload(tx, input.planId, data);
           result = await tx.planVersion.create({
-            data: { ...data, effectiveFrom: now },
+            data: {
+              ...data,
+              rules: rules as Prisma.InputJsonValue,
+              effectiveFrom: now,
+            },
           });
           break;
         }
+        case "updateVersion": {
+          const existing = await tx.planVersion.findUnique({
+            where: { id: input.id },
+          });
+          if (!existing) {
+            throw new NotFoundException({ code: "PLAN_VERSION_NOT_FOUND" });
+          }
+          if (existing.publishedAt) {
+            throw new ConflictException({ code: "VERSION_NOT_DRAFT" });
+          }
+          await this.validatePlanVersionPayload(tx, existing.planId, {
+            creditGrants: input.creditGrants ?? existing.creditGrants,
+            trialCreditGrants:
+              input.trialCreditGrants ?? existing.trialCreditGrants,
+            quotas: input.quotas ?? existing.quotas,
+            limits: input.limits ?? existing.limits,
+            entitlements: input.entitlements ?? existing.entitlements,
+          });
+          result = await tx.planVersion.update({
+            where: { id: input.id },
+            data: {
+              ...(input.creditGrants !== undefined
+                ? { creditGrants: input.creditGrants }
+                : {}),
+              ...(input.trialCreditGrants !== undefined
+                ? { trialCreditGrants: input.trialCreditGrants }
+                : {}),
+              ...(input.quotas !== undefined ? { quotas: input.quotas } : {}),
+              ...(input.limits !== undefined ? { limits: input.limits } : {}),
+              ...(input.entitlements !== undefined
+                ? { entitlements: input.entitlements }
+                : {}),
+              ...(input.rules !== undefined
+                ? { rules: input.rules as Prisma.InputJsonValue }
+                : {}),
+              ...(input.requiresBasePlanId !== undefined
+                ? { requiresBasePlanId: input.requiresBasePlanId }
+                : {}),
+              ...(input.creditGrantInterval !== undefined
+                ? { creditGrantInterval: input.creditGrantInterval }
+                : {}),
+              ...(input.creditGrantIntervalCount !== undefined
+                ? { creditGrantIntervalCount: input.creditGrantIntervalCount }
+                : {}),
+            },
+          });
+          break;
+        }
+        case "offer":
+          result = await tx.offer.create({
+            data: {
+              planVersionId: input.planVersionId,
+              source: input.source,
+              interval: input.interval,
+              intervalCount: input.intervalCount,
+              trialDays: input.trialDays,
+              externalPriceId: input.externalPriceId ?? null,
+              amountMicros: BigInt(input.amountMicros),
+              currency: input.currency,
+              region: input.region ?? null,
+              isActive: input.isActive,
+            },
+          });
+          break;
+        case "updateOffer":
+          result = await tx.offer.update({
+            where: { id: input.id },
+            data: {
+              ...(input.source !== undefined ? { source: input.source } : {}),
+              ...(input.interval !== undefined
+                ? { interval: input.interval }
+                : {}),
+              ...(input.intervalCount !== undefined
+                ? { intervalCount: input.intervalCount }
+                : {}),
+              ...(input.trialDays !== undefined
+                ? { trialDays: input.trialDays }
+                : {}),
+              ...(input.externalPriceId !== undefined
+                ? { externalPriceId: input.externalPriceId }
+                : {}),
+              ...(input.amountMicros !== undefined
+                ? { amountMicros: BigInt(input.amountMicros) }
+                : {}),
+              ...(input.currency !== undefined
+                ? { currency: input.currency }
+                : {}),
+              ...(input.region !== undefined ? { region: input.region } : {}),
+              ...(input.isActive !== undefined
+                ? { isActive: input.isActive }
+                : {}),
+            },
+          });
+          break;
+        case "creditPackOffer":
+          result = await tx.creditPackOffer.create({
+            data: {
+              creditPackId: input.creditPackId,
+              source: input.source,
+              externalPriceId: input.externalPriceId ?? null,
+              amountMicros: BigInt(input.amountMicros),
+              currency: input.currency,
+              region: input.region ?? null,
+              isActive: input.isActive,
+            },
+          });
+          break;
+        case "updateCreditPackOffer":
+          result = await tx.creditPackOffer.update({
+            where: { id: input.id },
+            data: {
+              ...(input.externalPriceId !== undefined
+                ? { externalPriceId: input.externalPriceId }
+                : {}),
+              ...(input.amountMicros !== undefined
+                ? { amountMicros: BigInt(input.amountMicros) }
+                : {}),
+              ...(input.currency !== undefined
+                ? { currency: input.currency }
+                : {}),
+              ...(input.region !== undefined ? { region: input.region } : {}),
+              ...(input.isActive !== undefined
+                ? { isActive: input.isActive }
+                : {}),
+            },
+          });
+          break;
         case "key": {
           secret = `bill_${randomBytes(32).toString("base64url")}`;
           result = await tx.productApiKey.create({
@@ -1762,6 +2084,15 @@ export class AdminController {
               ...(input.kind ? { kind: input.kind } : {}),
               ...(input.productScope
                 ? { productScope: input.productScope }
+                : {}),
+              ...(input.visibility !== undefined
+                ? { visibility: input.visibility }
+                : {}),
+              ...(input.sortOrder !== undefined
+                ? { sortOrder: input.sortOrder }
+                : {}),
+              ...(input.display !== undefined
+                ? { display: input.display as Prisma.InputJsonValue }
                 : {}),
             },
           });
@@ -2052,6 +2383,16 @@ export class AdminController {
                   where: { id: targetId },
                 });
                 break;
+              case "offer":
+                result = await tx.offer.delete({
+                  where: { id: targetId },
+                });
+                break;
+              case "creditPackOffer":
+                result = await tx.creditPackOffer.delete({
+                  where: { id: targetId },
+                });
+                break;
               case "limitPolicy":
                 result = await tx.limitPolicy.delete({
                   where: { id: targetId },
@@ -2134,6 +2475,100 @@ export class AdminController {
         (typeof v !== "string" || !def.enumValues.includes(v))
       ) {
         throw new BadRequestException({ code: "INVALID_REQUIRES_VALUE" });
+      }
+    }
+  }
+
+  private async validatePlanVersionPayload(
+    tx: Prisma.TransactionClient,
+    planId: string,
+    payload: {
+      creditGrants?: unknown;
+      trialCreditGrants?: unknown;
+      quotas?: unknown;
+      limits?: unknown;
+      entitlements?: unknown;
+    },
+  ) {
+    const plan = await tx.plan.findUnique({
+      where: { id: planId },
+      select: { productScope: true },
+    });
+    if (!plan) throw new NotFoundException({ code: "PLAN_NOT_FOUND" });
+    const scopeSet = new Set(plan.productScope);
+
+    const checkScopeKeys = (record: unknown) => {
+      if (!record || typeof record !== "object" || Array.isArray(record))
+        return;
+      for (const productCode of Object.keys(
+        record as Record<string, unknown>,
+      )) {
+        if (!scopeSet.has(productCode)) {
+          throw new BadRequestException({
+            code: "PLAN_VERSION_PRODUCT_OUT_OF_SCOPE",
+          });
+        }
+      }
+    };
+
+    checkScopeKeys(payload.creditGrants);
+    checkScopeKeys(payload.trialCreditGrants);
+    checkScopeKeys(payload.quotas);
+    checkScopeKeys(payload.limits);
+    checkScopeKeys(payload.entitlements);
+
+    if (
+      payload.entitlements &&
+      typeof payload.entitlements === "object" &&
+      !Array.isArray(payload.entitlements)
+    ) {
+      const products = await tx.product.findMany({
+        where: { code: { in: plan.productScope } },
+        select: { id: true, code: true },
+      });
+      const productByCode = new Map(products.map((p) => [p.code, p.id]));
+      for (const [productCode, values] of Object.entries(
+        payload.entitlements as Record<string, unknown>,
+      )) {
+        const productId = productByCode.get(productCode);
+        if (
+          !productId ||
+          !values ||
+          typeof values !== "object" ||
+          Array.isArray(values)
+        )
+          continue;
+        const keys = await tx.productEntitlementKey.findMany({
+          where: { productId },
+        });
+        const byKey = new Map(keys.map((k) => [k.key, k] as const));
+        for (const [k, v] of Object.entries(
+          values as Record<string, unknown>,
+        )) {
+          const def = byKey.get(k);
+          if (!def) continue;
+          if (def.type === "bool" && typeof v !== "boolean") {
+            throw new BadRequestException({
+              code: "INVALID_ENTITLEMENT_VALUE",
+            });
+          }
+          if (
+            def.type === "int" &&
+            (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0)
+          ) {
+            throw new BadRequestException({
+              code: "INVALID_ENTITLEMENT_VALUE",
+            });
+          }
+          if (
+            def.type === "enum" &&
+            (typeof v !== "string" || !def.enumValues.includes(v))
+          ) {
+            throw new BadRequestException({
+              code: "INVALID_ENTITLEMENT_VALUE",
+            });
+          }
+        }
       }
     }
   }

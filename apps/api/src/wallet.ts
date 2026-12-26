@@ -39,9 +39,58 @@ export class WalletService {
       create: { accountId, productId },
       update: {},
     });
+    await this.ensureDefaultPlanGrant(tx, accountId, productId);
     await tx.$queryRaw`SELECT "accountId" FROM "CreditWallet" WHERE "accountId" = ${accountId}::uuid AND "productId" = ${productId}::uuid FOR UPDATE`;
     return tx.creditWallet.findUniqueOrThrow({
       where: { accountId_productId: { accountId, productId } },
+    });
+  }
+
+  private async ensureDefaultPlanGrant(
+    tx: Transaction,
+    accountId: string,
+    productId: string,
+  ) {
+    const product = await tx.product.findUnique({
+      where: { id: productId },
+      select: { code: true, status: true, settings: true },
+    });
+    if (!product || product.status !== "active") return;
+    const settings =
+      product.settings &&
+      typeof product.settings === "object" &&
+      !Array.isArray(product.settings)
+        ? (product.settings as Record<string, unknown>)
+        : null;
+    const defaultPlanId =
+      typeof settings?.defaultPlanId === "string"
+        ? settings.defaultPlanId
+        : null;
+    if (!defaultPlanId) return;
+    const idempotencyKey = `default:${accountId}`;
+    const existing = await tx.planGrant.findUnique({
+      where: {
+        productId_idempotencyKey: { productId, idempotencyKey },
+      },
+      select: { id: true },
+    });
+    if (existing) return;
+    const plan = await tx.plan.findUnique({
+      where: { id: defaultPlanId },
+      select: { id: true, productScope: true },
+    });
+    if (!plan || !plan.productScope.includes(product.code)) return;
+    await tx.planGrant.create({
+      data: {
+        accountId,
+        productId,
+        planId: plan.id,
+        planVersionId: null,
+        source: "default",
+        idempotencyKey,
+        startsAt: new Date(),
+        status: "active",
+      },
     });
   }
 

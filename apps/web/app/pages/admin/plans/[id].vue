@@ -175,19 +175,174 @@ const isDeleteConfirmOpen = ref(false);
 const isDeleting = ref(false);
 const isHistoryExpanded = ref(false);
 const isVersionModalOpen = ref(false);
+const editVersionId = ref<string | null>(null);
 const versionInitialData = ref<Record<string, any> | null>(null);
 const isPublishingId = ref<string | null>(null);
+const isRevokingId = ref<string | null>(null);
+
+const isOfferModalOpen = ref(false);
+const isOfferSubmitting = ref(false);
+const offerFormError = ref("");
+const offerForm = reactive({
+  planVersionId: "",
+  source: "polar" as "manual" | "polar" | "paddle" | "revenuecat",
+  interval: "month" as "day" | "week" | "month" | "year",
+  intervalCount: 1,
+  trialDays: 0,
+  amountUsd: 9,
+  currency: "USD",
+  region: "",
+  externalPriceId: "",
+});
+
+const planVersionIds = computed(
+  () => new Set(planVersions.value.map((v) => String(v.id))),
+);
+
+const planOffers = computed(() => {
+  const list = (admin.catalog.offers ?? []) as Array<Record<string, any>>;
+  return list.filter((o) => planVersionIds.value.has(String(o.planVersionId)));
+});
+
+const versionById = computed(() => {
+  const map = new Map<string, Record<string, any>>();
+  for (const v of planVersions.value) {
+    map.set(String(v.id), v);
+  }
+  return map;
+});
+
+const offerVersionOptions = computed(() =>
+  planVersions.value
+    .filter((v) => !v.revokedAt)
+    .map((v) => ({
+      value: String(v.id),
+      label: `v${v.version} (${t(`admin.planDetail.versionStatus.${getVersionStatus(v)}`)})`,
+    })),
+);
+
+const paymentSourceOptions = computed(() =>
+  (["polar", "paddle", "revenuecat", "manual"] as const).map((s) => ({
+    value: s,
+    label: s,
+  })),
+);
+
+const offerIntervalOptions = computed(() =>
+  (["day", "week", "month", "year"] as const).map((val) => ({
+    value: val,
+    label: te(`admin.enums.grantInterval.${val}`)
+      ? t(`admin.enums.grantInterval.${val}`)
+      : val,
+  })),
+);
+
+function formatOfferAmount(amountMicros: unknown, currency: string): string {
+  const num = Number(amountMicros);
+  if (!Number.isFinite(num)) return `${amountMicros} ${currency}`;
+  return `${(num / 1_000_000).toFixed(2)} ${currency}`;
+}
+
+function openCreateOfferModal() {
+  offerFormError.value = "";
+  offerForm.planVersionId = String(
+    activeVersion.value?.id ?? planVersions.value[0]?.id ?? "",
+  );
+  offerForm.source = "polar";
+  offerForm.interval = "month";
+  offerForm.intervalCount = 1;
+  offerForm.trialDays = 0;
+  offerForm.amountUsd = 9;
+  offerForm.currency = "USD";
+  offerForm.region = "";
+  offerForm.externalPriceId = "";
+  isOfferModalOpen.value = true;
+}
+
+async function onCreateOffer() {
+  offerFormError.value = "";
+  if (!offerForm.planVersionId) return;
+  isOfferSubmitting.value = true;
+  try {
+    const amountMicros = String(
+      Math.max(0, Math.round(Number(offerForm.amountUsd) * 1_000_000)),
+    );
+    const ok = await admin.executeAction(
+      "offer",
+      [
+        "planVersionId",
+        "source",
+        "interval",
+        "intervalCount",
+        "trialDays",
+        "amountMicros",
+        "currency",
+        "region",
+        "externalPriceId",
+      ],
+      {
+        planVersionId: offerForm.planVersionId,
+        source: offerForm.source,
+        interval: offerForm.interval,
+        intervalCount: Math.max(
+          1,
+          Math.round(Number(offerForm.intervalCount) || 1),
+        ),
+        trialDays: Math.max(0, Math.round(Number(offerForm.trialDays) || 0)),
+        amountMicros,
+        currency: offerForm.currency.trim().toUpperCase(),
+        region: offerForm.region.trim() || null,
+        externalPriceId: offerForm.externalPriceId.trim() || null,
+      },
+    );
+    if (!ok) {
+      offerFormError.value = admin.error ? t(admin.error) : t("admin.failed");
+      return;
+    }
+    isOfferModalOpen.value = false;
+  } finally {
+    isOfferSubmitting.value = false;
+  }
+}
+
+async function onToggleOfferActive(offer: Record<string, any>) {
+  await admin.executeAction("updateOffer", ["id", "isActive"], {
+    id: offer.id,
+    isActive: !offer.isActive,
+  });
+}
+
+async function onDeleteOffer(offerId: string) {
+  await admin.deleteEntity("offer", offerId);
+}
 
 function openCreateVersionModal() {
   if (!plan.value?.id) return;
+  editVersionId.value = null;
   versionInitialData.value = null;
+  isVersionModalOpen.value = true;
+}
+
+function openEditVersionModal(pv: Record<string, any>) {
+  if (!plan.value?.id) return;
+  editVersionId.value = String(pv.id);
+  versionInitialData.value = {
+    creditGrants: pv.creditGrants ?? {},
+    trialCreditGrants: pv.trialCreditGrants ?? {},
+    limits: pv.limits ?? {},
+    entitlements: pv.entitlements ?? {},
+    creditGrantInterval: pv.creditGrantInterval ?? "month",
+    creditGrantIntervalCount: pv.creditGrantIntervalCount ?? 1,
+  };
   isVersionModalOpen.value = true;
 }
 
 function openCloneVersionModal(pv: Record<string, any>) {
   if (!plan.value?.id) return;
+  editVersionId.value = null;
   versionInitialData.value = {
     creditGrants: pv.creditGrants ?? {},
+    trialCreditGrants: pv.trialCreditGrants ?? {},
     limits: pv.limits ?? {},
     entitlements: pv.entitlements ?? {},
     creditGrantInterval: pv.creditGrantInterval ?? "month",
@@ -199,13 +354,23 @@ function openCloneVersionModal(pv: Record<string, any>) {
 async function onPublishVersion(versionId: string) {
   isPublishingId.value = versionId;
   try {
-    await admin.executeAction("publish", ["target", "id", "effectiveFrom"], {
+    await admin.executeAction("publish", ["target", "id"], {
       target: "version",
       id: versionId,
-      effectiveFrom: new Date().toISOString(),
     });
   } finally {
     isPublishingId.value = null;
+  }
+}
+
+async function onRevokeVersion(versionId: string) {
+  isRevokingId.value = versionId;
+  try {
+    await admin.executeAction("revokeVersion", ["id"], {
+      id: versionId,
+    });
+  } finally {
+    isRevokingId.value = null;
   }
 }
 
@@ -286,6 +451,24 @@ async function confirmDelete() {
                     class="size-3.5"
                   />
                   <span>{{ formatPlanKind(plan.kind) }}</span>
+                </UBadge>
+                <UBadge
+                  v-if="plan.visibility"
+                  :color="
+                    plan.visibility === 'public'
+                      ? 'success'
+                      : plan.visibility === 'unlisted'
+                        ? 'warning'
+                        : 'neutral'
+                  "
+                  variant="subtle"
+                  size="sm"
+                >
+                  {{
+                    te(`admin.enums.${plan.visibility}`)
+                      ? t(`admin.enums.${plan.visibility}`)
+                      : plan.visibility
+                  }}
                 </UBadge>
               </div>
               <div class="flex items-center gap-3 text-xs text-muted pt-1">
@@ -654,6 +837,15 @@ async function confirmDelete() {
                   <div class="flex items-center justify-end gap-1.5">
                     <UButton
                       v-if="!pv.publishedAt"
+                      color="neutral"
+                      variant="ghost"
+                      size="xs"
+                      icon="i-lucide-pencil"
+                      :title="t('common.edit')"
+                      @click="openEditVersionModal(pv)"
+                    />
+                    <UButton
+                      v-if="!pv.publishedAt"
                       color="primary"
                       variant="subtle"
                       size="xs"
@@ -680,6 +872,16 @@ async function confirmDelete() {
                       :title="t('admin.routes.cloneVersion')"
                       @click="openCloneVersionModal(pv)"
                     />
+                    <UButton
+                      v-if="pv.publishedAt && !pv.revokedAt"
+                      color="error"
+                      variant="ghost"
+                      size="xs"
+                      icon="i-lucide-ban"
+                      :loading="isRevokingId === pv.id"
+                      :title="t('admin.planDetail.revokeVersion')"
+                      @click="onRevokeVersion(pv.id)"
+                    />
                   </div>
                 </td>
               </tr>
@@ -688,7 +890,258 @@ async function confirmDelete() {
         </div>
       </UCard>
 
-      <!-- Create Plan Version Modal (visual editor, version auto-incremented) -->
+      <!-- Section: Offers -->
+      <UCard :ui="{ body: 'p-0' }">
+        <template #header>
+          <div class="flex items-center justify-between gap-4">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <h2 class="font-semibold text-base">
+                  {{ t("admin.planDetail.offers") }}
+                </h2>
+                <UBadge color="neutral" variant="subtle" size="xs">
+                  {{ planOffers.length }}
+                </UBadge>
+              </div>
+              <p class="text-xs text-muted">
+                {{ t("admin.planDetail.offersDesc") }}
+              </p>
+            </div>
+            <UButton
+              color="primary"
+              size="xs"
+              icon="i-lucide-plus"
+              :disabled="offerVersionOptions.length === 0"
+              class="whitespace-nowrap shrink-0"
+              @click="openCreateOfferModal"
+            >
+              {{ t("admin.planDetail.addOffer") }}
+            </UButton>
+          </div>
+        </template>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead class="bg-muted/40 text-muted font-medium text-xs">
+              <tr>
+                <th class="px-4 py-3 whitespace-nowrap">
+                  {{ t("admin.fields.version") }}
+                </th>
+                <th class="px-4 py-3 whitespace-nowrap">
+                  {{ t("admin.planDetail.offerSource") }}
+                </th>
+                <th class="px-4 py-3 whitespace-nowrap">
+                  {{ t("admin.planDetail.offerInterval") }}
+                </th>
+                <th class="px-4 py-3 whitespace-nowrap">
+                  {{ t("admin.planDetail.offerPrice") }}
+                </th>
+                <th class="px-4 py-3 whitespace-nowrap">
+                  {{ t("admin.planDetail.offerTrialDays") }}
+                </th>
+                <th class="px-4 py-3 whitespace-nowrap">
+                  {{ t("admin.planDetail.offerExternalId") }}
+                </th>
+                <th class="px-4 py-3 whitespace-nowrap">
+                  {{ t("admin.fields.status") }}
+                </th>
+                <th class="px-4 py-3 text-right whitespace-nowrap">
+                  {{ t("admin.actionsColumn") }}
+                </th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-default">
+              <tr v-if="planOffers.length === 0">
+                <td
+                  colspan="8"
+                  class="px-4 py-8 text-center text-muted text-sm"
+                >
+                  {{ t("admin.planDetail.noOffers") }}
+                </td>
+              </tr>
+              <tr
+                v-for="offer in planOffers"
+                :key="offer.id"
+                class="hover:bg-muted/20 transition-colors"
+              >
+                <td
+                  class="px-4 py-3 font-mono font-bold text-xs whitespace-nowrap"
+                >
+                  v{{
+                    versionById.get(String(offer.planVersionId))?.version ?? "?"
+                  }}
+                </td>
+                <td class="px-4 py-3 text-xs whitespace-nowrap">
+                  <UBadge color="neutral" variant="outline" size="xs">
+                    {{ offer.source }}
+                  </UBadge>
+                </td>
+                <td class="px-4 py-3 text-xs whitespace-nowrap">
+                  {{ formatInterval(offer.interval, offer.intervalCount) }}
+                </td>
+                <td class="px-4 py-3 font-mono text-xs whitespace-nowrap">
+                  {{ formatOfferAmount(offer.amountMicros, offer.currency) }}
+                  <span v-if="offer.region" class="text-muted"
+                    >({{ offer.region }})</span
+                  >
+                </td>
+                <td class="px-4 py-3 text-xs text-muted whitespace-nowrap">
+                  {{ offer.trialDays || "—" }}
+                </td>
+                <td
+                  class="px-4 py-3 font-mono text-xs text-muted whitespace-nowrap"
+                >
+                  {{ offer.externalPriceId || "—" }}
+                </td>
+                <td class="px-4 py-3 whitespace-nowrap">
+                  <UBadge
+                    :color="offer.isActive ? 'success' : 'neutral'"
+                    variant="subtle"
+                    size="xs"
+                  >
+                    {{
+                      offer.isActive
+                        ? t("admin.enums.active")
+                        : t("admin.enums.disabled")
+                    }}
+                  </UBadge>
+                </td>
+                <td class="px-4 py-3 text-right whitespace-nowrap">
+                  <div class="flex items-center justify-end gap-1.5">
+                    <UButton
+                      color="neutral"
+                      variant="ghost"
+                      size="xs"
+                      :icon="
+                        offer.isActive ? 'i-lucide-pause' : 'i-lucide-play'
+                      "
+                      @click="onToggleOfferActive(offer)"
+                    />
+                    <UButton
+                      v-if="
+                        !versionById.get(String(offer.planVersionId))
+                          ?.publishedAt
+                      "
+                      color="error"
+                      variant="ghost"
+                      size="xs"
+                      icon="i-lucide-trash-2"
+                      @click="onDeleteOffer(offer.id)"
+                    />
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </UCard>
+
+      <!-- Create Offer Modal -->
+      <AppModal
+        v-model:open="isOfferModalOpen"
+        :title="t('admin.planDetail.addOffer')"
+        size="md"
+      >
+        <form class="space-y-4" @submit.prevent="onCreateOffer">
+          <UFormField :label="t('admin.fields.version')">
+            <USelect
+              v-model="offerForm.planVersionId"
+              :items="offerVersionOptions"
+              value-key="value"
+              label-key="label"
+              class="w-full"
+            />
+          </UFormField>
+
+          <div class="grid grid-cols-2 gap-3">
+            <UFormField :label="t('admin.planDetail.offerSource')">
+              <USelect
+                v-model="offerForm.source"
+                :items="paymentSourceOptions"
+                value-key="value"
+                label-key="label"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField :label="t('admin.planDetail.offerInterval')">
+              <USelect
+                v-model="offerForm.interval"
+                :items="offerIntervalOptions"
+                value-key="value"
+                label-key="label"
+                class="w-full"
+              />
+            </UFormField>
+          </div>
+
+          <div class="grid grid-cols-3 gap-3">
+            <UFormField :label="t('admin.planDetail.offerPrice')">
+              <AppNumberInput
+                v-model="offerForm.amountUsd"
+                :min="0"
+                :step="0.01"
+              />
+            </UFormField>
+            <UFormField :label="t('admin.planDetail.offerCurrency')">
+              <UInput
+                v-model="offerForm.currency"
+                maxlength="3"
+                class="w-full font-mono uppercase"
+              />
+            </UFormField>
+            <UFormField :label="t('admin.planDetail.offerTrialDays')">
+              <AppNumberInput
+                v-model="offerForm.trialDays"
+                :min="0"
+                :max="365"
+                :step="1"
+              />
+            </UFormField>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <UFormField :label="t('admin.planDetail.offerRegion')">
+              <UInput
+                v-model="offerForm.region"
+                placeholder="US"
+                class="w-full font-mono"
+              />
+            </UFormField>
+            <UFormField :label="t('admin.planDetail.offerExternalId')">
+              <UInput
+                v-model="offerForm.externalPriceId"
+                placeholder="price_..."
+                class="w-full font-mono"
+              />
+            </UFormField>
+          </div>
+
+          <UAlert
+            v-if="offerFormError"
+            color="error"
+            variant="subtle"
+            :title="offerFormError"
+            icon="i-lucide-alert-circle"
+          />
+
+          <div class="flex items-center justify-end gap-2 pt-2">
+            <UButton
+              type="button"
+              color="neutral"
+              variant="outline"
+              :disabled="isOfferSubmitting"
+              @click="isOfferModalOpen = false"
+            >
+              {{ t("common.cancel") }}
+            </UButton>
+            <UButton type="submit" color="primary" :loading="isOfferSubmitting">
+              {{ t("common.create") }}
+            </UButton>
+          </div>
+        </form>
+      </AppModal>
+
+      <!-- Create / Edit Plan Version Modal -->
       <AdminPlanVersionModal
         v-model:open="isVersionModalOpen"
         :plan-id="plan.id"
@@ -696,6 +1149,7 @@ async function confirmDelete() {
           Array.isArray(plan.productScope) ? plan.productScope : []
         "
         :next-version="nextPlanVersion"
+        :edit-version-id="editVersionId"
         :initial-data="versionInitialData"
         @success="admin.load()"
       />

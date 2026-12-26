@@ -300,6 +300,48 @@ export const gatewayCatalogSchema = z.object({
 });
 export type GatewayCatalog = z.infer<typeof gatewayCatalogSchema>;
 
+export const catalogOfferSchema = z.object({
+  id: z.uuid(),
+  source: z.enum(["paddle", "polar", "revenuecat", "manual"]),
+  interval: z.enum(["day", "week", "month", "year"]),
+  intervalCount: z.number().int().min(1),
+  trialDays: z.number().int().min(0),
+  externalPriceId: z.string().nullable(),
+  amountMicros: unsignedInteger,
+  currency: z.string().length(3),
+  region: z.string().nullable(),
+});
+export type CatalogOffer = z.infer<typeof catalogOfferSchema>;
+
+export const catalogPlanSchema = z.object({
+  id: z.uuid(),
+  code: z.string(),
+  name: z.string(),
+  kind: z.enum(["base", "addon", "bundle"]),
+  productScope: z.array(z.string()),
+  sortOrder: z.number().int(),
+  display: z.record(z.string(), z.unknown()),
+  activeVersion: z.object({
+    id: z.uuid(),
+    version: z.number().int(),
+    creditGrantInterval: z.enum(["day", "week", "month", "year"]),
+    creditGrantIntervalCount: z.number().int(),
+    creditGrants: z.record(z.string(), z.unknown()),
+    trialCreditGrants: z.record(z.string(), z.unknown()),
+    entitlements: z.record(z.string(), z.unknown()),
+    quotas: z.record(z.string(), z.unknown()),
+    limits: z.record(z.string(), z.unknown()),
+    effectiveFrom: z.iso.datetime(),
+    offers: z.array(catalogOfferSchema),
+  }),
+});
+export type CatalogPlan = z.infer<typeof catalogPlanSchema>;
+
+export const catalogPlansSchema = z.object({
+  plans: z.array(catalogPlanSchema),
+});
+export type CatalogPlans = z.infer<typeof catalogPlansSchema>;
+
 export const PRODUCT_API_KEY_SCOPES = [
   "wallets:read",
   "entitlements:read",

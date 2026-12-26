@@ -18,6 +18,7 @@ import {
   walletSchema,
   operationsSchema,
   gatewayCatalogSchema,
+  catalogPlansSchema,
   externalAccountResponseSchema,
 } from "@billing/contracts";
 import { z } from "zod";
@@ -145,6 +146,111 @@ export class BillingController {
         defaultModelId: feature.defaultModelId,
       })),
     });
+  }
+  @Get("catalog/plans")
+  async catalogPlans(@Headers("authorization") auth: string | undefined) {
+    const productId = await this.authorize(auth, "entitlements:read");
+    const product = await this.db.product.findUniqueOrThrow({
+      where: { id: productId },
+      select: { code: true },
+    });
+    const now = new Date();
+    const plans = await this.db.plan.findMany({
+      where: {
+        visibility: "public",
+        productScope: { has: product.code },
+      },
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+      include: {
+        versions: {
+          where: {
+            publishedAt: { not: null },
+            revokedAt: null,
+            effectiveFrom: { lte: now },
+            OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }],
+          },
+          orderBy: [{ effectiveFrom: "desc" }, { version: "desc" }],
+          take: 1,
+          include: {
+            offers: {
+              where: { isActive: true },
+              orderBy: [{ amountMicros: "asc" }, { createdAt: "asc" }],
+            },
+          },
+        },
+      },
+    });
+    return catalogPlansSchema.parse(
+      json({
+        plans: plans
+          .filter((p) => p.versions.length > 0)
+          .map((p) => {
+            const v = p.versions[0]!;
+            return {
+              id: p.id,
+              code: p.code,
+              name: p.name,
+              kind: p.kind,
+              productScope: p.productScope,
+              sortOrder: p.sortOrder,
+              display:
+                p.display &&
+                typeof p.display === "object" &&
+                !Array.isArray(p.display)
+                  ? (p.display as Record<string, unknown>)
+                  : {},
+              activeVersion: {
+                id: v.id,
+                version: v.version,
+                creditGrantInterval: v.creditGrantInterval,
+                creditGrantIntervalCount: v.creditGrantIntervalCount,
+                creditGrants:
+                  v.creditGrants &&
+                  typeof v.creditGrants === "object" &&
+                  !Array.isArray(v.creditGrants)
+                    ? (v.creditGrants as Record<string, unknown>)
+                    : {},
+                trialCreditGrants:
+                  v.trialCreditGrants &&
+                  typeof v.trialCreditGrants === "object" &&
+                  !Array.isArray(v.trialCreditGrants)
+                    ? (v.trialCreditGrants as Record<string, unknown>)
+                    : {},
+                entitlements:
+                  v.entitlements &&
+                  typeof v.entitlements === "object" &&
+                  !Array.isArray(v.entitlements)
+                    ? (v.entitlements as Record<string, unknown>)
+                    : {},
+                quotas:
+                  v.quotas &&
+                  typeof v.quotas === "object" &&
+                  !Array.isArray(v.quotas)
+                    ? (v.quotas as Record<string, unknown>)
+                    : {},
+                limits:
+                  v.limits &&
+                  typeof v.limits === "object" &&
+                  !Array.isArray(v.limits)
+                    ? (v.limits as Record<string, unknown>)
+                    : {},
+                effectiveFrom: v.effectiveFrom,
+                offers: v.offers.map((o) => ({
+                  id: o.id,
+                  source: o.source,
+                  interval: o.interval,
+                  intervalCount: o.intervalCount,
+                  trialDays: o.trialDays,
+                  externalPriceId: o.externalPriceId,
+                  amountMicros: o.amountMicros,
+                  currency: o.currency,
+                  region: o.region,
+                })),
+              },
+            };
+          }),
+      }),
+    );
   }
   @Get("entitlements/:accountId")
   async entitlements(

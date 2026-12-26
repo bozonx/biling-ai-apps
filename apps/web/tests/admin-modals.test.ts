@@ -34,6 +34,8 @@ describe("admin modals and entity mappings", () => {
       "name",
       "kind",
       "productScope",
+      "visibility",
+      "sortOrder",
     ]);
     expect(adminEditFieldDefinitions.feature).toEqual([
       "pricing",
@@ -74,6 +76,8 @@ describe("admin modals and entity mappings", () => {
       "name",
       "productScope",
       "kind",
+      "visibility",
+      "sortOrder",
     ]);
     expect(adminActionDefinitions.aiModel).toEqual([
       "kind",

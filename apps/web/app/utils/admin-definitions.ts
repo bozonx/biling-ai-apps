@@ -37,7 +37,7 @@ export const adminActionDefinitions: Record<string, string[]> = {
   quotaKey: ["productId", "key", "unit", "overPolicy"],
   webhookEndpoint: ["productId", "url", "events"],
   rate: ["productId", "version", "creditValueMicros"],
-  plan: ["code", "name", "productScope", "kind"],
+  plan: ["code", "name", "productScope", "kind", "visibility", "sortOrder"],
   version: [
     "planId",
     "version",
@@ -152,7 +152,15 @@ export const adminSectionColumns: Record<string, string[]> = {
     "publishedAt",
     "effectiveFrom",
   ],
-  plans: ["code", "name", "kind", "productScope", "versions"],
+  plans: [
+    "code",
+    "name",
+    "kind",
+    "visibility",
+    "sortOrder",
+    "productScope",
+    "versions",
+  ],
   versions: [
     "id",
     "planId",
@@ -179,7 +187,7 @@ export const adminSectionColumns: Record<string, string[]> = {
 
 export const adminEditFieldDefinitions: Record<string, string[]> = {
   product: ["name", "status"],
-  plan: ["name", "kind", "productScope"],
+  plan: ["name", "kind", "productScope", "visibility", "sortOrder"],
   feature: [
     "pricing",
     "requires",
