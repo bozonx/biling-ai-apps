@@ -159,23 +159,18 @@ const isDeleteConfirmOpen = ref(false);
 const isDeleting = ref(false);
 const isHistoryExpanded = ref(false);
 const isVersionModalOpen = ref(false);
-const versionInitialData = ref<Record<string, any>>({});
+const versionInitialData = ref<Record<string, any> | null>(null);
 const isPublishingId = ref<string | null>(null);
 
 function openCreateVersionModal() {
   if (!plan.value?.id) return;
-  versionInitialData.value = {
-    planId: plan.value.id,
-    version: nextPlanVersion.value,
-  };
+  versionInitialData.value = null;
   isVersionModalOpen.value = true;
 }
 
 function openCloneVersionModal(pv: Record<string, any>) {
   if (!plan.value?.id) return;
   versionInitialData.value = {
-    planId: plan.value.id,
-    version: nextPlanVersion.value,
     creditGrants: pv.creditGrants ?? {},
     limits: pv.limits ?? {},
     entitlements: pv.entitlements ?? {},
@@ -652,13 +647,15 @@ async function confirmDelete() {
         </div>
       </UCard>
 
-      <!-- Create Plan Version Modal (version auto-incremented & hidden) -->
-      <AdminEntityModal
+      <!-- Create Plan Version Modal (visual editor, version auto-incremented) -->
+      <AdminPlanVersionModal
         v-model:open="isVersionModalOpen"
-        action="version"
-        mode="create"
+        :plan-id="plan.id"
+        :product-scope="
+          Array.isArray(plan.productScope) ? plan.productScope : []
+        "
+        :next-version="nextPlanVersion"
         :initial-data="versionInitialData"
-        :locked-fields="['planId', 'version']"
         @success="admin.load()"
       />
 
