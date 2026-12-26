@@ -856,6 +856,8 @@ export class AdminController {
               effectiveFrom: new Date(input.effectiveFrom),
             },
           };
+          if (input.target !== "routePrice" && args.data.effectiveFrom < now)
+            throw new BadRequestException({ code: "INVALID_EFFECTIVE_FROM" });
           const rows =
             input.target === "version"
               ? await tx.planVersion.updateMany(args)

@@ -233,7 +233,12 @@ async function onDeletePriceVersion(versionId: string) {
         >
           <div class="min-w-0 space-y-2">
             <div class="flex flex-wrap items-center gap-2">
-              <UBadge color="primary" variant="subtle" size="sm" class="uppercase">
+              <UBadge
+                color="primary"
+                variant="subtle"
+                size="sm"
+                class="uppercase"
+              >
                 {{ modelRoute.kind }}
               </UBadge>
               <h1 class="text-xl font-bold tracking-tight break-all">
