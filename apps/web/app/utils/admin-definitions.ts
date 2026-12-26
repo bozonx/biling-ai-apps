@@ -164,7 +164,16 @@ export const adminSectionColumns: Record<string, string[]> = {
     "effectiveTo",
     "revokedAt",
   ],
-  keys: ["id", "productId", "name", "prefix", "scopes", "status"],
+  keys: [
+    "id",
+    "productId",
+    "name",
+    "prefix",
+    "scopes",
+    "status",
+    "lastUsedAt",
+    "createdAt",
+  ],
 };
 
 export const adminEditFieldDefinitions: Record<string, string[]> = {

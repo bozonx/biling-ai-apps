@@ -95,3 +95,25 @@ export const gatewayCatalogSchema = z.object({
   ),
 });
 export type GatewayCatalog = z.infer<typeof gatewayCatalogSchema>;
+
+export const PRODUCT_API_KEY_SCOPES = [
+  "wallets:read",
+  "entitlements:read",
+  "usage:read",
+  "holds:write",
+  "credits:grant",
+] as const;
+export const productApiKeyScopeSchema = z.enum(PRODUCT_API_KEY_SCOPES);
+export type ProductApiKeyScope = z.infer<typeof productApiKeyScopeSchema>;
+
+export const PRODUCT_WEBHOOK_EVENTS = [
+  "entitlements.changed",
+  "balance.low",
+  "subscription.created",
+  "subscription.updated",
+  "subscription.canceled",
+  "quota.over_limit",
+  "quota.retention_due",
+] as const;
+export const productWebhookEventSchema = z.enum(PRODUCT_WEBHOOK_EVENTS);
+export type ProductWebhookEvent = z.infer<typeof productWebhookEventSchema>;

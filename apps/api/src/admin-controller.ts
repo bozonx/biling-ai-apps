@@ -15,6 +15,10 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { z } from "zod";
+import {
+  productApiKeyScopeSchema,
+  productWebhookEventSchema,
+} from "@billing/contracts";
 import { createHash, randomBytes } from "node:crypto";
 import { Database } from "./database.js";
 import { StaffAccess } from "./staff.js";
@@ -174,7 +178,7 @@ const actionSchema = z.discriminatedUnion("action", [
     action: z.literal("webhookEndpoint"),
     productId: id,
     url: z.string().url().max(500),
-    events: z.array(name).min(1),
+    events: z.array(productWebhookEventSchema).min(1),
   }),
   z.object({
     action: z.literal("rate"),
@@ -206,17 +210,7 @@ const actionSchema = z.discriminatedUnion("action", [
     action: z.literal("key"),
     productId: id,
     name,
-    scopes: z
-      .array(
-        z.enum([
-          "wallets:read",
-          "entitlements:read",
-          "usage:read",
-          "holds:write",
-          "credits:grant",
-        ]),
-      )
-      .min(1),
+    scopes: z.array(productApiKeyScopeSchema).min(1),
   }),
   z.object({ action: z.literal("revokeKey"), id }),
   z.object({
@@ -263,7 +257,7 @@ const actionSchema = z.discriminatedUnion("action", [
     action: z.literal("updateWebhookEndpoint"),
     id,
     url: z.string().url().max(500).optional(),
-    events: z.array(name).min(1).optional(),
+    events: z.array(productWebhookEventSchema).min(1).optional(),
     status: z.enum(["active", "disabled"]).optional(),
   }),
   z.object({
@@ -287,18 +281,7 @@ const actionSchema = z.discriminatedUnion("action", [
     action: z.literal("updateKey"),
     id,
     name: name.optional(),
-    scopes: z
-      .array(
-        z.enum([
-          "wallets:read",
-          "entitlements:read",
-          "usage:read",
-          "holds:write",
-          "credits:grant",
-        ]),
-      )
-      .min(1)
-      .optional(),
+    scopes: z.array(productApiKeyScopeSchema).min(1).optional(),
   }),
   z.object({
     action: z.literal("updatePrice"),
@@ -673,6 +656,9 @@ export class AdminController {
           prefix: true,
           scopes: true,
           status: true,
+          lastUsedAt: true,
+          createdAt: true,
+          revokedAt: true,
         },
       }),
       this.db.modelRoute.findMany({ take: 100 }),

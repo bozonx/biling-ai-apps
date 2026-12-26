@@ -333,6 +333,7 @@
       "details": "Details",
       "valueNanos": "Credit value, nano-USD",
       "createdAt": "Created",
+      "lastUsedAt": "Last used",
       "updatedAt": "Updated",
       "overPolicy": "Over-limit policy",
       "validityDays": "Validity (days)",

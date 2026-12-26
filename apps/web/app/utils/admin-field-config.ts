@@ -1,3 +1,8 @@
+import {
+  PRODUCT_API_KEY_SCOPES,
+  PRODUCT_WEBHOOK_EVENTS,
+} from "@billing/contracts";
+
 export const EMPTY_SELECT_VALUE = "__none__";
 
 export type AdminFieldControl =
@@ -45,13 +50,8 @@ export const ADMIN_ENUM_OPTIONS: Record<string, string[]> = {
   grantInterval: ["day", "week", "month", "year"],
   publishTarget: ["version", "rate", "routePrice", "markup", "price"],
   visibility: ["public", "unlisted", "archived"],
-  keyScopes: [
-    "wallets:read",
-    "entitlements:read",
-    "usage:read",
-    "holds:write",
-    "credits:grant",
-  ],
+  keyScopes: [...PRODUCT_API_KEY_SCOPES],
+  webhookEvents: [...PRODUCT_WEBHOOK_EVENTS],
 };
 
 export const ROUTE_VARIANTS_BY_PROVIDER: Record<string, string[]> = {
@@ -209,8 +209,9 @@ export function getFieldConfig(
   }
   if (action === "webhookEndpoint" && field === "events") {
     return {
-      control: "text",
-      placeholder: "subscription.activated, balance.low",
+      control: "multiselect",
+      enumKey: "webhookEvents",
+      options: ADMIN_ENUM_OPTIONS.webhookEvents,
     };
   }
   if (action === "webhookEndpoint" && field === "url") {
