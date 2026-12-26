@@ -483,6 +483,27 @@ async function confirmDelete() {
                     {{ formatEnum((row as any)[col]) }}
                   </UBadge>
                 </template>
+                <template v-else-if="section === 'plans' && col === 'kind'">
+                  <UBadge
+                    :color="
+                      (row as any)[col] === 'bundle'
+                        ? 'info'
+                        : (row as any)[col] === 'addon'
+                          ? 'warning'
+                          : 'primary'
+                    "
+                    variant="subtle"
+                    size="xs"
+                    class="inline-flex items-center gap-1"
+                  >
+                    <UIcon
+                      v-if="(row as any)[col] === 'bundle'"
+                      name="i-lucide-boxes"
+                      class="size-3"
+                    />
+                    <span>{{ formatEnum((row as any)[col]) }}</span>
+                  </UBadge>
+                </template>
                 <template
                   v-else-if="
                     [

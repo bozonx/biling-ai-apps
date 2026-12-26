@@ -263,6 +263,7 @@
       "metered": "Metered",
       "base": "Base",
       "addon": "Add-on",
+      "bundle": "Bundle",
       "public": "Public",
       "private": "Private",
       "hidden": "Hidden",
@@ -549,7 +550,12 @@
     "plans": {
       "info": "Manage subscription plans and their version lifecycle. Create plans, publish version updates with limits and grants, or sunset deprecated versions.",
       "noVersions": "No versions",
-      "versionsCount": "total: {count}"
+      "versionsCount": "total: {count}",
+      "filters": {
+        "allKinds": "All kinds",
+        "allProducts": "All products",
+        "reset": "Reset"
+      }
     },
     "pricing": {
       "info": "Pricing matrix: define billed features, base execution costs in credits, per-unit multipliers, and one-off credit packages."
@@ -805,6 +811,7 @@
       "versions": "Plan versions",
       "product": "Product",
       "productScope": "Product scope",
+      "bundleHint": "This bundle covers multiple products ({count}). Credit grants, entitlements, and limits are configured per product in each plan version.",
       "activeVersion": "Current version",
       "addVersion": "Create version",
       "createVersionTitle": "New plan version v{version}",

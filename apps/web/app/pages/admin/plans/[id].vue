@@ -149,6 +149,18 @@ function formatInterval(interval?: string, count?: number): string {
   return n > 1 ? `${n} × ${label}` : label;
 }
 
+function getPlanKindColor(kind?: string): "primary" | "info" | "warning" {
+  if (kind === "bundle") return "info";
+  if (kind === "addon") return "warning";
+  return "primary";
+}
+
+function formatPlanKind(kind?: string): string {
+  if (!kind) return "—";
+  const key = `admin.enums.${kind}`;
+  return te(key) ? t(key) : kind;
+}
+
 function findProductByCode(code: string): Record<string, any> | null {
   const list = admin.catalog.products as Array<Record<string, any>> | undefined;
   return list?.find((p) => p.code === code) ?? null;
@@ -258,8 +270,18 @@ async function confirmDelete() {
                 <UBadge color="neutral" variant="outline" size="sm">
                   {{ plan.code }}
                 </UBadge>
-                <UBadge color="primary" variant="subtle" size="sm">
-                  {{ plan.kind }}
+                <UBadge
+                  :color="getPlanKindColor(plan.kind)"
+                  variant="subtle"
+                  size="sm"
+                  class="inline-flex items-center gap-1"
+                >
+                  <UIcon
+                    v-if="plan.kind === 'bundle'"
+                    name="i-lucide-boxes"
+                    class="size-3.5"
+                  />
+                  <span>{{ formatPlanKind(plan.kind) }}</span>
                 </UBadge>
               </div>
               <div class="flex items-center gap-3 text-xs text-muted pt-1">
@@ -334,6 +356,21 @@ async function confirmDelete() {
             </span>
           </div>
         </div>
+
+        <UAlert
+          v-if="plan.kind === 'bundle'"
+          color="info"
+          variant="subtle"
+          icon="i-lucide-boxes"
+          :description="
+            t('admin.planDetail.bundleHint', {
+              count: Array.isArray(plan.productScope)
+                ? plan.productScope.length
+                : 0,
+            })
+          "
+          class="mt-4"
+        />
       </UCard>
 
       <!-- Section: Active Plan Version -->
