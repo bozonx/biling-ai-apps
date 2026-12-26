@@ -5,12 +5,18 @@ const { t } = useI18n();
 const admin = useAdminStore();
 useHead({ title: () => t("admin.nav.margins") });
 
-const selectedProductId = ref<string>("");
+const ALL_PRODUCTS_VALUE = "__all__";
+const selectedProductId = ref<string>(ALL_PRODUCTS_VALUE);
+
+const isAllProducts = computed(
+  () =>
+    !selectedProductId.value || selectedProductId.value === ALL_PRODUCTS_VALUE,
+);
 
 const productOptions = computed(() => {
   const list = admin.catalog.products as Array<Record<string, any>> | undefined;
   return [
-    { label: t("admin.allProducts"), value: "" },
+    { label: t("admin.allProducts"), value: ALL_PRODUCTS_VALUE },
     ...(list ?? []).map((p) => ({
       label: `${p.name} (${p.code})`,
       value: p.id,
@@ -20,13 +26,13 @@ const productOptions = computed(() => {
 
 const filteredMargins = computed(() => {
   const list = admin.catalog.margin as Array<Record<string, any>> | undefined;
-  if (!selectedProductId.value) return list ?? [];
+  if (isAllProducts.value) return list ?? [];
   return list?.filter((m) => m.productId === selectedProductId.value) ?? [];
 });
 
 const filteredMarkups = computed(() => {
   const list = admin.catalog.markups as Array<Record<string, any>> | undefined;
-  if (!selectedProductId.value) return list ?? [];
+  if (isAllProducts.value) return list ?? [];
   return list?.filter((m) => m.productId === selectedProductId.value) ?? [];
 });
 
@@ -56,7 +62,7 @@ watch(
 );
 
 const filteredUsage = computed(() => {
-  if (!selectedProductId.value) return usageRows.value;
+  if (isAllProducts.value) return usageRows.value;
   return usageRows.value.filter((u) => u.productId === selectedProductId.value);
 });
 </script>
@@ -96,7 +102,7 @@ const filteredUsage = computed(() => {
       section="markups"
       :rows="filteredMarkups"
       :default-values="
-        selectedProductId ? { productId: selectedProductId } : undefined
+        !isAllProducts ? { productId: selectedProductId } : undefined
       "
     />
 

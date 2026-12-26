@@ -60,8 +60,8 @@ function hasJsonContent(value: unknown): boolean {
 
 const backToProduct = computed(() =>
   product.value?.id
-    ? `/admin/products/${product.value.id}?tab=features`
-    : `/admin/products/${productId.value}?tab=features`,
+    ? `/admin/products/${product.value.id}`
+    : `/admin/products/${productId.value}`,
 );
 
 const featureSwitchItems = computed(() =>

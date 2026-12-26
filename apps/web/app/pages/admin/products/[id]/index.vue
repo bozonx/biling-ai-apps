@@ -158,14 +158,12 @@ const productEntitlementKeys = computed(() => {
 });
 
 // Tabs
-type TabKey = "overview" | "features" | "limits" | "plans" | "ai" | "keys";
+type TabKey = "overview" | "economy" | "limits" | "settings";
 const validTabs = new Set<TabKey>([
   "overview",
-  "features",
+  "economy",
   "limits",
-  "plans",
-  "ai",
-  "keys",
+  "settings",
 ]);
 function resolveInitialTab(): TabKey {
   const q = String(route.query.tab ?? "");
@@ -187,35 +185,30 @@ const tabs = computed(() => [
     id: "overview" as TabKey,
     label: t("admin.productDetail.tabs.overview"),
     icon: "i-lucide-layout-dashboard",
+    count: productFeatures.value.length + productPlans.value.length,
   },
   {
-    id: "features" as TabKey,
-    label: t("admin.productDetail.tabs.features"),
-    icon: "i-lucide-tag",
-    count: productFeatures.value.length,
+    id: "economy" as TabKey,
+    label: t("admin.productDetail.tabs.economy"),
+    icon: "i-lucide-coins",
+    count:
+      productRoutes.value.length +
+      productRates.value.length +
+      productCreditPacks.value.length,
   },
   {
     id: "limits" as TabKey,
     label: t("admin.productDetail.tabs.limits"),
     icon: "i-lucide-gauge",
-    count: productLimitPolicies.value.length + productQuotaKeys.value.length,
+    count:
+      productLimitPolicies.value.length +
+      productQuotaKeys.value.length +
+      productEntitlementKeys.value.length,
   },
   {
-    id: "plans" as TabKey,
-    label: t("admin.productDetail.tabs.plans"),
-    icon: "i-lucide-layers",
-    count: productPlans.value.length,
-  },
-  {
-    id: "ai" as TabKey,
-    label: t("admin.productDetail.tabs.ai"),
-    icon: "i-lucide-cpu",
-    count: productRoutes.value.length,
-  },
-  {
-    id: "keys" as TabKey,
-    label: t("admin.productDetail.tabs.keys"),
-    icon: "i-lucide-key",
+    id: "settings" as TabKey,
+    label: t("admin.productDetail.tabs.settings"),
+    icon: "i-lucide-settings",
     count: productKeys.value.length + productWebhooks.value.length,
   },
 ]);
@@ -469,8 +462,106 @@ async function submitEditSettings() {
         </UButton>
       </div>
 
-      <!-- Tab Content: Overview -->
+      <!-- Tab Content: Overview (Features & Plans) -->
       <div v-if="activeTab === 'overview'" class="space-y-6">
+        <AdminDataTable
+          section="features"
+          :rows="productFeatures"
+          :hide-columns="['id', 'productId']"
+          :default-values="{ productId: product.id }"
+          :locked-fields="['productId']"
+          :scope="productModalScope"
+          row-clickable
+        />
+
+        <AdminDataTable
+          section="plans"
+          :rows="productPlans"
+          :hide-columns="['id']"
+          :default-values="{ productScope: [product.code] }"
+          :scope="productModalScope"
+        />
+      </div>
+
+      <!-- Tab Content: Economy (AI Routes + Markup + Margin, Rates, Credit Packs) -->
+      <div v-else-if="activeTab === 'economy'" class="space-y-6">
+        <AdminProductAiRoutesCard
+          :product-id="product.id"
+          :product-routes="productRoutes"
+          :markups="productMarkups"
+          :margins="productMargins"
+          :scope="productModalScope"
+        />
+
+        <AdminDataTable
+          section="rates"
+          :rows="productRates"
+          :hide-columns="['id', 'productId']"
+          :default-values="{ productId: product.id }"
+          :locked-fields="['productId']"
+          :scope="productModalScope"
+        />
+
+        <AdminDataTable
+          section="creditPacks"
+          :rows="productCreditPacks"
+          :hide-columns="['id', 'productId']"
+          :default-values="{ productId: product.id }"
+          :locked-fields="['productId']"
+          :scope="productModalScope"
+        />
+      </div>
+
+      <!-- Tab Content: Limits, Quotas & Entitlements -->
+      <div v-else-if="activeTab === 'limits'" class="space-y-6">
+        <AdminDataTable
+          section="limitPolicies"
+          :rows="productLimitPolicies"
+          :hide-columns="['id', 'productId']"
+          :default-values="{ productId: product.id }"
+          :locked-fields="['productId']"
+          :scope="productModalScope"
+        />
+
+        <AdminDataTable
+          section="quotaKeys"
+          :rows="productQuotaKeys"
+          :hide-columns="['id', 'productId']"
+          :default-values="{ productId: product.id }"
+          :locked-fields="['productId']"
+          :scope="productModalScope"
+        />
+
+        <AdminDataTable
+          section="entitlementKeys"
+          :rows="productEntitlementKeys"
+          :hide-columns="['id', 'productId']"
+          :default-values="{ productId: product.id }"
+          :locked-fields="['productId']"
+          :scope="productModalScope"
+        />
+      </div>
+
+      <!-- Tab Content: Integration & Settings -->
+      <div v-else-if="activeTab === 'settings'" class="space-y-6">
+        <AdminDataTable
+          section="keys"
+          :rows="productKeys"
+          :hide-columns="['id', 'productId']"
+          :default-values="{ productId: product.id }"
+          :locked-fields="['productId']"
+          :scope="productModalScope"
+        />
+
+        <AdminDataTable
+          section="webhookEndpoints"
+          :rows="productWebhooks"
+          :hide-columns="['id', 'productId']"
+          :default-values="{ productId: product.id }"
+          :locked-fields="['productId']"
+          :scope="productModalScope"
+        />
+
         <AppSection :title="t('admin.productDetail.settings')">
           <template #actions>
             <UButton
@@ -524,129 +615,6 @@ async function submitEditSettings() {
             </span>
           </AppSettingRow>
         </AppSection>
-      </div>
-
-      <!-- Tab Content: Features & Pricing -->
-      <div v-else-if="activeTab === 'features'" class="space-y-6">
-        <AdminDataTable
-          section="features"
-          :rows="productFeatures"
-          :hide-columns="['id', 'productId']"
-          :default-values="{ productId: product.id }"
-          :locked-fields="['productId']"
-          :scope="productModalScope"
-          row-clickable
-        />
-
-        <AdminDataTable
-          section="entitlementKeys"
-          :rows="productEntitlementKeys"
-          :hide-columns="['id', 'productId']"
-          :default-values="{ productId: product.id }"
-          :locked-fields="['productId']"
-          :scope="productModalScope"
-        />
-
-        <AdminDataTable
-          section="rates"
-          :rows="productRates"
-          :hide-columns="['id', 'productId']"
-          :default-values="{ productId: product.id }"
-          :locked-fields="['productId']"
-          :scope="productModalScope"
-        />
-
-        <AdminDataTable
-          section="creditPacks"
-          :rows="productCreditPacks"
-          :hide-columns="['id', 'productId']"
-          :default-values="{ productId: product.id }"
-          :locked-fields="['productId']"
-          :scope="productModalScope"
-        />
-      </div>
-
-      <!-- Tab Content: Limits & Quotas -->
-      <div v-else-if="activeTab === 'limits'" class="space-y-6">
-        <AdminDataTable
-          section="limitPolicies"
-          :rows="productLimitPolicies"
-          :hide-columns="['id', 'productId']"
-          :default-values="{ productId: product.id }"
-          :locked-fields="['productId']"
-          :scope="productModalScope"
-        />
-
-        <AdminDataTable
-          section="quotaKeys"
-          :rows="productQuotaKeys"
-          :hide-columns="['id', 'productId']"
-          :default-values="{ productId: product.id }"
-          :locked-fields="['productId']"
-          :scope="productModalScope"
-        />
-      </div>
-
-      <!-- Tab Content: Plans -->
-      <div v-else-if="activeTab === 'plans'" class="space-y-6">
-        <AdminDataTable
-          section="plans"
-          :rows="productPlans"
-          :hide-columns="['id']"
-          :default-values="{ productScope: [product.code] }"
-          :scope="productModalScope"
-        />
-      </div>
-
-      <!-- Tab Content: AI Models & Margins -->
-      <div v-else-if="activeTab === 'ai'" class="space-y-6">
-        <AdminDataTable
-          section="productRoutes"
-          :rows="productRoutes"
-          :hide-columns="['productId']"
-          :default-values="{ productId: product.id }"
-          :locked-fields="['productId']"
-          :scope="productModalScope"
-        />
-
-        <AdminDataTable
-          section="markups"
-          :rows="productMarkups"
-          :hide-columns="['id', 'productId']"
-          :default-values="{ productId: product.id }"
-          :locked-fields="['productId']"
-          :scope="productModalScope"
-        />
-
-        <AdminDataTable
-          section="margin"
-          :rows="productMargins"
-          :hide-columns="['productId']"
-          :can-create="false"
-          :can-edit="false"
-          :can-delete="false"
-        />
-      </div>
-
-      <!-- Tab Content: API Keys & Webhooks -->
-      <div v-else-if="activeTab === 'keys'" class="space-y-6">
-        <AdminDataTable
-          section="keys"
-          :rows="productKeys"
-          :hide-columns="['id', 'productId']"
-          :default-values="{ productId: product.id }"
-          :locked-fields="['productId']"
-          :scope="productModalScope"
-        />
-
-        <AdminDataTable
-          section="webhookEndpoints"
-          :rows="productWebhooks"
-          :hide-columns="['id', 'productId']"
-          :default-values="{ productId: product.id }"
-          :locked-fields="['productId']"
-          :scope="productModalScope"
-        />
       </div>
 
       <!-- Modal for editing product name -->

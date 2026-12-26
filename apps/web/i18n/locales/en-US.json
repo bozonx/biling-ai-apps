@@ -691,11 +691,21 @@
       },
       "tabs": {
         "overview": "Overview",
-        "features": "Features & Pricing",
-        "limits": "Limits & Quotas",
-        "plans": "Plans",
-        "ai": "AI Models & Margins",
-        "keys": "API & Webhooks"
+        "economy": "Economy",
+        "limits": "Limits & Entitlements",
+        "settings": "Integration & Settings"
+      },
+      "aiEconomy": {
+        "title": "AI routes, markup & margin",
+        "assignRoute": "Assign route",
+        "addMarkup": "Add markup",
+        "markupPolicy": "Product markup",
+        "published": "Published",
+        "draft": "Draft",
+        "noMarkup": "No markup configured",
+        "markupVersions": "Versions ({count})",
+        "unassigned": "Unassigned",
+        "emptyRoutes": "No AI routes are assigned to this product yet."
       },
       "stats": {
         "features": "Features",

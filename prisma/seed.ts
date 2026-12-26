@@ -3,15 +3,23 @@ import { createHash } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../apps/api/src/generated/prisma/client.js";
 
-// Fixed ids so local .env can reference them (see .env.example).
-const PRODUCT_ID = "0193a000-0000-7000-8000-000000000001";
-const DEV_ACCOUNT_ID = "0193a000-0000-7000-8000-000000000002";
-const CREDIT_RATE_ID = "0193a000-0000-7000-8000-000000000003";
-const DEV_IDENTITY_ID = "0193a000-0000-7000-8000-000000000004";
-const DEV_LLM_FEATURE_ID = "0193a000-0000-7000-8000-000000000005";
-const DEV_MARKUP_ID = "0193a000-0000-7000-8000-000000000006";
+// Fixed IDs for the real TyCo product (see .env.example).
+const TYCO_PRODUCT_ID = "0193a000-0000-7000-8000-000000000001";
+const TYCO_CREDIT_RATE_ID = "0193a000-0000-7000-8000-000000000003";
+const TYCO_LLM_FEATURE_ID = "0193a000-0000-7000-8000-000000000005";
+const TYCO_MARKUP_ID = "0193a000-0000-7000-8000-000000000006";
 
-// Additional seed IDs for local development
+// Fixed IDs for local dev admin & demo sandbox product (non-production only).
+const DEV_ACCOUNT_ID = "0193a000-0000-7000-8000-000000000002";
+const DEV_IDENTITY_ID = "0193a000-0000-7000-8000-000000000004";
+
+const DEMO_PRODUCT_ID = "0193a000-0000-7000-8000-000000000101";
+const DEMO_CREDIT_RATE_ID = "0193a000-0000-7000-8000-000000000103";
+const DEMO_LLM_CHAT_FEATURE_ID = "0193a000-0000-7000-8000-000000000105";
+const DEMO_MARKUP_ID = "0193a000-0000-7000-8000-000000000106";
+const DEMO_LLM_SUMMARIZE_FEATURE_ID = "0193a000-0000-7000-8000-000000000107";
+const DEMO_IMAGE_FEATURE_ID = "0193a000-0000-7000-8000-000000000108";
+
 const STAFF_ADMIN_ID = "0193a000-0000-7000-8000-000000000011";
 const STAFF_SUPPORT_ID = "0193a000-0000-7000-8000-000000000012";
 const STAFF_VIEWER_ID = "0193a000-0000-7000-8000-000000000013";
@@ -22,27 +30,43 @@ const CUSTOMER_2_IDENTITY_ID = "0193a000-0000-7000-8000-000000000023";
 const CUSTOMER_2_ACCOUNT_ID = "0193a000-0000-7000-8000-000000000024";
 const CUSTOMER_3_ACCOUNT_ID = "0193a000-0000-7000-8000-000000000025";
 
-const PLAN_STARTER_ID = "0193a000-0000-7000-8000-000000000031";
-const PLAN_PRO_ID = "0193a000-0000-7000-8000-000000000032";
+const DEMO_PLAN_STARTER_ID = "0193a000-0000-7000-8000-000000000121";
+const DEMO_PLAN_PRO_ID = "0193a000-0000-7000-8000-000000000122";
+const DEMO_PLAN_TEAM_ID = "0193a000-0000-7000-8000-000000000123";
+
+const DEMO_OFFER_IDS = {
+  starterMonthly: "0193a000-0000-7000-8000-000000000131",
+  starterYearly: "0193a000-0000-7000-8000-000000000132",
+  proMonthly: "0193a000-0000-7000-8000-000000000133",
+  proYearly: "0193a000-0000-7000-8000-000000000134",
+  teamMonthly: "0193a000-0000-7000-8000-000000000135",
+} as const;
+
+const DEMO_PACK_OFFER_IDS = {
+  pack500: "0193a000-0000-7000-8000-000000000141",
+  pack2000: "0193a000-0000-7000-8000-000000000142",
+  pack10000: "0193a000-0000-7000-8000-000000000143",
+} as const;
 
 const AUDIT_IDS = [
-  "0193a000-0000-7000-8000-000000000041",
-  "0193a000-0000-7000-8000-000000000042",
-  "0193a000-0000-7000-8000-000000000043",
-  "0193a000-0000-7000-8000-000000000044",
-  "0193a000-0000-7000-8000-000000000045",
-  "0193a000-0000-7000-8000-000000000046",
+  "0193a000-0000-7000-8000-000000000161",
+  "0193a000-0000-7000-8000-000000000162",
+  "0193a000-0000-7000-8000-000000000163",
+  "0193a000-0000-7000-8000-000000000164",
+  "0193a000-0000-7000-8000-000000000165",
+  "0193a000-0000-7000-8000-000000000166",
 ] as const;
 
 const USAGE_IDS = [
-  "0193a000-0000-7000-8000-000000000051",
-  "0193a000-0000-7000-8000-000000000052",
-  "0193a000-0000-7000-8000-000000000053",
-  "0193a000-0000-7000-8000-000000000054",
+  "0193a000-0000-7000-8000-000000000171",
+  "0193a000-0000-7000-8000-000000000172",
+  "0193a000-0000-7000-8000-000000000173",
+  "0193a000-0000-7000-8000-000000000174",
 ] as const;
+
 const INITIAL_GRANT_MILLI = 1_000_000n; // 1000 credits
-const GRANT_KEY = "seed:dev-account:initial-grant";
-const DEV_BILLING_API_KEY = "tyco_dev_billing_key_local";
+const TYCO_DEV_BILLING_API_KEY = "tyco_dev_billing_key_local";
+const DEMO_DEV_BILLING_API_KEY = "demo_dev_billing_key_local";
 const EFFECTIVE_FROM = new Date("2026-01-01T00:00:00Z");
 const PER_MILLION = 1_000_000n;
 
@@ -52,7 +76,7 @@ interface SeedRoute {
   items: Array<{ meter: string; unitNanos: bigint }>;
 }
 
-const DEV_LLM_ROUTES: SeedRoute[] = [
+const LLM_ROUTES: SeedRoute[] = [
   {
     provider: "google",
     model: "gemini-2.5-flash",
@@ -69,6 +93,15 @@ const DEV_LLM_ROUTES: SeedRoute[] = [
       { meter: "input_tokens", unitNanos: 150_000_000n },
       { meter: "cached_input_tokens", unitNanos: 75_000_000n },
       { meter: "output_tokens", unitNanos: 600_000_000n },
+    ],
+  },
+  {
+    provider: "openrouter",
+    model: "openai/gpt-4.1-mini",
+    items: [
+      { meter: "input_tokens", unitNanos: 400_000_000n },
+      { meter: "cached_input_tokens", unitNanos: 100_000_000n },
+      { meter: "output_tokens", unitNanos: 1_600_000_000n },
     ],
   },
   {
@@ -116,136 +149,34 @@ const db = new PrismaClient({
 
 async function main() {
   try {
-    const product = await db.product.upsert({
-      where: { code: "tyco" },
-      create: { id: PRODUCT_ID, code: "tyco", name: "TyCo" },
-      update: {},
-    });
-    const productId = product.id;
+    const seededRoutes = await seedModelRoutes();
+    const tycoProductId = await seedTycoProduct(seededRoutes);
 
-    const rate = await db.creditRateVersion.upsert({
-      where: { productId_version: { productId, version: 1 } },
-      create: {
-        id: CREDIT_RATE_ID,
-        productId,
-        version: 1,
-        creditValueMicros: 10_000n, // 1 credit = $0.01
-        effectiveFrom: EFFECTIVE_FROM,
-        publishedAt: EFFECTIVE_FROM,
-      },
-      update: {},
-    });
+    console.log(`TYCO_PRODUCT_ID=${tycoProductId}`);
+    console.log(`TYCO_LLM_FEATURE_ID=${TYCO_LLM_FEATURE_ID}`);
 
     if (process.env.NODE_ENV !== "production") {
-      await db.identity.upsert({
-        where: { id: DEV_IDENTITY_ID },
-        create: { id: DEV_IDENTITY_ID, displayName: "Dev Admin" },
-        update: { displayName: "Dev Admin" },
-      });
-      await db.identityBinding.upsert({
-        where: {
-          issuer_subject: { issuer: "dev", subject: "dev-admin@tyco.local" },
-        },
-        create: {
-          identityId: DEV_IDENTITY_ID,
-          issuer: "dev",
-          subject: "dev-admin@tyco.local",
-        },
-        update: {},
-      });
-      await db.billingAccount.upsert({
-        where: { id: DEV_ACCOUNT_ID },
-        create: {
-          id: DEV_ACCOUNT_ID,
-          ownerIdentityId: DEV_IDENTITY_ID,
-          personalOwnerId: DEV_IDENTITY_ID,
-          email: "dev@example.com",
-          locale: "ru",
-        },
-        update: {},
-      });
-      await db.staffRole.upsert({
-        where: {
-          identityId_role: { identityId: DEV_IDENTITY_ID, role: "owner" },
-        },
-        create: { identityId: DEV_IDENTITY_ID, role: "owner" },
-        update: {},
-      });
-      await db.staffRole.upsert({
-        where: {
-          identityId_role: { identityId: DEV_IDENTITY_ID, role: "admin" },
-        },
-        create: { identityId: DEV_IDENTITY_ID, role: "admin" },
-        update: {},
-      });
-      await grantOnce(
-        productId,
-        rate.id,
-        DEV_ACCOUNT_ID,
-        GRANT_KEY,
-        INITIAL_GRANT_MILLI,
+      await seedDevApiKey(
+        tycoProductId,
+        TYCO_DEV_BILLING_API_KEY,
+        "TyCo Dev Gateway Key",
       );
-      const seededRoutes = await seedDevLlmCatalog(productId);
-      await seedDevStaff();
-      await seedDevCustomers(productId, rate.id);
-      await seedDevPlansAndPacks(productId);
-      await seedDevTasks();
-      await seedDevAuditLogs(productId, seededRoutes[0]?.id);
-      await seedDevUsageEvents(productId, rate.id, seededRoutes);
-    }
-
-    console.log(`DEV_PRODUCT_ID=${productId}`);
-    console.log(`DEV_ACCOUNT_ID=${DEV_ACCOUNT_ID}`);
-    if (process.env.NODE_ENV !== "production") {
-      console.log(`BILLING_API_KEY=${DEV_BILLING_API_KEY}`);
-      console.log(`DEV_LLM_FEATURE_ID=${DEV_LLM_FEATURE_ID}`);
+      const demoProductId = await seedDemoSandbox(seededRoutes);
+      console.log(`DEV_PRODUCT_ID=${demoProductId}`);
+      console.log(`DEV_ACCOUNT_ID=${DEV_ACCOUNT_ID}`);
+      console.log(`BILLING_API_KEY=${TYCO_DEV_BILLING_API_KEY}`);
+      console.log(`DEMO_BILLING_API_KEY=${DEMO_DEV_BILLING_API_KEY}`);
+      console.log(`DEV_LLM_FEATURE_ID=${DEMO_LLM_CHAT_FEATURE_ID}`);
     }
   } finally {
     await db.$disconnect();
   }
 }
 
-async function seedDevLlmCatalog(productId: string) {
-  const keyHash = createHash("sha256")
-    .update(DEV_BILLING_API_KEY)
-    .digest("hex");
-  await db.productApiKey.upsert({
-    where: { keyHash },
-    create: {
-      productId,
-      name: "TyCo Dev Gateway Key",
-      keyHash,
-      prefix: DEV_BILLING_API_KEY.slice(0, 8),
-      scopes: [
-        "holds:write",
-        "wallets:read",
-        "entitlements:read",
-        "usage:read",
-      ],
-    },
-    update: {},
-  });
-
-  const existingMarkup = await db.markupPolicyVersion.findUnique({
-    where: { productId_version: { productId, version: 1 } },
-  });
-  if (!existingMarkup) {
-    await db.markupPolicyVersion.create({
-      data: {
-        id: DEV_MARKUP_ID,
-        productId,
-        version: 1,
-        tiers: [{ fromCostNanos: "0", multiplierBps: 15000 }],
-        effectiveFrom: EFFECTIVE_FROM,
-        publishedAt: EFFECTIVE_FROM,
-      },
-    });
-  }
-
-  let defaultRouteId: string | undefined;
+async function seedModelRoutes() {
   const seededRoutes: Array<{ id: string; provider: string; model: string }> =
     [];
-  for (const spec of DEV_LLM_ROUTES) {
+  for (const spec of LLM_ROUTES) {
     const route = await db.modelRoute.upsert({
       where: {
         provider_model_variant: {
@@ -262,17 +193,10 @@ async function seedDevLlmCatalog(productId: string) {
       },
       update: {},
     });
-    if (!defaultRouteId) defaultRouteId = route.id;
     seededRoutes.push({
       id: route.id,
       provider: route.provider,
       model: route.model,
-    });
-
-    await db.productModelRoute.upsert({
-      where: { productId_routeId: { productId, routeId: route.id } },
-      create: { productId, routeId: route.id, isActive: true },
-      update: {},
     });
 
     const existingPrice = await db.routePriceVersion.findUnique({
@@ -300,40 +224,335 @@ async function seedDevLlmCatalog(productId: string) {
       });
     }
   }
+  return seededRoutes;
+}
+
+/**
+ * Seeds the real TyCo product configuration without any test/demo data.
+ * Safe to run in production as the initial baseline for connecting ../tyco.
+ */
+async function seedTycoProduct(
+  seededRoutes: Array<{ id: string; provider: string; model: string }>,
+) {
+  const product = await db.product.upsert({
+    where: { code: "tyco" },
+    create: { id: TYCO_PRODUCT_ID, code: "tyco", name: "TyCo" },
+    update: {},
+  });
+  const productId = product.id;
+
+  await db.creditRateVersion.upsert({
+    where: { productId_version: { productId, version: 1 } },
+    create: {
+      id: TYCO_CREDIT_RATE_ID,
+      productId,
+      version: 1,
+      creditValueMicros: 10_000n, // 1 credit = $0.01
+      effectiveFrom: EFFECTIVE_FROM,
+      publishedAt: EFFECTIVE_FROM,
+    },
+    update: {},
+  });
+
+  const existingMarkup = await db.markupPolicyVersion.findUnique({
+    where: { productId_version: { productId, version: 1 } },
+  });
+  if (!existingMarkup) {
+    await db.markupPolicyVersion.create({
+      data: {
+        id: TYCO_MARKUP_ID,
+        productId,
+        version: 1,
+        tiers: [{ fromCostNanos: "0", multiplierBps: 15000 }],
+        effectiveFrom: EFFECTIVE_FROM,
+        publishedAt: EFFECTIVE_FROM,
+      },
+    });
+  }
+
+  for (const route of seededRoutes) {
+    await db.productModelRoute.upsert({
+      where: { productId_routeId: { productId, routeId: route.id } },
+      create: { productId, routeId: route.id, isActive: true },
+      update: {},
+    });
+  }
 
   await db.productFeature.upsert({
     where: { productId_key: { productId, key: "llm.chat" } },
     create: {
-      id: DEV_LLM_FEATURE_ID,
+      id: TYCO_LLM_FEATURE_ID,
       productId,
       key: "llm.chat",
       pricing: "metered",
       status: "active",
-      defaultRouteId,
+      defaultRouteId: seededRoutes[0]?.id,
     },
     update: {},
   });
-  return seededRoutes;
+
+  return productId;
 }
 
-async function seedDevStaff() {
+async function seedDevApiKey(
+  productId: string,
+  plainKey: string,
+  name: string,
+) {
+  const keyHash = createHash("sha256").update(plainKey).digest("hex");
+  await db.productApiKey.upsert({
+    where: { keyHash },
+    create: {
+      productId,
+      name,
+      keyHash,
+      prefix: plainKey.slice(0, 8),
+      scopes: [
+        "holds:write",
+        "wallets:read",
+        "entitlements:read",
+        "usage:read",
+      ],
+    },
+    update: {},
+  });
+}
+
+/**
+ * Seeds a dedicated Demo Sandbox product with rich test data across all
+ * admin/customer tables for UI inspection and local development.
+ */
+async function seedDemoSandbox(
+  seededRoutes: Array<{ id: string; provider: string; model: string }>,
+) {
+  const product = await db.product.upsert({
+    where: { code: "demo" },
+    create: { id: DEMO_PRODUCT_ID, code: "demo", name: "Demo Sandbox" },
+    update: {},
+  });
+  const productId = product.id;
+
+  const rate = await db.creditRateVersion.upsert({
+    where: { productId_version: { productId, version: 1 } },
+    create: {
+      id: DEMO_CREDIT_RATE_ID,
+      productId,
+      version: 1,
+      creditValueMicros: 10_000n, // 1 credit = $0.01
+      effectiveFrom: EFFECTIVE_FROM,
+      publishedAt: EFFECTIVE_FROM,
+    },
+    update: {},
+  });
+
+  const existingMarkup = await db.markupPolicyVersion.findUnique({
+    where: { productId_version: { productId, version: 1 } },
+  });
+  if (!existingMarkup) {
+    await db.markupPolicyVersion.create({
+      data: {
+        id: DEMO_MARKUP_ID,
+        productId,
+        version: 1,
+        tiers: [
+          { fromCostNanos: "0", multiplierBps: 15000 },
+          { fromCostNanos: "100000000", multiplierBps: 13500 },
+        ],
+        effectiveFrom: EFFECTIVE_FROM,
+        publishedAt: EFFECTIVE_FROM,
+      },
+    });
+  }
+
+  await seedDevApiKey(
+    productId,
+    DEMO_DEV_BILLING_API_KEY,
+    "Demo Sandbox Gateway Key",
+  );
+
+  for (const route of seededRoutes) {
+    await db.productModelRoute.upsert({
+      where: { productId_routeId: { productId, routeId: route.id } },
+      create: { productId, routeId: route.id, isActive: true },
+      update: {},
+    });
+  }
+
+  await seedDemoCatalog(productId, seededRoutes);
+  await seedDevAdminAndStaff();
+  await grantOnce(
+    productId,
+    rate.id,
+    DEV_ACCOUNT_ID,
+    "seed:demo:dev-account:initial-grant",
+    INITIAL_GRANT_MILLI,
+  );
+  const planVersions = await seedDemoPlansAndPacks(productId);
+  await seedDemoCustomers(productId, rate.id, planVersions);
+  await seedDemoPromotion();
+  await seedDemoTasks();
+  await seedDemoAuditLogs(productId, seededRoutes[0]?.id);
+  await seedDemoUsageEvents(productId, rate.id, seededRoutes);
+
+  return productId;
+}
+
+async function seedDemoCatalog(
+  productId: string,
+  seededRoutes: Array<{ id: string; provider: string; model: string }>,
+) {
+  await db.productFeature.upsert({
+    where: { productId_key: { productId, key: "llm.chat" } },
+    create: {
+      id: DEMO_LLM_CHAT_FEATURE_ID,
+      productId,
+      key: "llm.chat",
+      pricing: "metered",
+      status: "active",
+      defaultRouteId: seededRoutes[0]?.id,
+    },
+    update: {},
+  });
+
+  await db.productFeature.upsert({
+    where: { productId_key: { productId, key: "llm.summarize" } },
+    create: {
+      id: DEMO_LLM_SUMMARIZE_FEATURE_ID,
+      productId,
+      key: "llm.summarize",
+      pricing: "metered",
+      status: "active",
+      defaultRouteId: seededRoutes[3]?.id ?? seededRoutes[0]?.id,
+    },
+    update: {},
+  });
+
+  await db.productFeature.upsert({
+    where: { productId_key: { productId, key: "image.generate" } },
+    create: {
+      id: DEMO_IMAGE_FEATURE_ID,
+      productId,
+      key: "image.generate",
+      pricing: "fixed",
+      status: "active",
+    },
+    update: {},
+  });
+
+  await db.featurePrice.upsert({
+    where: {
+      featureId_version: { featureId: DEMO_IMAGE_FEATURE_ID, version: 1 },
+    },
+    create: {
+      featureId: DEMO_IMAGE_FEATURE_ID,
+      version: 1,
+      unit: "image",
+      per: 1n,
+      creditsMilli: 50_000n, // 50 credits per image
+      effectiveFrom: EFFECTIVE_FROM,
+      publishedAt: EFFECTIVE_FROM,
+    },
+    update: {},
+  });
+
+  await db.productEntitlementKey.upsert({
+    where: { productId_key: { productId, key: "ai.enabled" } },
+    create: {
+      productId,
+      key: "ai.enabled",
+      type: "bool",
+      merge: "or",
+      enumValues: [],
+      description: "Access to AI features",
+    },
+    update: {},
+  });
+
+  await db.productEntitlementKey.upsert({
+    where: { productId_key: { productId, key: "ai.model_tier" } },
+    create: {
+      productId,
+      key: "ai.model_tier",
+      type: "enum",
+      merge: "max",
+      enumValues: ["basic", "pro", "enterprise"],
+      description: "Maximum model tier available to the account",
+    },
+    update: {},
+  });
+
+  await db.productQuotaKey.upsert({
+    where: { productId_key: { productId, key: "projects" } },
+    create: {
+      productId,
+      key: "projects",
+      unit: "count",
+      overPolicy: { mode: "deny", graceDays: 0 },
+    },
+    update: {},
+  });
+}
+
+async function seedDevAdminAndStaff() {
+  await db.identity.upsert({
+    where: { id: DEV_IDENTITY_ID },
+    create: { id: DEV_IDENTITY_ID, displayName: "Dev Admin" },
+    update: { displayName: "Dev Admin" },
+  });
+  await db.identityBinding.upsert({
+    where: {
+      issuer_subject: { issuer: "dev", subject: "dev-admin@demo.local" },
+    },
+    create: {
+      identityId: DEV_IDENTITY_ID,
+      issuer: "dev",
+      subject: "dev-admin@demo.local",
+    },
+    update: {},
+  });
+  await db.billingAccount.upsert({
+    where: { id: DEV_ACCOUNT_ID },
+    create: {
+      id: DEV_ACCOUNT_ID,
+      ownerIdentityId: DEV_IDENTITY_ID,
+      personalOwnerId: DEV_IDENTITY_ID,
+      email: "dev@example.com",
+      locale: "ru",
+    },
+    update: {},
+  });
+  await db.staffRole.upsert({
+    where: {
+      identityId_role: { identityId: DEV_IDENTITY_ID, role: "owner" },
+    },
+    create: { identityId: DEV_IDENTITY_ID, role: "owner" },
+    update: {},
+  });
+  await db.staffRole.upsert({
+    where: {
+      identityId_role: { identityId: DEV_IDENTITY_ID, role: "admin" },
+    },
+    create: { identityId: DEV_IDENTITY_ID, role: "admin" },
+    update: {},
+  });
+
   const staffMembers = [
     {
       id: STAFF_ADMIN_ID,
       displayName: "Anna Sokolova",
-      subject: "anna.sokolova@tyco.local",
+      subject: "anna.sokolova@demo.local",
       roles: ["admin"] as const,
     },
     {
       id: STAFF_SUPPORT_ID,
       displayName: "Dmitry Volkov",
-      subject: "dmitry.volkov@tyco.local",
+      subject: "dmitry.volkov@demo.local",
       roles: ["support"] as const,
     },
     {
       id: STAFF_VIEWER_ID,
       displayName: "Elena Morozova",
-      subject: "elena.morozova@tyco.local",
+      subject: "elena.morozova@demo.local",
       roles: ["viewer"] as const,
     },
   ];
@@ -365,10 +584,170 @@ async function seedDevStaff() {
   }
 }
 
-async function seedDevCustomers(
+async function seedDemoPlansAndPacks(productId: string) {
+  const plans = [
+    {
+      id: DEMO_PLAN_STARTER_ID,
+      code: "demo-starter",
+      name: "Starter",
+      sortOrder: 1,
+      creditsMilli: 500_000,
+      entitlements: { "ai.enabled": true, "ai.model_tier": "basic" },
+      offers: [
+        {
+          id: DEMO_OFFER_IDS.starterMonthly,
+          interval: "month" as const,
+          amountMicros: 9_000_000n,
+        },
+        {
+          id: DEMO_OFFER_IDS.starterYearly,
+          interval: "year" as const,
+          amountMicros: 90_000_000n,
+        },
+      ],
+    },
+    {
+      id: DEMO_PLAN_PRO_ID,
+      code: "demo-pro",
+      name: "Pro",
+      sortOrder: 2,
+      creditsMilli: 2_500_000,
+      entitlements: { "ai.enabled": true, "ai.model_tier": "pro" },
+      offers: [
+        {
+          id: DEMO_OFFER_IDS.proMonthly,
+          interval: "month" as const,
+          amountMicros: 29_000_000n,
+        },
+        {
+          id: DEMO_OFFER_IDS.proYearly,
+          interval: "year" as const,
+          amountMicros: 290_000_000n,
+        },
+      ],
+    },
+    {
+      id: DEMO_PLAN_TEAM_ID,
+      code: "demo-team",
+      name: "Team",
+      sortOrder: 3,
+      creditsMilli: 10_000_000,
+      entitlements: { "ai.enabled": true, "ai.model_tier": "enterprise" },
+      offers: [
+        {
+          id: DEMO_OFFER_IDS.teamMonthly,
+          interval: "month" as const,
+          amountMicros: 99_000_000n,
+        },
+      ],
+    },
+  ];
+
+  const versionIds: Record<string, string> = {};
+
+  for (const spec of plans) {
+    const plan = await db.plan.upsert({
+      where: { code: spec.code },
+      create: {
+        id: spec.id,
+        code: spec.code,
+        name: spec.name,
+        kind: "base",
+        productScope: ["demo"],
+        sortOrder: spec.sortOrder,
+      },
+      update: {},
+    });
+    const planVersion = await db.planVersion.upsert({
+      where: { planId_version: { planId: plan.id, version: 1 } },
+      create: {
+        planId: plan.id,
+        version: 1,
+        entitlements: { demo: spec.entitlements },
+        creditGrants: { demo: spec.creditsMilli },
+        effectiveFrom: EFFECTIVE_FROM,
+        publishedAt: EFFECTIVE_FROM,
+      },
+      update: {},
+    });
+    versionIds[spec.code] = planVersion.id;
+
+    for (const offer of spec.offers) {
+      await db.offer.upsert({
+        where: { id: offer.id },
+        create: {
+          id: offer.id,
+          planVersionId: planVersion.id,
+          source: "manual",
+          interval: offer.interval,
+          amountMicros: offer.amountMicros,
+          currency: "USD",
+          isActive: true,
+        },
+        update: {},
+      });
+    }
+  }
+
+  const packs = [
+    {
+      code: "pack-500",
+      creditsMilli: 500_000n,
+      validityDays: 365,
+      offerId: DEMO_PACK_OFFER_IDS.pack500,
+      amountMicros: 5_000_000n,
+    },
+    {
+      code: "pack-2000",
+      creditsMilli: 2_000_000n,
+      validityDays: 365,
+      offerId: DEMO_PACK_OFFER_IDS.pack2000,
+      amountMicros: 18_000_000n,
+    },
+    {
+      code: "pack-10000",
+      creditsMilli: 10_000_000n,
+      validityDays: 365,
+      offerId: DEMO_PACK_OFFER_IDS.pack10000,
+      amountMicros: 80_000_000n,
+    },
+  ];
+  for (const pack of packs) {
+    const createdPack = await db.creditPack.upsert({
+      where: { productId_code: { productId, code: pack.code } },
+      create: {
+        productId,
+        code: pack.code,
+        creditsMilli: pack.creditsMilli,
+        validityDays: pack.validityDays,
+      },
+      update: {},
+    });
+    await db.creditPackOffer.upsert({
+      where: { id: pack.offerId },
+      create: {
+        id: pack.offerId,
+        creditPackId: createdPack.id,
+        source: "manual",
+        amountMicros: pack.amountMicros,
+        currency: "USD",
+        isActive: true,
+      },
+      update: {},
+    });
+  }
+
+  return versionIds;
+}
+
+async function seedDemoCustomers(
   productId: string,
   creditRateVersionId: string,
+  planVersions: Record<string, string>,
 ) {
+  const now = new Date();
+  const periodEnd = new Date(now.getTime() + 30 * 24 * 3_600_000);
+
   await db.identity.upsert({
     where: { id: CUSTOMER_1_IDENTITY_ID },
     create: { id: CUSTOMER_1_IDENTITY_ID, displayName: "Alexey Kuznetsov" },
@@ -390,9 +769,30 @@ async function seedDevCustomers(
     productId,
     creditRateVersionId,
     CUSTOMER_1_ACCOUNT_ID,
-    "seed:customer-1:initial-grant",
+    "seed:demo:customer-1:initial-grant",
     500_000n,
   );
+  if (planVersions["demo-starter"]) {
+    await db.subscription.upsert({
+      where: {
+        source_externalSubscriptionId: {
+          source: "manual",
+          externalSubscriptionId: "seed:demo:sub:customer-1",
+        },
+      },
+      create: {
+        accountId: CUSTOMER_1_ACCOUNT_ID,
+        planVersionId: planVersions["demo-starter"],
+        offerId: DEMO_OFFER_IDS.starterMonthly,
+        source: "manual",
+        externalSubscriptionId: "seed:demo:sub:customer-1",
+        status: "active",
+        currentPeriodStart: now,
+        currentPeriodEnd: periodEnd,
+      },
+      update: {},
+    });
+  }
 
   await db.identity.upsert({
     where: { id: CUSTOMER_2_IDENTITY_ID },
@@ -415,9 +815,30 @@ async function seedDevCustomers(
     productId,
     creditRateVersionId,
     CUSTOMER_2_ACCOUNT_ID,
-    "seed:customer-2:initial-grant",
+    "seed:demo:customer-2:initial-grant",
     250_000n,
   );
+  if (planVersions["demo-pro"]) {
+    await db.subscription.upsert({
+      where: {
+        source_externalSubscriptionId: {
+          source: "manual",
+          externalSubscriptionId: "seed:demo:sub:customer-2",
+        },
+      },
+      create: {
+        accountId: CUSTOMER_2_ACCOUNT_ID,
+        planVersionId: planVersions["demo-pro"],
+        offerId: DEMO_OFFER_IDS.proMonthly,
+        source: "manual",
+        externalSubscriptionId: "seed:demo:sub:customer-2",
+        status: "active",
+        currentPeriodStart: now,
+        currentPeriodEnd: periodEnd,
+      },
+      update: {},
+    });
+  }
 
   await db.billingAccount.upsert({
     where: { id: CUSTOMER_3_ACCOUNT_ID },
@@ -435,80 +856,53 @@ async function seedDevCustomers(
     productId,
     creditRateVersionId,
     CUSTOMER_3_ACCOUNT_ID,
-    "seed:customer-3:initial-grant",
+    "seed:demo:customer-3:initial-grant",
     2_500_000n,
   );
-}
-
-async function seedDevPlansAndPacks(productId: string) {
-  const plans = [
-    {
-      id: PLAN_STARTER_ID,
-      code: "starter",
-      name: "Starter",
-      sortOrder: 1,
-      creditsMilli: 500_000,
-    },
-    {
-      id: PLAN_PRO_ID,
-      code: "pro",
-      name: "Pro",
-      sortOrder: 2,
-      creditsMilli: 2_500_000,
-    },
-  ];
-
-  for (const spec of plans) {
-    const plan = await db.plan.upsert({
-      where: { code: spec.code },
-      create: {
-        id: spec.id,
-        code: spec.code,
-        name: spec.name,
-        kind: "base",
-        productScope: ["tyco"],
-        sortOrder: spec.sortOrder,
+  if (planVersions["demo-team"]) {
+    await db.subscription.upsert({
+      where: {
+        source_externalSubscriptionId: {
+          source: "manual",
+          externalSubscriptionId: "seed:demo:sub:customer-3",
+        },
       },
-      update: {},
-    });
-    await db.planVersion.upsert({
-      where: { planId_version: { planId: plan.id, version: 1 } },
       create: {
-        planId: plan.id,
-        version: 1,
-        creditGrants: { tyco: spec.creditsMilli },
-        effectiveFrom: EFFECTIVE_FROM,
-        publishedAt: EFFECTIVE_FROM,
-      },
-      update: {},
-    });
-  }
-
-  const packs = [
-    { code: "pack-500", creditsMilli: 500_000n, validityDays: 365 },
-    { code: "pack-2000", creditsMilli: 2_000_000n, validityDays: 365 },
-  ];
-  for (const pack of packs) {
-    await db.creditPack.upsert({
-      where: { productId_code: { productId, code: pack.code } },
-      create: {
-        productId,
-        code: pack.code,
-        creditsMilli: pack.creditsMilli,
-        validityDays: pack.validityDays,
+        accountId: CUSTOMER_3_ACCOUNT_ID,
+        planVersionId: planVersions["demo-team"],
+        offerId: DEMO_OFFER_IDS.teamMonthly,
+        source: "manual",
+        externalSubscriptionId: "seed:demo:sub:customer-3",
+        status: "active",
+        currentPeriodStart: now,
+        currentPeriodEnd: periodEnd,
       },
       update: {},
     });
   }
 }
 
-async function seedDevTasks() {
+async function seedDemoPromotion() {
+  await db.promotion.upsert({
+    where: { code: "WELCOME20" },
+    create: {
+      code: "WELCOME20",
+      kind: "grant",
+      rules: { productCode: "demo", bonusCreditsMilli: "200000" },
+      maxRedemptions: 1000,
+      maxPerAccount: 1,
+    },
+    update: {},
+  });
+}
+
+async function seedDemoTasks() {
   const now = new Date();
   await db.adminTask.upsert({
-    where: { dedupeKey: "seed:metering:overrun-1" },
+    where: { dedupeKey: "seed:demo:metering:overrun-1" },
     create: {
       kind: "metering_discrepancy",
-      dedupeKey: "seed:metering:overrun-1",
+      dedupeKey: "seed:demo:metering:overrun-1",
       accountId: CUSTOMER_1_ACCOUNT_ID,
       status: "open",
       details: {
@@ -521,10 +915,10 @@ async function seedDevTasks() {
     update: {},
   });
   await db.adminTask.upsert({
-    where: { dedupeKey: "seed:gateway:unknown-2" },
+    where: { dedupeKey: "seed:demo:gateway:unknown-2" },
     create: {
       kind: "gateway_reconciliation",
-      dedupeKey: "seed:gateway:unknown-2",
+      dedupeKey: "seed:demo:gateway:unknown-2",
       accountId: CUSTOMER_2_ACCOUNT_ID,
       status: "open",
       details: {
@@ -536,10 +930,10 @@ async function seedDevTasks() {
     update: {},
   });
   await db.adminTask.upsert({
-    where: { dedupeKey: "seed:metering:resolved-3" },
+    where: { dedupeKey: "seed:demo:metering:resolved-3" },
     create: {
       kind: "metering_discrepancy",
-      dedupeKey: "seed:metering:resolved-3",
+      dedupeKey: "seed:demo:metering:resolved-3",
       accountId: CUSTOMER_3_ACCOUNT_ID,
       status: "resolved",
       resolvedAt: now,
@@ -554,7 +948,7 @@ async function seedDevTasks() {
   });
 }
 
-async function seedDevAuditLogs(productId: string, firstRouteId?: string) {
+async function seedDemoAuditLogs(productId: string, firstRouteId?: string) {
   const baseTime = Date.now();
   const entries = [
     {
@@ -563,7 +957,7 @@ async function seedDevAuditLogs(productId: string, firstRouteId?: string) {
       action: "updateProduct",
       targetType: "product",
       targetId: productId,
-      after: { id: productId, name: "TyCo", code: "tyco" },
+      after: { id: productId, name: "Demo Sandbox", code: "demo" },
       createdAt: new Date(baseTime - 3_600_000 * 6),
     },
     {
@@ -571,8 +965,8 @@ async function seedDevAuditLogs(productId: string, firstRouteId?: string) {
       actorIdentityId: STAFF_ADMIN_ID,
       action: "plan",
       targetType: "plan",
-      targetId: PLAN_PRO_ID,
-      after: { id: PLAN_PRO_ID, code: "pro", name: "Pro" },
+      targetId: DEMO_PLAN_PRO_ID,
+      after: { id: DEMO_PLAN_PRO_ID, code: "demo-pro", name: "Pro" },
       createdAt: new Date(baseTime - 3_600_000 * 5),
     },
     ...(firstRouteId
@@ -610,7 +1004,7 @@ async function seedDevAuditLogs(productId: string, firstRouteId?: string) {
       actorIdentityId: STAFF_SUPPORT_ID,
       action: "resolveTask",
       targetType: "task",
-      targetId: "seed:metering:resolved-3",
+      targetId: "seed:demo:metering:resolved-3",
       after: { status: "resolved" },
       createdAt: new Date(baseTime - 3_600_000 * 2),
     },
@@ -634,7 +1028,7 @@ async function seedDevAuditLogs(productId: string, firstRouteId?: string) {
   }
 }
 
-async function seedDevUsageEvents(
+async function seedDemoUsageEvents(
   productId: string,
   creditRateVersionId: string,
   routes: Array<{ id: string; provider: string; model: string }>,
@@ -644,6 +1038,7 @@ async function seedDevUsageEvents(
     {
       id: USAGE_IDS[0],
       accountId: DEV_ACCOUNT_ID,
+      featureId: DEMO_LLM_CHAT_FEATURE_ID,
       route: routes[0],
       inputTokens: 12_400n,
       outputTokens: 3_200n,
@@ -654,6 +1049,7 @@ async function seedDevUsageEvents(
     {
       id: USAGE_IDS[1],
       accountId: CUSTOMER_1_ACCOUNT_ID,
+      featureId: DEMO_LLM_CHAT_FEATURE_ID,
       route: routes[1] ?? routes[0],
       inputTokens: 45_000n,
       outputTokens: 8_500n,
@@ -664,7 +1060,8 @@ async function seedDevUsageEvents(
     {
       id: USAGE_IDS[2],
       accountId: CUSTOMER_2_ACCOUNT_ID,
-      route: routes[5] ?? routes[0],
+      featureId: DEMO_LLM_CHAT_FEATURE_ID,
+      route: routes[6] ?? routes[0],
       inputTokens: 18_000n,
       outputTokens: 4_100n,
       costNanos: 115_500_000n,
@@ -674,7 +1071,8 @@ async function seedDevUsageEvents(
     {
       id: USAGE_IDS[3],
       accountId: CUSTOMER_3_ACCOUNT_ID,
-      route: routes[2] ?? routes[0],
+      featureId: DEMO_LLM_SUMMARIZE_FEATURE_ID,
+      route: routes[3] ?? routes[0],
       inputTokens: 80_000n,
       outputTokens: 15_000n,
       costNanos: 38_100_000n,
@@ -691,7 +1089,7 @@ async function seedDevUsageEvents(
         id: s.id,
         accountId: s.accountId,
         productId,
-        featureId: DEV_LLM_FEATURE_ID,
+        featureId: s.featureId,
         routeId: s.route.id,
         provider: s.route.provider,
         model: s.route.model,
@@ -700,10 +1098,10 @@ async function seedDevUsageEvents(
         costNanos: s.costNanos,
         costSource: "route_price",
         creditRateVersionId,
-        markupPolicyVersionId: DEV_MARKUP_ID,
+        markupPolicyVersionId: DEMO_MARKUP_ID,
         creditsChargedMilli: s.creditsChargedMilli,
         status: "ok",
-        idempotencyKey: `seed:usage:${s.id}`,
+        idempotencyKey: `seed:demo:usage:${s.id}`,
         occurredAt: new Date(now - s.offsetMs),
       },
       update: {},
