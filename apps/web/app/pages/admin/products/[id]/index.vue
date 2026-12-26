@@ -206,13 +206,9 @@ const tabs = computed(() => [
 
 interface ProductDisplayConfig {
   iconUrl?: string;
-  accentColor?: string;
   title?: { ru?: string; "en-US"?: string };
   shortDescription?: { ru?: string; "en-US"?: string };
-  appUrl?: string;
-  docsUrl?: string;
-  supportUrl?: string;
-  creditUnitLabel?: { ru?: string; "en-US"?: string };
+  docsUrl?: { ru?: string; "en-US"?: string };
 }
 
 function readLocalizedMap(
@@ -231,6 +227,16 @@ function readLocalizedMap(
   };
 }
 
+function readLocalizedUrl(
+  value: unknown,
+): { ru?: string; "en-US"?: string } | undefined {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed ? { "en-US": trimmed } : undefined;
+  }
+  return readLocalizedMap(value);
+}
+
 const productDisplay = computed<ProductDisplayConfig>(() => {
   const raw = product.value?.display;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
@@ -239,15 +245,9 @@ const productDisplay = computed<ProductDisplayConfig>(() => {
   const obj = raw as Record<string, unknown>;
   return {
     iconUrl: typeof obj.iconUrl === "string" ? obj.iconUrl.trim() : undefined,
-    accentColor:
-      typeof obj.accentColor === "string" ? obj.accentColor.trim() : undefined,
     title: readLocalizedMap(obj.title),
     shortDescription: readLocalizedMap(obj.shortDescription),
-    appUrl: typeof obj.appUrl === "string" ? obj.appUrl.trim() : undefined,
-    docsUrl: typeof obj.docsUrl === "string" ? obj.docsUrl.trim() : undefined,
-    supportUrl:
-      typeof obj.supportUrl === "string" ? obj.supportUrl.trim() : undefined,
-    creditUnitLabel: readLocalizedMap(obj.creditUnitLabel),
+    docsUrl: readLocalizedUrl(obj.docsUrl),
   };
 });
 
@@ -374,35 +374,33 @@ async function submitEditSettings() {
 
 // Edit product display settings modal state
 const isEditDisplayModalOpen = ref(false);
+const editDisplayLocale = ref<"ru" | "en-US">("ru");
+const editDisplayLocaleItems = computed(() => [
+  { label: t("admin.productDetail.display.localeRu"), value: "ru" },
+  { label: t("admin.productDetail.display.localeEn"), value: "en-US" },
+]);
 const editDisplayIconUrl = ref("");
-const editDisplayAccentColor = ref("");
 const editDisplayTitleRu = ref("");
 const editDisplayTitleEn = ref("");
 const editDisplayDescRu = ref("");
 const editDisplayDescEn = ref("");
-const editDisplayAppUrl = ref("");
-const editDisplayDocsUrl = ref("");
-const editDisplaySupportUrl = ref("");
-const editDisplayCreditUnitRu = ref("");
-const editDisplayCreditUnitEn = ref("");
+const editDisplayDocsUrlRu = ref("");
+const editDisplayDocsUrlEn = ref("");
 const displayError = ref("");
 const isSavingDisplay = ref(false);
 
 function openEditDisplayModal() {
   if (!product.value) return;
   displayError.value = "";
+  editDisplayLocale.value = "ru";
   const d = productDisplay.value;
   editDisplayIconUrl.value = d.iconUrl ?? "";
-  editDisplayAccentColor.value = d.accentColor ?? "";
   editDisplayTitleRu.value = d.title?.ru ?? "";
   editDisplayTitleEn.value = d.title?.["en-US"] ?? "";
   editDisplayDescRu.value = d.shortDescription?.ru ?? "";
   editDisplayDescEn.value = d.shortDescription?.["en-US"] ?? "";
-  editDisplayAppUrl.value = d.appUrl ?? "";
-  editDisplayDocsUrl.value = d.docsUrl ?? "";
-  editDisplaySupportUrl.value = d.supportUrl ?? "";
-  editDisplayCreditUnitRu.value = d.creditUnitLabel?.ru ?? "";
-  editDisplayCreditUnitEn.value = d.creditUnitLabel?.["en-US"] ?? "";
+  editDisplayDocsUrlRu.value = d.docsUrl?.ru ?? "";
+  editDisplayDocsUrlEn.value = d.docsUrl?.["en-US"] ?? "";
   isEditDisplayModalOpen.value = true;
 }
 
@@ -439,7 +437,6 @@ async function submitEditDisplay() {
   };
 
   setOrDelete("iconUrl", editDisplayIconUrl.value);
-  setOrDelete("accentColor", editDisplayAccentColor.value);
   setOrDeleteLocalized(
     "title",
     editDisplayTitleRu.value,
@@ -450,14 +447,15 @@ async function submitEditDisplay() {
     editDisplayDescRu.value,
     editDisplayDescEn.value,
   );
-  setOrDelete("appUrl", editDisplayAppUrl.value);
-  setOrDelete("docsUrl", editDisplayDocsUrl.value);
-  setOrDelete("supportUrl", editDisplaySupportUrl.value);
   setOrDeleteLocalized(
-    "creditUnitLabel",
-    editDisplayCreditUnitRu.value,
-    editDisplayCreditUnitEn.value,
+    "docsUrl",
+    editDisplayDocsUrlRu.value,
+    editDisplayDocsUrlEn.value,
   );
+  delete existing.accentColor;
+  delete existing.appUrl;
+  delete existing.supportUrl;
+  delete existing.creditUnitLabel;
 
   isSavingDisplay.value = true;
   try {
@@ -762,27 +760,6 @@ async function submitEditDisplay() {
           </AppSettingRow>
           <USeparator />
           <AppSettingRow
-            :title="t('admin.productDetail.display.accentColor')"
-            :description="t('admin.productDetail.display.accentColorHint')"
-          >
-            <div
-              v-if="productDisplay.accentColor"
-              class="flex items-center gap-2"
-            >
-              <span
-                class="size-4 rounded-full border border-default shrink-0"
-                :style="{ backgroundColor: productDisplay.accentColor }"
-              />
-              <span class="text-xs font-mono">
-                {{ productDisplay.accentColor }}
-              </span>
-            </div>
-            <span v-else class="text-sm text-muted">
-              {{ t("admin.productDetail.display.notSet") }}
-            </span>
-          </AppSettingRow>
-          <USeparator />
-          <AppSettingRow
             :title="t('admin.productDetail.display.publicTitle')"
             :description="t('admin.productDetail.display.publicTitleHint')"
           >
@@ -827,69 +804,33 @@ async function submitEditDisplay() {
           </AppSettingRow>
           <USeparator />
           <AppSettingRow
-            :title="t('admin.productDetail.display.links')"
-            :description="t('admin.productDetail.display.linksHint')"
+            :title="t('admin.productDetail.display.docsUrl')"
+            :description="t('admin.productDetail.display.docsUrlHint')"
           >
             <div
-              v-if="
-                productDisplay.appUrl ||
-                productDisplay.docsUrl ||
-                productDisplay.supportUrl
-              "
+              v-if="productDisplay.docsUrl"
               class="flex flex-col items-end gap-1 text-xs font-mono"
             >
               <a
-                v-if="productDisplay.appUrl"
-                :href="productDisplay.appUrl"
+                v-if="productDisplay.docsUrl.ru"
+                :href="productDisplay.docsUrl.ru"
                 target="_blank"
                 rel="noopener noreferrer"
                 class="text-primary hover:underline truncate max-w-xs"
               >
-                {{ t("admin.productDetail.display.appUrl") }}:
-                {{ productDisplay.appUrl }}
+                <span class="text-muted mr-1 font-sans">RU:</span>
+                {{ productDisplay.docsUrl.ru }}
               </a>
               <a
-                v-if="productDisplay.docsUrl"
-                :href="productDisplay.docsUrl"
+                v-if="productDisplay.docsUrl['en-US']"
+                :href="productDisplay.docsUrl['en-US']"
                 target="_blank"
                 rel="noopener noreferrer"
                 class="text-primary hover:underline truncate max-w-xs"
               >
-                {{ t("admin.productDetail.display.docsUrl") }}:
-                {{ productDisplay.docsUrl }}
+                <span class="text-muted mr-1 font-sans">EN:</span>
+                {{ productDisplay.docsUrl["en-US"] }}
               </a>
-              <a
-                v-if="productDisplay.supportUrl"
-                :href="productDisplay.supportUrl"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="text-primary hover:underline truncate max-w-xs"
-              >
-                {{ t("admin.productDetail.display.supportUrl") }}:
-                {{ productDisplay.supportUrl }}
-              </a>
-            </div>
-            <span v-else class="text-sm text-muted">
-              {{ t("admin.productDetail.display.notSet") }}
-            </span>
-          </AppSettingRow>
-          <USeparator />
-          <AppSettingRow
-            :title="t('admin.productDetail.display.creditUnitLabel')"
-            :description="t('admin.productDetail.display.creditUnitLabelHint')"
-          >
-            <div
-              v-if="productDisplay.creditUnitLabel"
-              class="flex flex-col items-end gap-0.5 text-sm"
-            >
-              <span v-if="productDisplay.creditUnitLabel.ru">
-                <span class="text-xs text-muted mr-1">RU:</span>
-                {{ productDisplay.creditUnitLabel.ru }}
-              </span>
-              <span v-if="productDisplay.creditUnitLabel['en-US']">
-                <span class="text-xs text-muted mr-1">EN:</span>
-                {{ productDisplay.creditUnitLabel["en-US"] }}
-              </span>
             </div>
             <span v-else class="text-sm text-muted">
               {{ t("admin.productDetail.display.notSet") }}
@@ -1061,38 +1002,19 @@ async function submitEditDisplay() {
                 class="w-full"
               />
             </UFormField>
-            <UFormField
-              :label="t('admin.productDetail.display.accentColor')"
-              :hint="t('admin.productDetail.display.accentColorHint')"
-            >
-              <div class="flex items-center gap-2">
-                <input
-                  v-model="editDisplayAccentColor"
-                  type="color"
-                  class="h-9 w-11 rounded border border-default bg-transparent p-0.5 cursor-pointer"
-                />
-                <UInput
-                  v-model="editDisplayAccentColor"
-                  placeholder="#6366f1"
-                  class="flex-1 font-mono"
-                />
-              </div>
-            </UFormField>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <UFormField
-                :label="t('admin.productDetail.display.publicTitleRu')"
-              >
+            <USeparator />
+            <UTabs
+              v-model="editDisplayLocale"
+              :items="editDisplayLocaleItems"
+              :content="false"
+              size="sm"
+            />
+            <div v-if="editDisplayLocale === 'ru'" class="space-y-4">
+              <UFormField :label="t('admin.productDetail.display.publicTitle')">
                 <UInput v-model="editDisplayTitleRu" class="w-full" />
               </UFormField>
               <UFormField
-                :label="t('admin.productDetail.display.publicTitleEn')"
-              >
-                <UInput v-model="editDisplayTitleEn" class="w-full" />
-              </UFormField>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <UFormField
-                :label="t('admin.productDetail.display.shortDescriptionRu')"
+                :label="t('admin.productDetail.display.shortDescription')"
               >
                 <UTextarea
                   v-model="editDisplayDescRu"
@@ -1100,8 +1022,21 @@ async function submitEditDisplay() {
                   class="w-full"
                 />
               </UFormField>
+              <UFormField :label="t('admin.productDetail.display.docsUrl')">
+                <UInput
+                  v-model="editDisplayDocsUrlRu"
+                  type="url"
+                  placeholder="https://docs.example.com/ru"
+                  class="w-full"
+                />
+              </UFormField>
+            </div>
+            <div v-else class="space-y-4">
+              <UFormField :label="t('admin.productDetail.display.publicTitle')">
+                <UInput v-model="editDisplayTitleEn" class="w-full" />
+              </UFormField>
               <UFormField
-                :label="t('admin.productDetail.display.shortDescriptionEn')"
+                :label="t('admin.productDetail.display.shortDescription')"
               >
                 <UTextarea
                   v-model="editDisplayDescEn"
@@ -1109,49 +1044,11 @@ async function submitEditDisplay() {
                   class="w-full"
                 />
               </UFormField>
-            </div>
-            <UFormField :label="t('admin.productDetail.display.appUrl')">
-              <UInput
-                v-model="editDisplayAppUrl"
-                type="url"
-                placeholder="https://app.example.com"
-                class="w-full"
-              />
-            </UFormField>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <UFormField :label="t('admin.productDetail.display.docsUrl')">
                 <UInput
-                  v-model="editDisplayDocsUrl"
+                  v-model="editDisplayDocsUrlEn"
                   type="url"
-                  placeholder="https://docs.example.com"
-                  class="w-full"
-                />
-              </UFormField>
-              <UFormField :label="t('admin.productDetail.display.supportUrl')">
-                <UInput
-                  v-model="editDisplaySupportUrl"
-                  type="url"
-                  placeholder="https://support.example.com"
-                  class="w-full"
-                />
-              </UFormField>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <UFormField
-                :label="t('admin.productDetail.display.creditUnitLabelRu')"
-              >
-                <UInput
-                  v-model="editDisplayCreditUnitRu"
-                  placeholder="кредиты"
-                  class="w-full"
-                />
-              </UFormField>
-              <UFormField
-                :label="t('admin.productDetail.display.creditUnitLabelEn')"
-              >
-                <UInput
-                  v-model="editDisplayCreditUnitEn"
-                  placeholder="credits"
+                  placeholder="https://docs.example.com/en"
                   class="w-full"
                 />
               </UFormField>
