@@ -1146,7 +1146,39 @@ export class AdminController {
             },
           });
           break;
-        case "updatePlan":
+        case "updatePlan": {
+          const current = await tx.plan.findUnique({
+            where: { id: input.id },
+            select: {
+              kind: true,
+              productScope: true,
+              versions: {
+                where: { publishedAt: { not: null } },
+                select: { id: true },
+                take: 1,
+              },
+            },
+          });
+          if (!current) {
+            throw new NotFoundException({ code: "PLAN_NOT_FOUND" });
+          }
+          const hasPublishedVersions = current.versions.length > 0;
+          const kindChanged =
+            input.kind !== undefined && input.kind !== current.kind;
+          const scopeChanged =
+            input.productScope !== undefined &&
+            (() => {
+              const prev = new Set(current.productScope);
+              const next = new Set(input.productScope);
+              return (
+                prev.size !== next.size || [...next].some((c) => !prev.has(c))
+              );
+            })();
+          if (hasPublishedVersions && (kindChanged || scopeChanged)) {
+            throw new BadRequestException({
+              code: "PLAN_PUBLISHED_IMMUTABLE_FIELDS",
+            });
+          }
           result = await tx.plan.update({
             where: { id: input.id },
             data: {
@@ -1158,6 +1190,7 @@ export class AdminController {
             },
           });
           break;
+        }
         case "updateFeature": {
           const current = await tx.productFeature.findUnique({
             where: { id: input.id },

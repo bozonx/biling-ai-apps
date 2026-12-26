@@ -662,14 +662,6 @@ async function confirmDelete() {
                           getPlanVersionsSummary((row as any).id).latestVersion
                         }}
                       </UBadge>
-                      <span class="text-xs text-muted">
-                        {{
-                          t("admin.plans.versionsCount", {
-                            count: getPlanVersionsSummary((row as any).id)
-                              .count,
-                          })
-                        }}
-                      </span>
                     </template>
                     <UBadge v-else color="neutral" variant="subtle" size="sm">
                       {{ t("admin.plans.noVersions") }}
@@ -696,14 +688,6 @@ async function confirmDelete() {
                           getPlanVersionsSummary((row as any).id).latestVersion
                         }}
                       </UBadge>
-                      <span class="text-xs text-muted">
-                        {{
-                          t("admin.plans.versionsCount", {
-                            count: getPlanVersionsSummary((row as any).id)
-                              .count,
-                          })
-                        }}
-                      </span>
                     </template>
                     <UBadge v-else color="neutral" variant="subtle" size="sm">
                       {{ t("admin.plans.noVersions") }}

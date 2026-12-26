@@ -110,6 +110,7 @@
     "SERVER_ERROR": "Server error. Please try later.",
     "DEV_LOGIN_UNAVAILABLE": "Developer sign-in is disabled on the server.",
     "COPY_FAILED": "Could not copy",
+    "PLAN_PUBLISHED_IMMUTABLE_FIELDS": "Plan kind and products cannot be changed after a version is published.",
     "pageNotFound": "Page not found",
     "pageNotFoundDescription": "The link may be outdated or the address mistyped."
   },
@@ -858,6 +859,7 @@
       "versionHistory": "Plan version history",
       "versionHistoryDesc": "All plan versions including active, draft, and archived.",
       "noVersions": "No plan versions created yet.",
+      "publishedFieldsLocked": "Locked after publishing a version",
       "versionStatus": {
         "active": "Active",
         "scheduled": "Scheduled",

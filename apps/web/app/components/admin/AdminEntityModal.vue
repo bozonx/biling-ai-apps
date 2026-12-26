@@ -15,12 +15,16 @@ const props = withDefaults(
     mode?: "create" | "edit";
     initialData?: Record<string, any>;
     lockedFields?: string[];
+    disabledFields?: string[];
+    disabledFieldHint?: string;
     scope?: AdminFieldScope;
   }>(),
   {
     mode: "create",
     initialData: () => ({}),
     lockedFields: () => [],
+    disabledFields: () => [],
+    disabledFieldHint: undefined,
     scope: undefined,
   },
 );
@@ -299,6 +303,10 @@ function isOptionalField(field: string): boolean {
   ].includes(field);
 }
 
+function isFieldDisabled(field: string): boolean {
+  return props.disabledFields.includes(field);
+}
+
 function hasFieldHint(field: string): boolean {
   return te(`admin.fieldHints.${field}`);
 }
@@ -420,7 +428,15 @@ function handleClose() {
         />
 
         <!-- Dynamic fields -->
-        <UFormField v-for="field in visibleFields" :key="field">
+        <UFormField
+          v-for="field in visibleFields"
+          :key="field"
+          :hint="
+            isFieldDisabled(field) && disabledFieldHint
+              ? disabledFieldHint
+              : undefined
+          "
+        >
           <template #label>
             <span class="inline-flex items-center gap-1.5">
               <span>{{ t(`admin.fields.${field}`) }}</span>
@@ -438,6 +454,7 @@ function handleClose() {
               <USelect
                 v-model="values[field]"
                 :items="getSelectOptions(field)"
+                :disabled="isFieldDisabled(field)"
                 class="w-full"
                 :placeholder="t('admin.selectPlaceholder')"
               />
@@ -461,6 +478,9 @@ function handleClose() {
           >
             <div
               class="space-y-2 rounded-lg border border-default p-3 bg-muted/10"
+              :class="{
+                'opacity-60 pointer-events-none': isFieldDisabled(field),
+              }"
             >
               <div
                 class="flex items-center justify-between pb-1 border-b border-default text-xs"

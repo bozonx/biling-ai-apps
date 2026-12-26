@@ -64,6 +64,10 @@ const activeVersion = computed(() => {
   })[0];
 });
 
+const hasPublishedVersions = computed(() =>
+  planVersions.value.some((v) => Boolean(v.publishedAt)),
+);
+
 const nextPlanVersion = computed(() => {
   if (!planVersions.value.length) return 1;
   const max = Math.max(
@@ -702,6 +706,12 @@ async function confirmDelete() {
         action="plan"
         mode="edit"
         :initial-data="plan"
+        :disabled-fields="hasPublishedVersions ? ['kind', 'productScope'] : []"
+        :disabled-field-hint="
+          hasPublishedVersions
+            ? t('admin.planDetail.publishedFieldsLocked')
+            : undefined
+        "
       />
 
       <!-- Delete Confirmation Modal -->
