@@ -282,20 +282,24 @@ async function confirmDelete() {
             {{ t("admin.productDetail.duration.sec") }}
           </UBadge>
         </AppSettingRow>
-        <USeparator />
-        <AppSettingRow :title="t('admin.fields.defaultModelId')">
-          <NuxtLink
-            v-if="defaultModel"
-            :to="`/admin/models/${defaultModel.id}`"
-            class="inline-flex items-center gap-1 text-primary hover:underline text-sm font-medium"
-          >
-            <UIcon name="i-lucide-cpu" class="size-3.5 text-muted shrink-0" />
-            <span>{{ defaultModel.provider }} / {{ defaultModel.model }}</span>
-          </NuxtLink>
-          <span v-else class="text-sm text-muted">
-            {{ t("admin.featureDetail.noDefaultModel") }}
-          </span>
-        </AppSettingRow>
+        <template v-if="feature.pricing === 'metered'">
+          <USeparator />
+          <AppSettingRow :title="t('admin.fields.defaultModelId')">
+            <NuxtLink
+              v-if="defaultModel"
+              :to="`/admin/models/${defaultModel.id}`"
+              class="inline-flex items-center gap-1 text-primary hover:underline text-sm font-medium"
+            >
+              <UIcon name="i-lucide-cpu" class="size-3.5 text-muted shrink-0" />
+              <span
+                >{{ defaultModel.provider }} / {{ defaultModel.model }}</span
+              >
+            </NuxtLink>
+            <span v-else class="text-sm text-muted">
+              {{ t("admin.featureDetail.noDefaultModel") }}
+            </span>
+          </AppSettingRow>
+        </template>
         <USeparator />
         <AppSettingRow
           :title="t('admin.fields.requires')"

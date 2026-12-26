@@ -264,13 +264,28 @@ function isMultiselected(field: string, val: string): boolean {
 }
 
 const visibleFields = computed(() => {
-  if (props.mode !== "create" || !props.lockedFields.length) {
-    return fields.value;
-  }
-  const locked = new Set(props.lockedFields);
-  return fields.value.filter(
-    (f) => !(locked.has(f) && values[f] !== undefined && values[f] !== ""),
-  );
+  const locked =
+    props.mode === "create" && props.lockedFields.length
+      ? new Set(props.lockedFields)
+      : null;
+  return fields.value.filter((f) => {
+    if (
+      props.action === "feature" &&
+      f === "defaultModelId" &&
+      values.pricing === "fixed"
+    ) {
+      return false;
+    }
+    if (
+      locked &&
+      locked.has(f) &&
+      values[f] !== undefined &&
+      values[f] !== ""
+    ) {
+      return false;
+    }
+    return true;
+  });
 });
 
 function isOptionalField(field: string): boolean {
@@ -291,6 +306,9 @@ function hasFieldHint(field: string): boolean {
 async function onSubmit() {
   formError.value = "";
   const submitValues: Record<string, any> = { ...values };
+  if (props.action === "feature" && submitValues.pricing === "fixed") {
+    submitValues.defaultModelId = "";
+  }
   for (const field of fields.value) {
     const config = getFieldConfig(props.action, field);
     if (
