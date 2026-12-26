@@ -574,6 +574,10 @@
       "costPerUnit": "Cost per unit ($)",
       "publishImmediately": "Publish immediately",
       "publishImmediatelyDesc": "The new rate will become active immediately upon reaching the effective date",
+      "warnings": {
+        "effectiveFromPast": "The selected date is in the past (retroactive). Once published, this rate will take effect immediately.",
+        "effectiveFromSoon": "The selected effective date is less than 5 minutes from now."
+      },
       "cloneVersion": "New version based on this",
       "noActiveRate": "No active rate",
       "activeProductsCount": "Active products: {count}",

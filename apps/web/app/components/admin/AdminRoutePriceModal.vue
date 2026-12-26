@@ -28,9 +28,27 @@ function toLocalDateTimeInput(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-const version = ref(props.nextVersion || 1);
-const effectiveFrom = ref(toLocalDateTimeInput(new Date()));
-const publishImmediately = ref(true);
+function getDefaultEffectiveFrom(): string {
+  return toLocalDateTimeInput(new Date(Date.now() + 24 * 60 * 60 * 1000));
+}
+
+const version = computed(() => props.nextVersion || 1);
+const effectiveFrom = ref(getDefaultEffectiveFrom());
+const publishImmediately = ref(false);
+
+const effectiveFromWarning = computed(() => {
+  if (!effectiveFrom.value) return "";
+  const selectedMs = new Date(effectiveFrom.value).getTime();
+  if (Number.isNaN(selectedMs)) return "";
+  const nowMs = Date.now();
+  if (selectedMs < nowMs) {
+    return t("admin.routes.warnings.effectiveFromPast");
+  }
+  if (selectedMs - nowMs < 5 * 60 * 1000) {
+    return t("admin.routes.warnings.effectiveFromSoon");
+  }
+  return "";
+});
 
 // LLM Fields
 const inputCostPer1M = ref<number | undefined>(undefined);
@@ -49,9 +67,8 @@ watch(
   (open) => {
     if (open) {
       formError.value = "";
-      version.value = props.nextVersion || 1;
-      effectiveFrom.value = toLocalDateTimeInput(new Date());
-      publishImmediately.value = true;
+      effectiveFrom.value = getDefaultEffectiveFrom();
+      publishImmediately.value = false;
       inputCostPer1M.value = undefined;
       cachedInputCostPer1M.value = undefined;
       outputCostPer1M.value = undefined;
@@ -188,11 +205,9 @@ async function onSubmit() {
       <div class="grid grid-cols-2 gap-3">
         <UFormField :label="t('admin.fields.version')">
           <UInput
-            v-model.number="version"
-            type="number"
-            min="1"
-            required
-            class="w-full"
+            :model-value="`v${version}`"
+            disabled
+            class="w-full font-mono"
           />
         </UFormField>
 
@@ -205,6 +220,14 @@ async function onSubmit() {
           />
         </UFormField>
       </div>
+
+      <UAlert
+        v-if="effectiveFromWarning"
+        color="warning"
+        variant="subtle"
+        :title="effectiveFromWarning"
+        icon="i-lucide-alert-triangle"
+      />
 
       <!-- LLM token pricing -->
       <div

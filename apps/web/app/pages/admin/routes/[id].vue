@@ -177,23 +177,6 @@ async function onPublishPrice(versionId: string, effectiveFrom: string) {
   }
 }
 
-async function onToggleProductActive(
-  productId: string,
-  currentActive: boolean,
-) {
-  if (!modelRoute.value?.id) return;
-  await admin.updateEntity(
-    "productRoute",
-    "",
-    ["isActive"],
-    { isActive: !currentActive },
-    {
-      productId,
-      routeId: modelRoute.value.id,
-    },
-  );
-}
-
 async function onRemoveProduct(productId: string) {
   if (!modelRoute.value?.id) return;
   await admin.deleteEntity("productRoute", undefined, {
@@ -248,73 +231,57 @@ async function onDeletePriceVersion(versionId: string) {
         <div
           class="flex flex-col sm:flex-row sm:items-start justify-between gap-4"
         >
-          <div class="flex items-start gap-3 min-w-0">
-            <div class="p-2.5 rounded-lg bg-primary/10 text-primary shrink-0">
-              <UIcon name="i-lucide-cpu" class="size-6" />
+          <div class="min-w-0 space-y-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <UBadge color="primary" variant="subtle" size="sm" class="uppercase">
+                {{ modelRoute.kind }}
+              </UBadge>
+              <h1 class="text-xl font-bold tracking-tight break-all">
+                {{ modelRoute.provider }} / {{ modelRoute.model }}
+              </h1>
+              <UBadge color="neutral" variant="outline" size="sm">
+                {{ modelRoute.variant }}
+              </UBadge>
             </div>
-            <div class="min-w-0 space-y-2">
-              <div class="flex flex-wrap items-center gap-2">
-                <h1 class="text-xl font-bold tracking-tight break-all">
-                  {{ modelRoute.provider }} / {{ modelRoute.model }}
-                </h1>
-                <UBadge color="neutral" variant="outline" size="sm">
-                  {{ modelRoute.variant }}
-                </UBadge>
-                <UBadge color="primary" variant="subtle" size="sm">
-                  {{ modelRoute.kind }}
-                </UBadge>
-              </div>
 
-              <div class="flex flex-col gap-1 text-xs text-muted">
-                <div class="flex items-center gap-1.5 font-mono">
-                  <span>ID:</span>
-                  <AppCopyValue :value="String(modelRoute.id)" />
-                </div>
-                <div
-                  v-if="modelRoute.createdAt"
-                  class="flex items-center gap-1 whitespace-nowrap"
-                >
-                  <span>{{ t("admin.fields.createdAt") }}:</span>
-                  <AppDateTime :value="String(modelRoute.createdAt)" />
-                </div>
+            <div class="flex flex-col gap-1 text-xs text-muted">
+              <div class="flex items-center gap-1.5 font-mono">
+                <span>ID:</span>
+                <AppCopyValue :value="String(modelRoute.id)" />
               </div>
-
-              <!-- Quick route status summary -->
-              <div class="flex flex-wrap items-center gap-2 pt-1">
-                <UBadge
-                  v-if="activePriceVersion"
-                  color="success"
-                  variant="subtle"
-                  size="sm"
-                  icon="i-lucide-check-circle"
-                >
-                  {{ t("admin.routes.activeRate") }} (v{{
-                    activePriceVersion.version
-                  }})
-                </UBadge>
-                <UBadge
-                  v-else
-                  color="warning"
-                  variant="subtle"
-                  size="sm"
-                  icon="i-lucide-alert-triangle"
-                >
-                  {{ t("admin.routes.noActiveRate") }}
-                </UBadge>
-
-                <UBadge
-                  :color="activeProductsCount > 0 ? 'neutral' : 'warning'"
-                  variant="outline"
-                  size="sm"
-                  icon="i-lucide-package"
-                >
-                  {{
-                    t("admin.routes.activeProductsCount", {
-                      count: activeProductsCount,
-                    })
-                  }}
-                </UBadge>
+              <div
+                v-if="modelRoute.createdAt"
+                class="flex items-center gap-1 whitespace-nowrap"
+              >
+                <span>{{ t("admin.fields.createdAt") }}:</span>
+                <AppDateTime :value="String(modelRoute.createdAt)" />
               </div>
+            </div>
+
+            <!-- Quick route status summary -->
+            <div class="flex flex-wrap items-center gap-2 pt-1">
+              <UBadge
+                v-if="!activePriceVersion"
+                color="warning"
+                variant="subtle"
+                size="sm"
+                icon="i-lucide-alert-triangle"
+              >
+                {{ t("admin.routes.noActiveRate") }}
+              </UBadge>
+
+              <UBadge
+                :color="activeProductsCount > 0 ? 'neutral' : 'warning'"
+                variant="outline"
+                size="sm"
+                icon="i-lucide-package"
+              >
+                {{
+                  t("admin.routes.activeProductsCount", {
+                    count: activeProductsCount,
+                  })
+                }}
+              </UBadge>
             </div>
           </div>
 
@@ -705,15 +672,19 @@ async function onDeletePriceVersion(versionId: string) {
                   </span>
                 </td>
 
-                <!-- Status toggle -->
+                <!-- Status badge -->
                 <td class="px-4 py-3">
-                  <USwitch
-                    :model-value="ap.isActive"
-                    size="sm"
-                    @update:model-value="
-                      onToggleProductActive(ap.productId, ap.isActive)
-                    "
-                  />
+                  <UBadge
+                    :color="ap.isActive ? 'success' : 'neutral'"
+                    variant="subtle"
+                    size="xs"
+                  >
+                    {{
+                      ap.isActive
+                        ? t("admin.enums.active")
+                        : t("admin.enums.disabled")
+                    }}
+                  </UBadge>
                 </td>
 
                 <!-- Actions -->
