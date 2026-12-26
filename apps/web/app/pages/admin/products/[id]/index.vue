@@ -627,7 +627,7 @@ async function submitEditDisplay() {
         </UButton>
       </div>
 
-      <!-- Tab Content: Economy (Features, Plans, AI Routes + Markup + Margin, Rates, Credit Packs) -->
+      <!-- Tab Content: Economy (Features, Plans, AI Models + Markup + Margin, Rates, Credit Packs) -->
       <div v-if="activeTab === 'economy'" class="space-y-6">
         <AdminDataTable
           section="features"

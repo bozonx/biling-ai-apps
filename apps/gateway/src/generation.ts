@@ -12,6 +12,7 @@ import {
   type StreamPart,
   type TokenUsage,
 } from "@bozonx/ai-kit";
+import { isGatewayModelExecutable } from "@billing/contracts";
 import type { z } from "zod";
 import {
   inspectProviderResponse,
@@ -22,9 +23,7 @@ import {
 
 export class ProviderRejected extends Error {}
 
-export const SUPPORTED_LLM_VARIANTS = new Set(["standard", "reasoning"]);
-
-export type Route = {
+export type AiModelTarget = {
   provider: string;
   model: string;
   kind: string;
@@ -67,7 +66,7 @@ export interface LlmExecutionResult {
 }
 
 function buildKit(
-  route: Route,
+  aiModel: AiModelTarget,
   keys: Record<string, string | undefined>,
   transport: typeof fetch,
   options: {
@@ -78,17 +77,17 @@ function buildKit(
     onRawUsage: (raw: Record<string, unknown>) => Promise<void>;
   },
 ) {
-  if (route.kind !== "llm" || !SUPPORTED_LLM_VARIANTS.has(route.variant))
-    throw new ProviderRejected("UNSUPPORTED_ROUTE");
-  if (!keys[route.provider])
+  if (!isGatewayModelExecutable(aiModel))
+    throw new ProviderRejected("UNSUPPORTED_MODEL");
+  if (!keys[aiModel.provider])
     throw new ProviderRejected("PROVIDER_NOT_CONFIGURED");
 
   const catalog = Catalog.fromObject({
     models: [
       {
         name: "selected",
-        provider: route.provider,
-        model: route.model,
+        provider: aiModel.provider,
+        model: aiModel.model,
         tier: "standard",
         contextSize: 1_000_000,
         maxOutputTokens: 65536,
@@ -139,7 +138,7 @@ function buildKit(
 }
 
 export async function generate(
-  route: Route,
+  aiModel: AiModelTarget,
   messages: { role: "user" | "assistant"; content: string }[],
   maxOutputTokens: number,
   keys: Record<string, string | undefined>,
@@ -147,7 +146,7 @@ export async function generate(
   capture?: (usage: MeteredUsagePayload) => Promise<void>,
 ) {
   const result = await executeLlm(
-    route,
+    aiModel,
     { messages, maxOutputTokens },
     keys,
     transport,
@@ -157,7 +156,7 @@ export async function generate(
 }
 
 export async function executeLlm(
-  route: Route,
+  aiModel: AiModelTarget,
   request: LlmExecutionRequest,
   keys: Record<string, string | undefined>,
   transport: typeof fetch = fetch,
@@ -173,7 +172,7 @@ export async function executeLlm(
       ? request.responseFormat.json_schema.schema
       : undefined;
 
-  const kit = buildKit(route, keys, transport, {
+  const kit = buildKit(aiModel, keys, transport, {
     hasImages: request.hasImages,
     hasTools,
     hasStructuredOutput: Boolean(schemaObj),
@@ -182,7 +181,7 @@ export async function executeLlm(
     },
     onRawUsage: async (raw) => {
       rawUsage = raw;
-      capturedUsage = providerUsage(route.provider, raw);
+      capturedUsage = providerUsage(aiModel.provider, raw);
       if (capture) await capture(capturedUsage);
     },
   });
@@ -230,17 +229,17 @@ export async function executeLlm(
 
   let usage = capturedUsage;
   if (!usage && rawUsage) {
-    usage = providerUsage(route.provider, rawUsage);
+    usage = providerUsage(aiModel.provider, rawUsage);
     if (capture) await capture(usage);
   }
   if (!usage) {
-    if (route.provider === "openrouter") {
+    if (aiModel.provider === "openrouter") {
       throw new Error("MISSING_PROVIDER_USAGE");
     }
     if (result.usage.inputTokens === 0 && result.usage.outputTokens === 0) {
       throw new Error("MISSING_PROVIDER_USAGE");
     }
-    usage = tokenUsageToMetered(route.provider, result.usage);
+    usage = tokenUsageToMetered(aiModel.provider, result.usage);
     if (capture) await capture(usage);
   }
 
@@ -257,7 +256,7 @@ export async function executeLlm(
 }
 
 export async function* streamLlm(
-  route: Route,
+  aiModel: AiModelTarget,
   request: LlmExecutionRequest,
   keys: Record<string, string | undefined>,
   transport: typeof fetch = fetch,
@@ -270,7 +269,7 @@ export async function* streamLlm(
 
   const hasTools = Boolean(request.tools && Object.keys(request.tools).length);
 
-  const kit = buildKit(route, keys, transport, {
+  const kit = buildKit(aiModel, keys, transport, {
     hasImages: request.hasImages,
     hasTools,
     hasStructuredOutput: false,
@@ -279,7 +278,7 @@ export async function* streamLlm(
     },
     onRawUsage: async (raw) => {
       rawUsage = raw;
-      capturedUsage = providerUsage(route.provider, raw);
+      capturedUsage = providerUsage(aiModel.provider, raw);
       if (capture) await capture(capturedUsage);
     },
   });
@@ -320,11 +319,11 @@ export async function* streamLlm(
 
   let usage = capturedUsage;
   if (!usage && rawUsage) {
-    usage = providerUsage(route.provider, rawUsage);
+    usage = providerUsage(aiModel.provider, rawUsage);
     if (capture) await capture(usage);
   }
-  if (!usage && sdkUsage && route.provider !== "openrouter") {
-    usage = tokenUsageToMetered(route.provider, sdkUsage);
+  if (!usage && sdkUsage && aiModel.provider !== "openrouter") {
+    usage = tokenUsageToMetered(aiModel.provider, sdkUsage);
     if (capture) await capture(usage);
   }
   if (!usage) throw new Error("MISSING_PROVIDER_USAGE");

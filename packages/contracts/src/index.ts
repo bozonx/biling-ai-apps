@@ -108,6 +108,8 @@ export interface AiProviderSpec {
   costMode: AiProviderCostMode;
   kinds: readonly AiModelKind[];
   variants: readonly AiModelVariant[];
+  gatewayKinds: readonly AiModelKind[];
+  gatewayVariants: readonly AiModelVariant[];
 }
 
 export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
@@ -116,66 +118,88 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
     costMode: "price_table",
     kinds: ["llm", "stt", "tts", "image", "video", "embed"],
     variants: ["standard", "reasoning", "batch", "flex"],
+    gatewayKinds: ["llm"],
+    gatewayVariants: ["standard", "reasoning"],
   },
   anthropic: {
     id: "anthropic",
     costMode: "price_table",
     kinds: ["llm"],
     variants: ["standard", "reasoning", "batch"],
+    gatewayKinds: ["llm"],
+    gatewayVariants: ["standard", "reasoning"],
   },
   google: {
     id: "google",
     costMode: "price_table",
     kinds: ["llm", "image", "video", "mt", "embed"],
     variants: ["standard", "reasoning", "batch"],
+    gatewayKinds: ["llm"],
+    gatewayVariants: ["standard", "reasoning"],
   },
   openrouter: {
     id: "openrouter",
     costMode: "provider_cost",
     kinds: ["llm"],
     variants: ["standard", "reasoning"],
+    gatewayKinds: ["llm"],
+    gatewayVariants: ["standard", "reasoning"],
   },
   deepseek: {
     id: "deepseek",
     costMode: "price_table",
     kinds: ["llm"],
     variants: ["standard", "reasoning"],
+    gatewayKinds: ["llm"],
+    gatewayVariants: ["standard", "reasoning"],
   },
   groq: {
     id: "groq",
     costMode: "price_table",
     kinds: ["llm", "stt"],
     variants: ["standard", "reasoning", "batch"],
+    gatewayKinds: ["llm"],
+    gatewayVariants: ["standard", "reasoning"],
   },
   deepgram: {
     id: "deepgram",
     costMode: "price_table",
     kinds: ["stt", "tts"],
     variants: ["standard"],
+    gatewayKinds: [],
+    gatewayVariants: [],
   },
   deepl: {
     id: "deepl",
     costMode: "price_table",
     kinds: ["mt"],
     variants: ["standard"],
+    gatewayKinds: [],
+    gatewayVariants: [],
   },
   elevenlabs: {
     id: "elevenlabs",
     costMode: "price_table",
     kinds: ["tts"],
     variants: ["standard"],
+    gatewayKinds: [],
+    gatewayVariants: [],
   },
   mistral: {
     id: "mistral",
     costMode: "price_table",
     kinds: ["llm"],
     variants: ["standard"],
+    gatewayKinds: [],
+    gatewayVariants: [],
   },
   cohere: {
     id: "cohere",
     costMode: "price_table",
     kinds: ["embed"],
     variants: ["standard"],
+    gatewayKinds: [],
+    gatewayVariants: [],
   },
 };
 
@@ -183,6 +207,19 @@ export const AI_PROVIDERS = Object.keys(AI_PROVIDER_REGISTRY);
 
 export function getAiProviderCostMode(provider: string): AiProviderCostMode {
   return AI_PROVIDER_REGISTRY[provider]?.costMode ?? "price_table";
+}
+
+export function isGatewayModelExecutable(model: {
+  provider: string;
+  kind: string;
+  variant: string;
+}): boolean {
+  const spec = AI_PROVIDER_REGISTRY[model.provider];
+  if (!spec) return false;
+  return (
+    (spec.gatewayKinds as readonly string[]).includes(model.kind) &&
+    (spec.gatewayVariants as readonly string[]).includes(model.variant)
+  );
 }
 
 export const gatewayCatalogSchema = z.object({

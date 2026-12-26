@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import {
+  getAiProviderCostMode,
+  isGatewayModelExecutable,
+} from "@billing/contracts";
+import {
   parseModelPriceItems,
   getAssignedProductsForModel,
   getActivePriceVersion,
@@ -8,6 +12,7 @@ import {
   type ModelPriceItem,
   type ModelPriceStatus,
 } from "~/utils/model-helpers";
+import type { EditableModelPriceVersion } from "~/components/admin/AdminModelPriceModal.vue";
 
 definePageMeta({ layout: "admin" });
 
@@ -22,6 +27,23 @@ const aiModel = computed(() => {
   const list = admin.catalog.aiModels as Array<Record<string, any>> | undefined;
   return list?.find((m) => m.id === modelId.value) ?? null;
 });
+
+const isGatewayExecutable = computed(() =>
+  aiModel.value
+    ? isGatewayModelExecutable({
+        provider: String(aiModel.value.provider ?? ""),
+        kind: String(aiModel.value.kind ?? ""),
+        variant: String(aiModel.value.variant ?? ""),
+      })
+    : false,
+);
+
+const isProviderCostMode = computed(() =>
+  aiModel.value
+    ? getAiProviderCostMode(String(aiModel.value.provider ?? "")) ===
+      "provider_cost"
+    : false,
+);
 
 const modelSwitchItems = computed(() => {
   const list = admin.catalog.aiModels as Array<Record<string, any>> | undefined;
@@ -100,15 +122,29 @@ const editingProduct = ref<{
   requires?: unknown;
 } | null>(null);
 const clonePriceItems = ref<ModelPriceItem[] | undefined>(undefined);
+const editingPriceVersion = ref<EditableModelPriceVersion | null>(null);
 
 const isPublishingId = ref<string | null>(null);
 
 function openCreatePriceModal() {
+  editingPriceVersion.value = null;
   clonePriceItems.value = undefined;
   isPriceModalOpen.value = true;
 }
 
+function openEditPriceModal(pv: Record<string, any>) {
+  clonePriceItems.value = undefined;
+  editingPriceVersion.value = {
+    id: String(pv.id),
+    version: Number(pv.version) || 1,
+    effectiveFrom: String(pv.effectiveFrom || ""),
+    items: (pv.items || []) as ModelPriceItem[],
+  };
+  isPriceModalOpen.value = true;
+}
+
 function openClonePriceModal(items: ModelPriceItem[]) {
+  editingPriceVersion.value = null;
   clonePriceItems.value = items;
   isPriceModalOpen.value = true;
 }
@@ -284,8 +320,31 @@ async function onDeleteModel() {
               </div>
             </div>
 
-            <!-- Quick route status summary -->
+            <!-- Quick model status summary -->
             <div class="flex flex-wrap items-center gap-2 pt-1">
+              <UBadge
+                :color="isGatewayExecutable ? 'info' : 'neutral'"
+                variant="subtle"
+                size="sm"
+                :icon="isGatewayExecutable ? 'i-lucide-zap' : 'i-lucide-server'"
+              >
+                {{
+                  isGatewayExecutable
+                    ? t("admin.routes.gatewayExecutable")
+                    : t("admin.routes.s2sOnly")
+                }}
+              </UBadge>
+
+              <UBadge
+                v-if="isProviderCostMode"
+                color="info"
+                variant="outline"
+                size="sm"
+                icon="i-lucide-receipt"
+              >
+                {{ t("admin.routes.providerCostBadge") }}
+              </UBadge>
+
               <UBadge
                 v-if="!activePriceVersion"
                 color="warning"
@@ -583,6 +642,15 @@ async function onDeleteModel() {
                   <div class="flex items-center justify-end gap-1.5">
                     <UButton
                       v-if="!pv.publishedAt"
+                      color="neutral"
+                      variant="ghost"
+                      size="xs"
+                      icon="i-lucide-pencil"
+                      :title="t('common.edit')"
+                      @click="openEditPriceModal(pv)"
+                    />
+                    <UButton
+                      v-if="!pv.publishedAt"
                       color="primary"
                       variant="subtle"
                       size="xs"
@@ -760,13 +828,15 @@ async function onDeleteModel() {
         @success="admin.load()"
       />
 
-      <!-- Create Price Version Modal -->
+      <!-- Create / Edit Price Version Modal -->
       <AdminModelPriceModal
         v-model:open="isPriceModalOpen"
         :model-id="aiModel.id"
+        :model-provider="aiModel.provider"
         :model-kind="aiModel.kind"
         :next-version="nextPriceVersion"
         :initial-items="clonePriceItems"
+        :edit-version="editingPriceVersion"
         @success="admin.load()"
       />
 

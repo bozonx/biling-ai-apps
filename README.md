@@ -162,12 +162,12 @@ API ограничивает запросы до 120 в минуту на IP ч�
 
 В `/admin` версии тарифов, курса кредита и ручной себестоимости создаются
 черновиками. Для публикации выберите действие публикации, тип `version`, `rate`
-или `routePrice`, UUID и будущий момент `effectiveFrom` в ISO 8601 UTC.
+или `modelPrice`, UUID и будущий момент `effectiveFrom` в ISO 8601 UTC.
 Повторная публикация запрещена. Для версии тарифа доступны отзыв (`revokedAt`)
 и завершение действия (`effectiveTo`); содержимое опубликованной версии
 защищено триггерами БД. Существующие подписки сохраняют закреплённую версию.
 
-Ручная себестоимость задаётся для существующего маршрута: `items` — JSON-массив
+Ручная себестоимость задаётся для существующей модели ИИ: `items` — JSON-массив
 объектов с `meter`, `unitNanos` и `per` (целочисленные значения передаются
 строками). Эта таблица версионируется независимо от цен функций в кредитах.
 
@@ -193,29 +193,29 @@ E2E запускаются против отдельной production-сборк
 ### Метеринг TyCo
 
 После обновления выполните `pnpm db:deploy` и `pnpm db:generate`.
-В админке создайте маршрут модели (`route`), разрешите его продукту
-(`productRoute`), создайте и опубликуйте версии `routePrice` и `markup`.
+В админке создайте модель ИИ (`aiModel`), разрешите её продукту
+(`productAiModel`), создайте и опубликуйте версии `modelPrice` и `markup`.
 Ступени наценки задаются JSON-массивом, например
 `[{"fromCostNanos":"0","multiplierBps":20000}]` (двукратная цена).
 Первая ступень начинается с нуля, следующие идут по возрастанию стоимости.
 Нужны опубликованный курс кредитов и функция с `pricing=metered`.
 Цены задаются в нано-USD; `per` — количество единиц за указанную цену.
 Для кэша добавляйте отдельный `cached_input_tokens`, для записи кэша —
-`cache_write_tokens`. Тиры цены могут содержать `tier.fromContextTokens`,
+`cache_write_tokens` (если они не заданы явно, используется ставка `input_tokens`). Тиры цены могут содержать `tier.fromContextTokens`,
 минимальное потребление — `minBillableUnits`. Новые версии публикуются через
-действие `publish` с типом `routePrice` или `markup`.
+действие `publish` с типом `modelPrice` или `markup`.
 
 Gateway принимает серверные запросы `POST /api/v1/generate` с
 `Authorization: Bearer <GATEWAY_API_KEY>` и `Idempotency-Key`.
 Ключ gateway предназначен только для доверенного сервера продукта: сервер
 проверяет токен пользователя и подставляет его `accountId`.
-Тело: `accountId`, `featureId`, `routeId`, `messages` (массив сообщений
+Тело: `accountId`, `featureId`, `modelId`, `messages` (массив сообщений
 `role=user|assistant`, `content`) и `maxOutputTokens`.
-Текущий endpoint выполняет текстовую генерацию LLM на маршруте `standard`.
+Текущий endpoint выполняет текстовую генерацию LLM на поддерживаемых в gateway моделях (`standard`, `reasoning`).
 Для связи с биллингом задайте `BILLING_API_URL` и `BILLING_API_KEY` — ключ
 продукта со scope `holds:write`. Без ключей генерация недоступна.
 
-Биллинг сохраняет в резерве версии цены маршрута, курса и наценки.
+Биллинг сохраняет в резерве версии цены модели, курса и наценки.
 Commit использует фактические счётчики провайдера, для OpenRouter —
 `usage.cost`. Ответ провайдера сохраняется в долговечный outbox в схеме
 `gateway` до передачи ответа клиенту. Gateway имеет доступ только к своему
@@ -236,13 +236,13 @@ outbox; операции биллинга выполняет через HTTP SDK
 
 `apps/gateway` также предоставляет OpenAI-совместимые endpoints для подключения `../tyco` (через провайдер типа `openaiCompatible`) и любых стандартных SDK:
 
-- `GET /api/v1/models` — список активных LLM-маршрутов продукта (`<provider>/<model>`).
-- `POST /api/v1/chat/completions` — текстовая и мультимодальная генерация (streaming SSE и JSON, `system`, `temperature`, `max_tokens`, изображения, `tools`/`tool_calls`, `response_format` JSON Schema, `thinking` для DeepSeek).
+- `GET /api/v1/models` — список активных LLM-моделей продукта (`<provider>/<model>`).
+- `POST /api/v1/chat/completions` — текстовая и мультимодальная генерация (streaming SSE и JSON, `system`, `temperature`, `max_tokens`, изображения, `tools`/`tool_calls`, `response_format` JSON Schema, `thinking` для DeepSeek, `reasoning_effort` для OpenAI/OpenRouter).
 
 Поддерживаемые ключи LLM-провайдеров в корневом `.env`: `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, `GROQ_API_KEY`. Для работы в браузере/webview при необходимости задайте `GATEWAY_CORS_ORIGIN` (в dev-режиме при `DEV_ACCOUNT_ENABLED=true` CORS включён автоматически).
 
 Быстрый запуск для `../tyco` локально:
 
-1. Выполните `pnpm db:deploy && pnpm db:seed` — вне production seed автоматически создаёт dev-аккаунт (1000 кредитов), `ProductApiKey` (`tyco_dev_billing_key_local`), наценку v1, фичу `llm.chat` и базовые маршруты с ценами (`google/gemini-2.5-flash`, `openrouter/openai/gpt-4o-mini`, `deepseek/deepseek-chat`, `deepseek/deepseek-reasoner`, `openai/gpt-4o-mini`, `anthropic/claude-sonnet-4-20250514`).
+1. Выполните `pnpm db:deploy && pnpm db:seed` — вне production seed автоматически создаёт dev-аккаунт (1000 кредитов), `ProductApiKey` (`tyco_dev_billing_key_local`), наценку v1, фичу `llm.chat` и базовые модели ИИ с ценами (`google/gemini-2.5-flash`, `openrouter/openai/gpt-4o-mini`, `deepseek/deepseek-chat`, `deepseek/deepseek-reasoner`, `openai/gpt-4o-mini`, `anthropic/claude-sonnet-4-20250514`).
 2. Пропишите в корневом `.env`: `DEV_ACCOUNT_ENABLED=true`, `DEV_ACCOUNT_ID`, `DEV_PRODUCT_ID`, `BILLING_API_KEY=tyco_dev_billing_key_local`, произвольный локальный `GATEWAY_API_KEY` и нужные ключи провайдеров (например, `GEMINI_API_KEY` или `OPENROUTER_API_KEY`).
 3. Запустите `pnpm dev`. В `../tyco` добавьте провайдер `openaiCompatible` с `baseUrl: http://localhost:3011/api/v1`, ключом `GATEWAY_API_KEY` и моделью из `GET /api/v1/models` (например, `google/gemini-2.5-flash`). Вне production при отсутствии заголовка `X-Billing-Account-Id` шлюз автоматически использует `DEV_ACCOUNT_ID` и фичу `llm.chat`.

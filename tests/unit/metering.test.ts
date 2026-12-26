@@ -1,3 +1,4 @@
+import { isGatewayModelExecutable } from "../../packages/contracts/src/index.js";
 import { modelCost } from "../../apps/api/src/metering.js";
 import {
   providerUsage,
@@ -165,4 +166,63 @@ test("converts provider USD decimals to nanos without float multiplication", () 
   expect(usdToNanos(0.000123456789)).toBe("123457");
   expect(usdToNanos(1)).toBe("1000000000");
   expect(() => usdToNanos(Infinity)).toThrow();
+});
+
+test("falls back cached and reasoning token meters to base token rates when unpriced", () => {
+  const items = [
+    {
+      meter: "input_tokens",
+      unitNanos: 1000n,
+      per: 1000n,
+      minBillableUnits: null,
+      tier: null,
+    },
+    {
+      meter: "output_tokens",
+      unitNanos: 4000n,
+      per: 1000n,
+      minBillableUnits: null,
+      tier: null,
+    },
+  ];
+  expect(
+    modelCost(items, {
+      input_tokens: "600",
+      cached_input_tokens: "400",
+      cache_write_tokens: "100",
+      output_tokens: "200",
+      reasoning_tokens: "300",
+    }),
+  ).toBe(1100n + 2000n);
+});
+
+test("distinguishes gateway-executable models from S2S-only models in contract", () => {
+  expect(
+    isGatewayModelExecutable({
+      provider: "openai",
+      kind: "llm",
+      variant: "standard",
+    }),
+  ).toBe(true);
+  expect(
+    isGatewayModelExecutable({
+      provider: "openai",
+      kind: "llm",
+      variant: "batch",
+    }),
+  ).toBe(false);
+  expect(
+    isGatewayModelExecutable({
+      provider: "mistral",
+      kind: "llm",
+      variant: "standard",
+    }),
+  ).toBe(false);
+  expect(
+    isGatewayModelExecutable({
+      provider: "deepgram",
+      kind: "stt",
+      variant: "standard",
+    }),
+  ).toBe(false);
 });

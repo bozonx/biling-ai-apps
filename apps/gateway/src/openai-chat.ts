@@ -285,6 +285,16 @@ export function toProviderOptions(
       deepseek: { thinking: request.thinking as Record<string, string> },
     } as ProviderOptions;
   }
+  if (provider === "openai" && request.reasoning_effort) {
+    return {
+      openai: { reasoningEffort: request.reasoning_effort },
+    } as ProviderOptions;
+  }
+  if (provider === "openrouter" && request.reasoning_effort) {
+    return {
+      openrouter: { reasoning: { effort: request.reasoning_effort } },
+    } as ProviderOptions;
+  }
   return undefined;
 }
 

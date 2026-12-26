@@ -233,3 +233,74 @@ test("supports limitPolicy update, entitlementKey CRUD, and resolveTask actions"
   expect(created).toHaveLength(1);
   expect(updated).toHaveLength(2);
 });
+
+test("clears defaultModelId when unassigning or disabling an AI model and blocks identity change when assigned", async () => {
+  const clearedDefaults: unknown[] = [];
+  const modelId = "019a85e0-5555-7555-8555-555555555555";
+  const productId = "019a85e0-1111-7111-8111-111111111111";
+  const tx = {
+    aiModel: {
+      findUnique: async () => ({
+        id: modelId,
+        provider: "openai",
+        model: "gpt-4o-mini",
+        variant: "standard",
+        kind: "llm",
+        status: "active",
+        _count: { priceVersions: 0, holds: 0, products: 1, features: 0 },
+      }),
+      update: async () => ({ id: modelId }),
+    },
+    productAiModel: {
+      delete: async () => ({}),
+    },
+    productFeature: {
+      updateMany: async (args: unknown) => {
+        clearedDefaults.push(args);
+        return { count: 1 };
+      },
+    },
+    adminAuditLog: { create: async () => ({}) },
+  };
+  const controller = new AdminController(
+    {
+      $transaction: async (fn: (value: unknown) => unknown) => fn(tx),
+    } as unknown as Database,
+    {} as WalletService,
+    { authorize: async () => "staff" } as unknown as StaffAccess,
+  );
+
+  // Changing identity on a model assigned to a product is rejected
+  await expect(
+    controller.change("Bearer staff", {
+      action: "updateAiModel",
+      id: modelId,
+      provider: "anthropic",
+    }),
+  ).rejects.toThrow();
+
+  // Disabling a model clears defaultModelId on referencing features
+  await controller.change("Bearer staff", {
+    action: "updateAiModel",
+    id: modelId,
+    status: "disabled",
+  });
+  expect(clearedDefaults).toHaveLength(1);
+  expect(clearedDefaults[0]).toEqual({
+    where: { defaultModelId: modelId },
+    data: { defaultModelId: null },
+  });
+
+  // Unassigning a model from a product clears defaultModelId for that product
+  await controller.change("Bearer staff", {
+    action: "delete",
+    target: "productAiModel",
+    productId,
+    modelId,
+  });
+  expect(clearedDefaults).toHaveLength(2);
+  expect(clearedDefaults[1]).toEqual({
+    where: { productId, defaultModelId: modelId },
+    data: { defaultModelId: null },
+  });
+});

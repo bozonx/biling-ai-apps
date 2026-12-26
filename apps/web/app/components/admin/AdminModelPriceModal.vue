@@ -1,15 +1,25 @@
 <script setup lang="ts">
+import { getAiProviderCostMode } from "@billing/contracts";
 import {
   buildModelPriceItems,
   parseModelPriceItems,
   type ModelPriceItem,
 } from "~/utils/model-helpers";
 
+export interface EditableModelPriceVersion {
+  id: string;
+  version: number;
+  effectiveFrom: string;
+  items?: ModelPriceItem[];
+}
+
 const props = defineProps<{
   modelId: string;
+  modelProvider?: string;
   modelKind?: string;
   nextVersion?: number;
   initialItems?: ModelPriceItem[];
+  editVersion?: EditableModelPriceVersion | null;
 }>();
 
 const emit = defineEmits<{
@@ -32,9 +42,25 @@ function getDefaultEffectiveFrom(): string {
   return toLocalDateTimeInput(new Date(Date.now() + 24 * 60 * 60 * 1000));
 }
 
-const version = computed(() => props.nextVersion || 1);
+const isEditMode = computed(() => Boolean(props.editVersion));
+const isProviderCostMode = computed(
+  () =>
+    Boolean(props.modelProvider) &&
+    getAiProviderCostMode(props.modelProvider!) === "provider_cost",
+);
+
+const version = computed(
+  () => props.editVersion?.version ?? props.nextVersion ?? 1,
+);
 const effectiveFrom = ref(getDefaultEffectiveFrom());
 const publishImmediately = ref(false);
+const preservedTieredItems = ref<ModelPriceItem[]>([]);
+
+watch(publishImmediately, (enabled) => {
+  if (enabled && !isEditMode.value) {
+    effectiveFrom.value = toLocalDateTimeInput(new Date());
+  }
+});
 
 const effectiveFromWarning = computed(() => {
   if (!effectiveFrom.value) return "";
@@ -65,11 +91,13 @@ const customMeter = ref("");
 const customCostPerUnit = ref<number | undefined>(undefined);
 
 watch(
-  () => isOpen.value,
-  (open) => {
+  () => [isOpen.value, props.editVersion] as const,
+  ([open]) => {
     if (open) {
       formError.value = "";
-      effectiveFrom.value = getDefaultEffectiveFrom();
+      effectiveFrom.value = props.editVersion?.effectiveFrom
+        ? toLocalDateTimeInput(new Date(props.editVersion.effectiveFrom))
+        : getDefaultEffectiveFrom();
       publishImmediately.value = false;
       inputCostPer1M.value = undefined;
       cachedInputCostPer1M.value = undefined;
@@ -79,9 +107,25 @@ watch(
       audioCostPerMin.value = undefined;
       customMeter.value = "";
       customCostPerUnit.value = undefined;
+      preservedTieredItems.value = [];
 
-      if (props.initialItems && props.initialItems.length > 0) {
-        const parsed = parseModelPriceItems(props.initialItems);
+      const sourceItems = props.editVersion?.items ?? props.initialItems;
+      if (sourceItems && sourceItems.length > 0) {
+        const baseItems = sourceItems.filter((i) => !i.tier);
+        preservedTieredItems.value = sourceItems
+          .filter((i) => Boolean(i.tier))
+          .map((i) => ({
+            meter: i.meter,
+            unitNanos: String(i.unitNanos),
+            per: String(i.per),
+            ...(i.tier ? { tier: i.tier } : {}),
+            ...(i.minBillableUnits !== undefined && i.minBillableUnits !== null
+              ? { minBillableUnits: String(i.minBillableUnits) }
+              : {}),
+          }));
+        const parsed = parseModelPriceItems(
+          baseItems.length > 0 ? baseItems : sourceItems,
+        );
         inputCostPer1M.value = parsed.inputPer1M;
         cachedInputCostPer1M.value = parsed.cachedInputPer1M;
         cacheWriteCostPer1M.value = parsed.cacheWritePer1M;
@@ -89,7 +133,9 @@ watch(
         reasoningCostPer1M.value = parsed.reasoningPer1M;
         audioCostPerMin.value = parsed.audioPerMin;
 
-        const customItem = props.initialItems.find(
+        const customItem = (
+          baseItems.length > 0 ? baseItems : sourceItems
+        ).find(
           (i) =>
             i.meter !== "input_tokens" &&
             i.meter !== "cached_input_tokens" &&
@@ -101,8 +147,9 @@ watch(
         if (customItem) {
           customMeter.value = customItem.meter;
           const nanos = Number(customItem.unitNanos);
+          const per = Number(customItem.per) || 1;
           if (!Number.isNaN(nanos) && nanos >= 0) {
-            customCostPerUnit.value = +(nanos / 1e9).toFixed(6);
+            customCostPerUnit.value = +(nanos / 1e9 / per).toFixed(6);
           }
         }
         return;
@@ -134,7 +181,7 @@ async function onSubmit() {
   isSubmitting.value = true;
 
   try {
-    const items = buildModelPriceItems({
+    const builtItems = buildModelPriceItems({
       inputUsdPer1M: inputCostPer1M.value,
       cachedInputUsdPer1M: cachedInputCostPer1M.value,
       cacheWriteUsdPer1M: cacheWriteCostPer1M.value,
@@ -144,6 +191,7 @@ async function onSubmit() {
       customMeter: customMeter.value || undefined,
       customUsdPerUnit: customCostPerUnit.value,
     });
+    const items = [...builtItems, ...preservedTieredItems.value];
 
     if (!items.length) {
       formError.value = t("admin.routes.errors.atLeastOnePriceRequired");
@@ -152,18 +200,32 @@ async function onSubmit() {
     }
 
     const effectiveFromIso = new Date(effectiveFrom.value).toISOString();
-    const payload = {
-      modelId: props.modelId,
-      version: Number(version.value),
-      effectiveFrom: effectiveFromIso,
-      items,
-    };
+    let success = false;
 
-    const success = await admin.executeAction(
-      "modelPrice",
-      ["modelId", "version", "effectiveFrom", "items"],
-      payload,
-    );
+    if (isEditMode.value && props.editVersion) {
+      success = await admin.updateEntity(
+        "modelPrice",
+        props.editVersion.id,
+        ["effectiveFrom", "items"],
+        {
+          effectiveFrom: effectiveFromIso,
+          items,
+        },
+      );
+    } else {
+      const payload = {
+        modelId: props.modelId,
+        version: Number(version.value),
+        effectiveFrom: effectiveFromIso,
+        items,
+      };
+
+      success = await admin.executeAction(
+        "modelPrice",
+        ["modelId", "version", "effectiveFrom", "items"],
+        payload,
+      );
+    }
 
     if (!success) {
       formError.value = admin.error ? t(admin.error) : t("admin.failed");
@@ -171,7 +233,7 @@ async function onSubmit() {
       return;
     }
 
-    if (publishImmediately.value) {
+    if (!isEditMode.value && publishImmediately.value) {
       const createdVersion = (
         admin.catalog.modelPrices as Array<Record<string, any>> | undefined
       )?.find(
@@ -206,7 +268,11 @@ async function onSubmit() {
 <template>
   <AppModal
     v-model:open="isOpen"
-    :title="t('admin.routes.createPriceVersionTitle')"
+    :title="
+      isEditMode
+        ? t('admin.routes.editPriceVersionTitle')
+        : t('admin.routes.createPriceVersionTitle')
+    "
     :ui="{ content: 'sm:max-w-lg' }"
   >
     <form class="space-y-4" @submit.prevent="onSubmit">
@@ -216,6 +282,14 @@ async function onSubmit() {
         variant="subtle"
         :title="formError"
         icon="i-lucide-alert-circle"
+      />
+
+      <UAlert
+        v-if="isProviderCostMode"
+        color="info"
+        variant="subtle"
+        :title="t('admin.routes.providerCostHint')"
+        icon="i-lucide-info"
       />
 
       <div class="grid grid-cols-2 gap-3">
@@ -374,6 +448,7 @@ async function onSubmit() {
 
       <!-- Publish immediately toggle -->
       <div
+        v-if="!isEditMode"
         class="flex items-center justify-between rounded-lg border border-default p-3"
       >
         <div>

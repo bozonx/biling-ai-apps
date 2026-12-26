@@ -62,7 +62,7 @@ export function formatPriceTier(
 }
 
 /**
- * Calculates human-readable USD costs from RoutePriceItem array
+ * Calculates human-readable USD costs from ModelPriceItem array
  */
 export function parseModelPriceItems(items: ModelPriceItem[]): {
   inputPer1M?: number;

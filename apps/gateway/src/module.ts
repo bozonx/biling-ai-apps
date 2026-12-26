@@ -23,7 +23,11 @@ import { timingSafeEqual, createHash, randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { z } from "zod";
 import { BillingClient, BillingHttpError } from "@billing/client";
-import { getAiProviderCostMode, type GatewayCatalog } from "@billing/contracts";
+import {
+  getAiProviderCostMode,
+  isGatewayModelExecutable,
+  type GatewayCatalog,
+} from "@billing/contracts";
 import { getGatewayConfig } from "./config.js";
 import { CommitOutbox } from "./outbox.js";
 import {
@@ -31,7 +35,6 @@ import {
   generate,
   ProviderRejected,
   streamLlm,
-  SUPPORTED_LLM_VARIANTS,
 } from "./generation.js";
 import {
   estimateOpenAiInputTokens,
@@ -147,10 +150,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       object: "list" as const,
       data: catalog.models
         .filter(
-          (model) =>
-            model.hasActivePrice &&
-            model.kind === "llm" &&
-            SUPPORTED_LLM_VARIANTS.has(model.variant),
+          (model) => model.hasActivePrice && isGatewayModelExecutable(model),
         )
         .map((model) => ({
           id:
@@ -199,10 +199,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
 
     const catalog = await this.getCatalog();
     const llmModels = catalog.models.filter(
-      (m) =>
-        m.hasActivePrice &&
-        m.kind === "llm" &&
-        SUPPORTED_LLM_VARIANTS.has(m.variant),
+      (m) => m.hasActivePrice && isGatewayModelExecutable(m),
     );
 
     const model =
@@ -228,6 +225,10 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
         return byModel.length === 1 ? byModel[0] : undefined;
       })();
     if (!model) throw new BadRequestException({ code: "MODEL_NOT_FOUND" });
+    if (!this.providerKeys()[model.provider])
+      throw new ServiceUnavailableException({
+        code: "PROVIDER_NOT_CONFIGURED",
+      });
 
     let featureId: string | undefined;
     if (headerFeatureId) {
@@ -240,7 +241,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
         catalog.features.find((f) => f.key === "llm.chat") ??
         catalog.features.find((f) => f.key === "llm.generate") ??
         catalog.features.find((f) => f.defaultModelId === model.id) ??
-        catalog.features[0];
+        (catalog.features.length === 1 ? catalog.features[0] : undefined);
       if (!feature)
         throw new ServiceUnavailableException({
           code: "FEATURE_NOT_CONFIGURED",

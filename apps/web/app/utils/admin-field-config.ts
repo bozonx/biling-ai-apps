@@ -239,8 +239,9 @@ export function getFieldConfig(
           model: string;
           variant: string;
           kind: string;
+          status?: string;
         }>;
-        let filtered = models;
+        let filtered = models.filter((m) => m.status !== "disabled");
         if (field === "defaultModelId") {
           const pid = String(values?.productId ?? scope?.productId ?? "");
           if (pid) {
@@ -249,12 +250,13 @@ export function getFieldConfig(
                 (catalog.productAiModels ?? []) as Array<{
                   productId: string;
                   modelId: string;
+                  isActive?: boolean;
                 }>
               )
-                .filter((pm) => pm.productId === pid)
+                .filter((pm) => pm.productId === pid && pm.isActive !== false)
                 .map((pm) => pm.modelId),
             );
-            filtered = models.filter((m) => linked.has(m.id));
+            filtered = filtered.filter((m) => linked.has(m.id));
           }
         }
         const options = filtered.map((m) => ({

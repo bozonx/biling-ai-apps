@@ -110,6 +110,7 @@ export async function enrichAuditLogs(db: Database, rows: RawAuditRow[]) {
   const productIds = new Set<string>();
   const planIds = new Set<string>();
   const modelIds = new Set<string>();
+  const modelPriceIds = new Set<string>();
   const featureIds = new Set<string>();
   const accountIds = new Set<string>();
   const staffIds = new Set<string>();
@@ -127,6 +128,11 @@ export async function enrichAuditLogs(db: Database, rows: RawAuditRow[]) {
       UUID_RE.test(tid)
     ) {
       modelIds.add(tid);
+    } else if (
+      (resolvedType === "modelPrice" || resolvedType === "routePrice") &&
+      UUID_RE.test(tid)
+    ) {
+      modelPriceIds.add(tid);
     } else if (
       resolvedType === "productAiModel" ||
       resolvedType === "productRoute"
@@ -154,80 +160,106 @@ export async function enrichAuditLogs(db: Database, rows: RawAuditRow[]) {
 
   for (const sid of staffIds) actorIds.add(sid);
 
-  const [identities, products, plans, aiModels, features, accounts] =
-    await Promise.all([
-      actorIds.size > 0
-        ? db.identity.findMany({
-            where: { id: { in: [...actorIds] } },
-            select: {
-              id: true,
-              displayName: true,
-              bindings: { select: { issuer: true, subject: true }, take: 1 },
-            },
-          })
-        : Promise.resolve(
-            [] as Array<{
-              id: string;
-              displayName: string | null;
-              bindings: Array<{
-                issuer: string | null;
-                subject: string | null;
-              }>;
-            }>,
-          ),
-      productIds.size > 0
-        ? db.product.findMany({
-            where: { id: { in: [...productIds] } },
-            select: { id: true, name: true, code: true },
-          })
-        : Promise.resolve(
-            [] as Array<{ id: string; name: string; code: string }>,
-          ),
-      planIds.size > 0
-        ? db.plan.findMany({
-            where: { id: { in: [...planIds] } },
-            select: { id: true, name: true, code: true },
-          })
-        : Promise.resolve(
-            [] as Array<{ id: string; name: string; code: string }>,
-          ),
-      modelIds.size > 0
-        ? db.aiModel.findMany({
-            where: { id: { in: [...modelIds] } },
-            select: { id: true, provider: true, model: true, variant: true },
-          })
-        : Promise.resolve(
-            [] as Array<{
-              id: string;
-              provider: string;
-              model: string;
-              variant: string;
-            }>,
-          ),
-      featureIds.size > 0
-        ? db.productFeature.findMany({
-            where: { id: { in: [...featureIds] } },
-            select: { id: true, key: true },
-          })
-        : Promise.resolve([] as Array<{ id: string; key: string }>),
-      accountIds.size > 0
-        ? db.billingAccount.findMany({
-            where: { id: { in: [...accountIds] } },
-            select: { id: true, email: true, externalRef: true },
-          })
-        : Promise.resolve(
-            [] as Array<{
-              id: string;
-              email: string | null;
-              externalRef: string | null;
-            }>,
-          ),
-    ]);
+  const [
+    identities,
+    products,
+    plans,
+    aiModels,
+    modelPrices,
+    features,
+    accounts,
+  ] = await Promise.all([
+    actorIds.size > 0
+      ? db.identity.findMany({
+          where: { id: { in: [...actorIds] } },
+          select: {
+            id: true,
+            displayName: true,
+            bindings: { select: { issuer: true, subject: true }, take: 1 },
+          },
+        })
+      : Promise.resolve(
+          [] as Array<{
+            id: string;
+            displayName: string | null;
+            bindings: Array<{
+              issuer: string | null;
+              subject: string | null;
+            }>;
+          }>,
+        ),
+    productIds.size > 0
+      ? db.product.findMany({
+          where: { id: { in: [...productIds] } },
+          select: { id: true, name: true, code: true },
+        })
+      : Promise.resolve(
+          [] as Array<{ id: string; name: string; code: string }>,
+        ),
+    planIds.size > 0
+      ? db.plan.findMany({
+          where: { id: { in: [...planIds] } },
+          select: { id: true, name: true, code: true },
+        })
+      : Promise.resolve(
+          [] as Array<{ id: string; name: string; code: string }>,
+        ),
+    modelIds.size > 0
+      ? db.aiModel.findMany({
+          where: { id: { in: [...modelIds] } },
+          select: { id: true, provider: true, model: true, variant: true },
+        })
+      : Promise.resolve(
+          [] as Array<{
+            id: string;
+            provider: string;
+            model: string;
+            variant: string;
+          }>,
+        ),
+    modelPriceIds.size > 0
+      ? db.modelPriceVersion.findMany({
+          where: { id: { in: [...modelPriceIds] } },
+          select: {
+            id: true,
+            modelId: true,
+            version: true,
+            aiModel: { select: { provider: true, model: true } },
+          },
+        })
+      : Promise.resolve(
+          [] as Array<{
+            id: string;
+            modelId: string;
+            version: number;
+            aiModel: { provider: string; model: string };
+          }>,
+        ),
+    featureIds.size > 0
+      ? db.productFeature.findMany({
+          where: { id: { in: [...featureIds] } },
+          select: { id: true, key: true },
+        })
+      : Promise.resolve([] as Array<{ id: string; key: string }>),
+    accountIds.size > 0
+      ? db.billingAccount.findMany({
+          where: { id: { in: [...accountIds] } },
+          select: { id: true, email: true, externalRef: true },
+        })
+      : Promise.resolve(
+          [] as Array<{
+            id: string;
+            email: string | null;
+            externalRef: string | null;
+          }>,
+        ),
+  ]);
 
   const identityMap = new Map(identities.map((i) => [i.id, i] as const));
   const productMap = new Map(products.map((p) => [p.id, p] as const));
   const planMap = new Map(plans.map((p) => [p.id, p] as const));
   const modelMap = new Map(aiModels.map((m) => [m.id, m] as const));
+  const modelPriceMap = new Map(modelPrices.map((mp) => [mp.id, mp] as const));
   const featureMap = new Map(features.map((f) => [f.id, f] as const));
   const accountMap = new Map(accounts.map((a) => [a.id, a] as const));
 
@@ -259,6 +291,15 @@ export async function enrichAuditLogs(db: Database, rows: RawAuditRow[]) {
       const m = modelMap.get(row.targetId);
       if (m) targetLabel = `${m.provider} / ${m.model}`;
       targetPath = `/admin/models/${row.targetId}`;
+    } else if (
+      resolvedTargetType === "modelPrice" ||
+      resolvedTargetType === "routePrice"
+    ) {
+      const mp = modelPriceMap.get(row.targetId);
+      if (mp) {
+        targetLabel = `${mp.aiModel.provider} / ${mp.aiModel.model} (v${mp.version})`;
+        targetPath = `/admin/models/${mp.modelId}`;
+      }
     } else if (
       resolvedTargetType === "productAiModel" ||
       resolvedTargetType === "productRoute"

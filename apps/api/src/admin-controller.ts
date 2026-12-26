@@ -1001,6 +1001,9 @@ export class AdminController {
           });
           break;
         case "feature":
+          if (input.requires && Object.keys(input.requires).length > 0) {
+            await this.validateRequires(tx, input.productId, input.requires);
+          }
           if (input.defaultModelId) {
             if (input.pricing !== "metered") {
               throw new BadRequestException({ code: "INVALID_DEFAULT_MODEL" });
@@ -1012,8 +1015,13 @@ export class AdminController {
                   modelId: input.defaultModelId,
                 },
               },
+              include: { aiModel: true },
             });
-            if (!linked) {
+            if (
+              !linked ||
+              !linked.isActive ||
+              linked.aiModel.status === "disabled"
+            ) {
               throw new BadRequestException({ code: "INVALID_DEFAULT_MODEL" });
             }
           }
@@ -1151,15 +1159,18 @@ export class AdminController {
           });
           break;
         case "updateFeature": {
+          const current = await tx.productFeature.findUnique({
+            where: { id: input.id },
+            select: { productId: true, pricing: true, defaultModelId: true },
+          });
+          if (!current) {
+            throw new NotFoundException({ code: "FEATURE_NOT_FOUND" });
+          }
+          if (input.requires && Object.keys(input.requires).length > 0) {
+            await this.validateRequires(tx, current.productId, input.requires);
+          }
+          const nextPricing = input.pricing ?? current.pricing;
           if (input.defaultModelId) {
-            const current = await tx.productFeature.findUnique({
-              where: { id: input.id },
-              select: { productId: true, pricing: true },
-            });
-            if (!current) {
-              throw new NotFoundException({ code: "FEATURE_NOT_FOUND" });
-            }
-            const nextPricing = input.pricing ?? current.pricing;
             if (nextPricing !== "metered") {
               throw new BadRequestException({ code: "INVALID_DEFAULT_MODEL" });
             }
@@ -1170,11 +1181,22 @@ export class AdminController {
                   modelId: input.defaultModelId,
                 },
               },
+              include: { aiModel: true },
             });
-            if (!linked) {
+            if (
+              !linked ||
+              !linked.isActive ||
+              linked.aiModel.status === "disabled"
+            ) {
               throw new BadRequestException({ code: "INVALID_DEFAULT_MODEL" });
             }
           }
+          const nextDefaultModelId =
+            nextPricing !== "metered"
+              ? null
+              : input.defaultModelId !== undefined
+                ? input.defaultModelId
+                : undefined;
           result = await tx.productFeature.update({
             where: { id: input.id },
             data: {
@@ -1183,8 +1205,8 @@ export class AdminController {
               ...(input.requires !== undefined
                 ? { requires: input.requires as Prisma.InputJsonValue }
                 : {}),
-              ...(input.defaultModelId !== undefined
-                ? { defaultModelId: input.defaultModelId }
+              ...(nextDefaultModelId !== undefined
+                ? { defaultModelId: nextDefaultModelId }
                 : {}),
               ...(input.defaultHoldTtlSec !== undefined
                 ? { defaultHoldTtlSec: input.defaultHoldTtlSec }
@@ -1240,7 +1262,14 @@ export class AdminController {
           const current = await tx.aiModel.findUnique({
             where: { id: input.id },
             include: {
-              _count: { select: { priceVersions: true, holds: true } },
+              _count: {
+                select: {
+                  priceVersions: true,
+                  holds: true,
+                  products: true,
+                  features: true,
+                },
+              },
             },
           });
           if (!current) {
@@ -1255,7 +1284,10 @@ export class AdminController {
             (input.kind !== undefined && input.kind !== current.kind);
           if (
             identityChanged &&
-            (current._count.priceVersions > 0 || current._count.holds > 0)
+            (current._count.priceVersions > 0 ||
+              current._count.holds > 0 ||
+              current._count.products > 0 ||
+              current._count.features > 0)
           ) {
             throw new ConflictException({ code: "MODEL_IN_USE" });
           }
@@ -1269,6 +1301,12 @@ export class AdminController {
               ...(input.status ? { status: input.status } : {}),
             },
           });
+          if (input.status === "disabled") {
+            await tx.productFeature.updateMany({
+              where: { defaultModelId: input.id },
+              data: { defaultModelId: null },
+            });
+          }
           break;
         }
         case "updateProductAiModel": {
@@ -1291,6 +1329,15 @@ export class AdminController {
                 : {}),
             },
           });
+          if (input.isActive === false) {
+            await tx.productFeature.updateMany({
+              where: {
+                productId: input.productId,
+                defaultModelId: input.modelId,
+              },
+              data: { defaultModelId: null },
+            });
+          }
           result = { id: `${input.productId}_${input.modelId}` };
           break;
         }
@@ -1328,6 +1375,13 @@ export class AdminController {
             if (!input.productId || !input.modelId) {
               throw new BadRequestException({ code: "INVALID_REQUEST" });
             }
+            await tx.productFeature.updateMany({
+              where: {
+                productId: input.productId,
+                defaultModelId: input.modelId,
+              },
+              data: { defaultModelId: null },
+            });
             await tx.productAiModel.delete({
               where: {
                 productId_modelId: {

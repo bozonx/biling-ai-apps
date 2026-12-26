@@ -45,6 +45,7 @@ interface UnifiedModelRow {
   provider: string;
   model: string;
   variant: string | null;
+  globalStatus: string | null;
   assigned: boolean;
   isActive: boolean;
   productModel?: Record<string, any>;
@@ -54,13 +55,39 @@ interface UnifiedModelRow {
   marginNanos: number;
 }
 
+interface AggregatedMargin {
+  provider?: unknown;
+  model?: unknown;
+  requests: number;
+  creditsChargedMilli: bigint;
+  costNanos: number;
+  marginNanos: number;
+}
+
 const unifiedRows = computed<UnifiedModelRow[]>(() => {
-  const marginByModelId = new Map<string, Record<string, any>>();
+  const marginByModelId = new Map<string, AggregatedMargin>();
   const orphanMargins: Array<Record<string, any>> = [];
 
   for (const mg of props.margins) {
     if (mg.modelId) {
-      marginByModelId.set(String(mg.modelId), mg);
+      const mid = String(mg.modelId);
+      const existing = marginByModelId.get(mid);
+      const credits = BigInt(String(mg.creditsChargedMilli ?? "0"));
+      if (existing) {
+        existing.requests += Number(mg.requests ?? 0);
+        existing.creditsChargedMilli += credits;
+        existing.costNanos += Number(mg.costNanos ?? 0);
+        existing.marginNanos += Number(mg.marginNanos ?? 0);
+      } else {
+        marginByModelId.set(mid, {
+          provider: mg.provider,
+          model: mg.model,
+          requests: Number(mg.requests ?? 0),
+          creditsChargedMilli: credits,
+          costNanos: Number(mg.costNanos ?? 0),
+          marginNanos: Number(mg.marginNanos ?? 0),
+        });
+      }
     } else {
       orphanMargins.push(mg);
     }
@@ -81,13 +108,14 @@ const unifiedRows = computed<UnifiedModelRow[]>(() => {
       provider: String(aiModel?.provider ?? mg?.provider ?? "—"),
       model: String(aiModel?.model ?? mg?.model ?? mid),
       variant: aiModel?.variant ? String(aiModel.variant) : null,
+      globalStatus: aiModel?.status ? String(aiModel.status) : null,
       assigned: true,
       isActive: Boolean(pm.isActive),
       productModel: pm,
-      requests: Number(mg?.requests ?? 0),
-      creditsChargedMilli: String(mg?.creditsChargedMilli ?? "0"),
-      costNanos: Number(mg?.costNanos ?? 0),
-      marginNanos: Number(mg?.marginNanos ?? 0),
+      requests: mg?.requests ?? 0,
+      creditsChargedMilli: (mg?.creditsChargedMilli ?? 0n).toString(),
+      costNanos: mg?.costNanos ?? 0,
+      marginNanos: mg?.marginNanos ?? 0,
     });
   }
 
@@ -101,12 +129,13 @@ const unifiedRows = computed<UnifiedModelRow[]>(() => {
       provider: String(aiModel?.provider ?? mg.provider ?? "—"),
       model: String(aiModel?.model ?? mg.model ?? mid),
       variant: aiModel?.variant ? String(aiModel.variant) : null,
+      globalStatus: aiModel?.status ? String(aiModel.status) : null,
       assigned: false,
       isActive: false,
-      requests: Number(mg.requests ?? 0),
-      creditsChargedMilli: String(mg.creditsChargedMilli ?? "0"),
-      costNanos: Number(mg.costNanos ?? 0),
-      marginNanos: Number(mg.marginNanos ?? 0),
+      requests: mg.requests,
+      creditsChargedMilli: mg.creditsChargedMilli.toString(),
+      costNanos: mg.costNanos,
+      marginNanos: mg.marginNanos,
     });
   }
 
@@ -118,6 +147,7 @@ const unifiedRows = computed<UnifiedModelRow[]>(() => {
       provider: String(mg.provider ?? "—"),
       model: String(mg.model ?? "—"),
       variant: null,
+      globalStatus: null,
       assigned: false,
       isActive: false,
       requests: Number(mg.requests ?? 0),
@@ -148,47 +178,47 @@ function formatTiersSummary(tiers: unknown): string {
     .join(", ");
 }
 
-// ProductRoute modal state
-const isRouteModalOpen = ref(false);
-const routeModalMode = ref<"create" | "edit">("create");
-const selectedProductRoute = ref<Record<string, any>>({});
+// ProductAiModel modal state
+const isModelModalOpen = ref(false);
+const modelModalMode = ref<"create" | "edit">("create");
+const selectedProductModel = ref<Record<string, any>>({});
 
-function openAssignRouteModal() {
-  selectedProductRoute.value = { productId: props.productId };
-  routeModalMode.value = "create";
-  isRouteModalOpen.value = true;
+function openAssignModelModal() {
+  selectedProductModel.value = { productId: props.productId };
+  modelModalMode.value = "create";
+  isModelModalOpen.value = true;
 }
 
-function openEditRouteModal(pr: Record<string, any>) {
-  selectedProductRoute.value = { ...pr };
-  routeModalMode.value = "edit";
-  isRouteModalOpen.value = true;
+function openEditModelModal(pm: Record<string, any>) {
+  selectedProductModel.value = { ...pm };
+  modelModalMode.value = "edit";
+  isModelModalOpen.value = true;
 }
 
-// Delete productRoute confirmation
-const routeToDelete = ref<Record<string, any> | null>(null);
-const isDeleteRouteOpen = ref(false);
-const isDeletingRoute = ref(false);
+// Delete productAiModel confirmation
+const modelToDelete = ref<Record<string, any> | null>(null);
+const isDeleteModelOpen = ref(false);
+const isDeletingModel = ref(false);
 
-function openDeleteRouteConfirm(pr: Record<string, any>) {
-  routeToDelete.value = pr;
-  isDeleteRouteOpen.value = true;
+function openDeleteModelConfirm(pm: Record<string, any>) {
+  modelToDelete.value = pm;
+  isDeleteModelOpen.value = true;
 }
 
-async function confirmDeleteRoute() {
-  if (!routeToDelete.value) return;
-  isDeletingRoute.value = true;
+async function confirmDeleteModel() {
+  if (!modelToDelete.value) return;
+  isDeletingModel.value = true;
   try {
     const ok = await admin.deleteEntity("productAiModel", undefined, {
-      productId: routeToDelete.value.productId,
-      modelId: routeToDelete.value.modelId,
+      productId: modelToDelete.value.productId,
+      modelId: modelToDelete.value.modelId,
     });
     if (ok) {
-      isDeleteRouteOpen.value = false;
-      routeToDelete.value = null;
+      isDeleteModelOpen.value = false;
+      modelToDelete.value = null;
     }
   } finally {
-    isDeletingRoute.value = false;
+    isDeletingModel.value = false;
   }
 }
 
@@ -260,7 +290,7 @@ async function confirmDeleteMarkup() {
             color="primary"
             size="xs"
             icon="i-lucide-plus"
-            @click="openAssignRouteModal"
+            @click="openAssignModelModal"
           >
             {{ t("admin.productDetail.aiEconomy.assignRoute") }}
           </UButton>
@@ -375,7 +405,7 @@ async function confirmDeleteMarkup() {
       </div>
     </div>
 
-    <!-- Unified AI Routes + Margin Table -->
+    <!-- Unified AI Models + Margin Table -->
     <div v-if="unifiedRows.length === 0" class="py-10 px-4 text-center">
       <p class="text-sm text-muted">
         {{ t("admin.productDetail.aiEconomy.emptyRoutes") }}
@@ -431,21 +461,37 @@ async function confirmDeleteMarkup() {
               </div>
             </td>
             <td class="py-2.5 px-4">
-              <UBadge
-                v-if="row.assigned"
-                :color="row.isActive ? 'success' : 'neutral'"
-                variant="subtle"
-                size="xs"
-              >
-                {{
-                  row.isActive
-                    ? t("admin.enums.active")
-                    : t("admin.enums.disabled")
-                }}
-              </UBadge>
-              <UBadge v-else color="warning" variant="subtle" size="xs">
-                {{ t("admin.productDetail.aiEconomy.unassigned") }}
-              </UBadge>
+              <div class="flex flex-wrap items-center gap-1">
+                <UBadge
+                  v-if="row.assigned"
+                  :color="
+                    row.isActive && row.globalStatus !== 'disabled'
+                      ? 'success'
+                      : 'neutral'
+                  "
+                  variant="subtle"
+                  size="xs"
+                >
+                  {{
+                    row.isActive
+                      ? t("admin.enums.active")
+                      : t("admin.enums.disabled")
+                  }}
+                </UBadge>
+                <UBadge v-else color="warning" variant="subtle" size="xs">
+                  {{ t("admin.productDetail.aiEconomy.unassigned") }}
+                </UBadge>
+                <UBadge
+                  v-if="row.globalStatus && row.globalStatus !== 'active'"
+                  :color="
+                    row.globalStatus === 'deprecated' ? 'warning' : 'error'
+                  "
+                  variant="subtle"
+                  size="xs"
+                >
+                  {{ t(`admin.enums.aiModelStatus.${row.globalStatus}`) }}
+                </UBadge>
+              </div>
             </td>
             <td class="py-2.5 px-4 text-right font-mono text-xs">
               {{ row.requests.toLocaleString() }}
@@ -479,7 +525,7 @@ async function confirmDeleteMarkup() {
                   size="xs"
                   icon="i-lucide-pencil"
                   :aria-label="t('common.edit')"
-                  @click="openEditRouteModal(row.productModel)"
+                  @click="openEditModelModal(row.productModel)"
                 />
                 <UButton
                   color="error"
@@ -487,7 +533,7 @@ async function confirmDeleteMarkup() {
                   size="xs"
                   icon="i-lucide-trash-2"
                   :aria-label="t('common.delete')"
-                  @click="openDeleteRouteConfirm(row.productModel)"
+                  @click="openDeleteModelConfirm(row.productModel)"
                 />
               </div>
             </td>
@@ -499,10 +545,10 @@ async function confirmDeleteMarkup() {
 
   <!-- Assign / Edit Product AI Model Modal -->
   <AdminEntityModal
-    v-model:open="isRouteModalOpen"
+    v-model:open="isModelModalOpen"
     action="productAiModel"
-    :mode="routeModalMode"
-    :initial-data="selectedProductRoute"
+    :mode="modelModalMode"
+    :initial-data="selectedProductModel"
     :locked-fields="['productId']"
     :scope="scope"
   />
@@ -517,9 +563,9 @@ async function confirmDeleteMarkup() {
     :scope="scope"
   />
 
-  <!-- Delete Product Route Confirmation -->
+  <!-- Delete Product AI Model Confirmation -->
   <UModal
-    v-model:open="isDeleteRouteOpen"
+    v-model:open="isDeleteModelOpen"
     :title="t('admin.modal.deleteTitle')"
   >
     <template #body>
@@ -532,14 +578,14 @@ async function confirmDeleteMarkup() {
         <UButton
           color="neutral"
           variant="ghost"
-          @click="isDeleteRouteOpen = false"
+          @click="isDeleteModelOpen = false"
         >
           {{ t("common.cancel") }}
         </UButton>
         <UButton
           color="error"
-          :loading="isDeletingRoute"
-          @click="confirmDeleteRoute"
+          :loading="isDeletingModel"
+          @click="confirmDeleteModel"
         >
           {{ t("common.delete") }}
         </UButton>

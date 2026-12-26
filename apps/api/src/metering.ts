@@ -36,6 +36,12 @@ export const meteredUsageSchema = z
   })
   .strict();
 export type MeteredUsage = z.infer<typeof meteredUsageSchema>;
+const METER_FALLBACK: Record<string, string> = {
+  cached_input_tokens: "input_tokens",
+  cache_write_tokens: "input_tokens",
+  reasoning_tokens: "output_tokens",
+};
+
 export function modelCost(
   items: {
     meter: string;
@@ -46,14 +52,21 @@ export function modelCost(
   }[],
   meters: Record<string, string>,
 ) {
-  let cost = 0n;
-  for (const meter of Object.keys(meters))
-    if (!items.some((i) => i.meter === meter) && BigInt(meters[meter]!) > 0n)
+  const itemMeters = new Set(items.map((i) => i.meter));
+  const effectiveMeters = new Map<string, bigint>();
+  for (const [meter, rawValue] of Object.entries(meters)) {
+    const units = BigInt(rawValue);
+    if (units === 0n) continue;
+    const target = itemMeters.has(meter) ? meter : METER_FALLBACK[meter];
+    if (!target || !itemMeters.has(target))
       throw new ConflictException({ code: "UNPRICED_METER" });
-  for (const meter of new Set(items.map((i) => i.meter))) {
-    const context =
-      BigInt(meters.input_tokens ?? "0") +
-      BigInt(meters.cached_input_tokens ?? "0");
+    effectiveMeters.set(target, (effectiveMeters.get(target) ?? 0n) + units);
+  }
+  const context =
+    BigInt(meters.input_tokens ?? "0") +
+    BigInt(meters.cached_input_tokens ?? "0");
+  let cost = 0n;
+  for (const [meter, units] of effectiveMeters.entries()) {
     const candidates = items
       .filter((i) => i.meter === meter)
       .map((i) => ({
@@ -69,8 +82,6 @@ export function modelCost(
       .filter((i) => i.from <= context)
       .sort((a, b) => (a.from > b.from ? -1 : a.from < b.from ? 1 : 0));
     const item = candidates[0]?.item;
-    const units = BigInt(meters[meter] ?? "0");
-    if (units === 0n) continue;
     if (!item) throw new ConflictException({ code: "UNPRICED_METER" });
     cost += ceilDivide(
       (units < (item.minBillableUnits ?? 0n) ? item.minBillableUnits! : units) *
@@ -92,6 +103,7 @@ export async function priceUsage(
     markupPolicyVersionId: string | null;
   },
   providerCostNanos?: string,
+  options?: { isZeroError?: boolean },
 ) {
   const active = { publishedAt: { not: null }, effectiveFrom: { lte: at } };
   const [aiModel, price, rate, markup] = await Promise.all([
@@ -122,12 +134,15 @@ export async function priceUsage(
     getAiProviderCostMode(aiModel.provider) === "provider_cost";
   if (providerCostNanos !== undefined && !usesProviderCost)
     throw new ConflictException({ code: "INVALID_PROVIDER_COST" });
-  if (pinned && usesProviderCost && providerCostNanos === undefined)
+  const effectiveProviderCostNanos =
+    providerCostNanos ??
+    (pinned && usesProviderCost && options?.isZeroError ? "0" : undefined);
+  if (pinned && usesProviderCost && effectiveProviderCostNanos === undefined)
     throw new ConflictException({ code: "MISSING_PROVIDER_COST" });
   const cost =
-    providerCostNanos === undefined
+    effectiveProviderCostNanos === undefined
       ? modelCost(price.items, meters)
-      : BigInt(providerCostNanos);
+      : BigInt(effectiveProviderCostNanos);
   const tiers = tiersSchema.parse(markup.tiers);
   const tier = [...tiers]
     .reverse()
@@ -149,6 +164,7 @@ export async function priceUsage(
     price,
     rate,
     markup,
-    costSource: providerCostNanos === undefined ? "price_table" : "provider",
+    costSource:
+      effectiveProviderCostNanos === undefined ? "price_table" : "provider",
   };
 }

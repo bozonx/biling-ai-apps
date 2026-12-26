@@ -532,6 +532,11 @@ export class WalletService {
               hold.createdAt,
               hold,
               metered.providerCostNanos,
+              {
+                isZeroError:
+                  metered.status === "error" &&
+                  Object.values(metered.meters).every((v) => BigInt(v) === 0n),
+              },
             )
           : undefined;
       if (metered && !priced) fail("INVALID_METERED_HOLD");
