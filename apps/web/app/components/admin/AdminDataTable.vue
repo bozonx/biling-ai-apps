@@ -281,6 +281,9 @@ function getDetailLink(row: unknown): string | null {
   if (props.section === "products") return `/admin/products/${r.id}`;
   if (props.section === "plans") return `/admin/plans/${r.id}`;
   if (props.section === "routes") return `/admin/routes/${r.id}`;
+  if (props.section === "features" && r.productId) {
+    return `/admin/products/${r.productId}/features/${r.id}`;
+  }
   return null;
 }
 
@@ -624,6 +627,7 @@ async function confirmDelete() {
             <td
               v-if="hasRowActions"
               class="px-4 py-2 text-right whitespace-nowrap"
+              @click.stop
             >
               <div class="flex items-center justify-end gap-1">
                 <slot name="row-actions" :row="row" />

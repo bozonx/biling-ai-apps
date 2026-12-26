@@ -79,16 +79,6 @@ const productFeatures = computed(() => {
   return list?.filter((f) => f.productId === product.value?.id) ?? [];
 });
 
-const productFeatureIds = computed(() => {
-  return new Set(productFeatures.value.map((f) => f.id));
-});
-
-const productPrices = computed(() => {
-  if (productFeatureIds.value.size === 0) return [];
-  const list = admin.catalog.prices as Array<Record<string, any>> | undefined;
-  return list?.filter((p) => productFeatureIds.value.has(p.featureId)) ?? [];
-});
-
 const productRates = computed(() => {
   if (!product.value?.id) return [];
   const list = admin.catalog.rates as Array<Record<string, any>> | undefined;
@@ -179,7 +169,28 @@ const productEntitlementKeys = computed(() => {
 
 // Tabs
 type TabKey = "overview" | "features" | "limits" | "plans" | "ai" | "keys";
-const activeTab = ref<TabKey>("overview");
+const validTabs = new Set<TabKey>([
+  "overview",
+  "features",
+  "limits",
+  "plans",
+  "ai",
+  "keys",
+]);
+function resolveInitialTab(): TabKey {
+  const q = String(route.query.tab ?? "");
+  return validTabs.has(q as TabKey) ? (q as TabKey) : "overview";
+}
+const activeTab = ref<TabKey>(resolveInitialTab());
+watch(
+  () => route.query.tab,
+  (tab) => {
+    const q = String(tab ?? "");
+    if (validTabs.has(q as TabKey)) {
+      activeTab.value = q as TabKey;
+    }
+  },
+);
 
 const tabs = computed(() => [
   {
@@ -534,6 +545,7 @@ async function submitEditSettings() {
           :default-values="{ productId: product.id }"
           :locked-fields="['productId']"
           :scope="productModalScope"
+          row-clickable
         />
 
         <AdminDataTable
@@ -542,13 +554,6 @@ async function submitEditSettings() {
           :hide-columns="['id', 'productId']"
           :default-values="{ productId: product.id }"
           :locked-fields="['productId']"
-          :scope="productModalScope"
-        />
-
-        <AdminDataTable
-          section="prices"
-          :rows="productPrices"
-          :hide-columns="['id']"
           :scope="productModalScope"
         />
 

@@ -702,6 +702,23 @@
       "notFound": "Product not found",
       "notFoundDesc": "Product with the specified ID or code does not exist in the catalog."
     },
+    "featureDetail": {
+      "backToProduct": "Back to product features",
+      "switchFeature": "Switch feature",
+      "settings": "Feature settings",
+      "noDefaultRoute": "Not set",
+      "noRequires": "No entitlement requirements specified",
+      "meteredPricesHintTitle": "Metered pricing feature",
+      "meteredPricesHint": "Metered features are billed based on AI route pricing and product markup rather than fixed feature prices.",
+      "deactivate": "Disable",
+      "activate": "Activate",
+      "deactivateTitle": "Disable feature",
+      "activateTitle": "Activate feature",
+      "deactivateConfirm": "Are you sure you want to disable feature \"{key}\"?",
+      "activateConfirm": "Are you sure you want to activate feature \"{key}\"?",
+      "notFound": "Feature not found",
+      "notFoundDesc": "Feature with the specified ID does not exist in this product's catalog."
+    },
     "planDetail": {
       "backToPlans": "Back to plans",
       "switchPlan": "Switch plan",
