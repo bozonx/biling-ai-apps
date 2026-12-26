@@ -104,16 +104,6 @@ const productPlans = computed(() => {
   );
 });
 
-const productPlanIds = computed(() => {
-  return new Set(productPlans.value.map((p) => p.id));
-});
-
-const productVersions = computed(() => {
-  if (productPlanIds.value.size === 0) return [];
-  const list = admin.catalog.versions as Array<Record<string, any>> | undefined;
-  return list?.filter((v) => productPlanIds.value.has(v.planId)) ?? [];
-});
-
 const productRoutes = computed(() => {
   if (!product.value?.id) return [];
   const list = admin.catalog.productRoutes as
@@ -604,13 +594,6 @@ async function submitEditSettings() {
           :rows="productPlans"
           :hide-columns="['id']"
           :default-values="{ productScope: [product.code] }"
-          :scope="productModalScope"
-        />
-
-        <AdminDataTable
-          section="versions"
-          :rows="productVersions"
-          :hide-columns="['id']"
           :scope="productModalScope"
         />
       </div>
