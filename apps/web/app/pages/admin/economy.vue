@@ -6,19 +6,27 @@ const admin = useAdminStore();
 
 useHead({ title: () => t("admin.nav.economy") });
 
-const selectedProductId = ref<string>("");
+const ALL_PRODUCTS_VALUE = "__all__";
+const selectedProductId = ref<string>(ALL_PRODUCTS_VALUE);
 
 const products = computed(
   () =>
     (admin.catalog.products as Array<Record<string, any>> | undefined) ?? [],
 );
 
+const isAllProducts = computed(
+  () =>
+    !selectedProductId.value || selectedProductId.value === ALL_PRODUCTS_VALUE,
+);
+
 const selectedProduct = computed(() =>
-  products.value.find((p) => p.id === selectedProductId.value),
+  isAllProducts.value
+    ? undefined
+    : products.value.find((p) => p.id === selectedProductId.value),
 );
 
 const productOptions = computed(() => [
-  { label: t("admin.allProducts"), value: "" },
+  { label: t("admin.allProducts"), value: ALL_PRODUCTS_VALUE },
   ...products.value.map((p) => ({
     label: `${p.name} (${p.code})`,
     value: p.id,
@@ -38,14 +46,14 @@ const filteredPlans = computed(() => {
 const filteredCreditPacks = computed(() => {
   const list =
     (admin.catalog.creditPacks as Array<Record<string, any>> | undefined) ?? [];
-  if (!selectedProductId.value) return list;
+  if (isAllProducts.value) return list;
   return list.filter((p) => p.productId === selectedProductId.value);
 });
 
 const filteredFeatures = computed(() => {
   const list =
     (admin.catalog.features as Array<Record<string, any>> | undefined) ?? [];
-  if (!selectedProductId.value) return list;
+  if (isAllProducts.value) return list;
   return list.filter((f) => f.productId === selectedProductId.value);
 });
 
@@ -56,28 +64,28 @@ const filteredFeatureIds = computed(
 const filteredPrices = computed(() => {
   const list =
     (admin.catalog.prices as Array<Record<string, any>> | undefined) ?? [];
-  if (!selectedProductId.value) return list;
+  if (isAllProducts.value) return list;
   return list.filter((p) => filteredFeatureIds.value.has(p.featureId));
 });
 
 const filteredRates = computed(() => {
   const list =
     (admin.catalog.rates as Array<Record<string, any>> | undefined) ?? [];
-  if (!selectedProductId.value) return list;
+  if (isAllProducts.value) return list;
   return list.filter((r) => r.productId === selectedProductId.value);
 });
 
 const filteredMarkups = computed(() => {
   const list =
     (admin.catalog.markups as Array<Record<string, any>> | undefined) ?? [];
-  if (!selectedProductId.value) return list;
+  if (isAllProducts.value) return list;
   return list.filter((m) => m.productId === selectedProductId.value);
 });
 
 const filteredMargin = computed(() => {
   const list =
     (admin.catalog.margin as Array<Record<string, any>> | undefined) ?? [];
-  if (!selectedProductId.value) return list;
+  if (isAllProducts.value) return list;
   return list.filter((m) => m.productId === selectedProductId.value);
 });
 
@@ -119,7 +127,7 @@ const totalMarginUsd = computed(() => {
 });
 
 const productEditUrl = computed(() =>
-  selectedProductId.value
+  !isAllProducts.value
     ? `/admin/products/${selectedProductId.value}`
     : "/admin/products",
 );
@@ -146,7 +154,7 @@ const productEditUrl = computed(() =>
           size="xs"
         />
         <UButton
-          v-if="selectedProductId"
+          v-if="!isAllProducts"
           :to="productEditUrl"
           color="neutral"
           variant="soft"
