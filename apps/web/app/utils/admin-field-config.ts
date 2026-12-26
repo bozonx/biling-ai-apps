@@ -165,7 +165,7 @@ export function getFieldConfig(
     return {
       control: "number",
       min: 0.000001,
-      step: 0.01,
+      step: 0.000001,
       defaultValue: 0.01,
       scale: 1_000_000,
     };

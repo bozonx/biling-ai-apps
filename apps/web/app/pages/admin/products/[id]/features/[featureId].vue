@@ -133,6 +133,24 @@ async function confirmToggleStatus() {
     isUpdatingStatus.value = false;
   }
 }
+
+// Delete confirmation modal
+const isDeleteConfirmOpen = ref(false);
+const isDeleting = ref(false);
+
+async function confirmDelete() {
+  if (!feature.value?.id) return;
+  isDeleting.value = true;
+  try {
+    const ok = await admin.deleteEntity("feature", feature.value.id);
+    if (ok) {
+      isDeleteConfirmOpen.value = false;
+      await router.push(backToProduct.value);
+    }
+  } finally {
+    isDeleting.value = false;
+  }
+}
 </script>
 
 <template>
@@ -237,6 +255,15 @@ async function confirmToggleStatus() {
                   : t("admin.featureDetail.activate")
               }}
             </UButton>
+            <UButton
+              color="error"
+              variant="soft"
+              size="sm"
+              icon="i-lucide-trash-2"
+              @click="isDeleteConfirmOpen = true"
+            >
+              {{ t("common.delete") }}
+            </UButton>
           </div>
         </div>
       </UCard>
@@ -315,7 +342,7 @@ async function confirmToggleStatus() {
         v-model:open="isEditModalOpen"
         action="feature"
         mode="edit"
-        :initial-values="feature"
+        :initial-data="feature"
         :locked-fields="['productId', 'key']"
         :scope="featureModalScope"
       />
@@ -365,6 +392,18 @@ async function confirmToggleStatus() {
           </div>
         </template>
       </UModal>
+      <!-- Delete Confirmation Modal -->
+      <AppConfirmModal
+        v-model:open="isDeleteConfirmOpen"
+        :title="t('admin.featureDetail.deleteTitle')"
+        :description="
+          t('admin.featureDetail.deleteConfirm', { key: feature.key })
+        "
+        :confirm-label="t('common.delete')"
+        confirm-color="error"
+        :loading="isDeleting"
+        @confirm="confirmDelete"
+      />
     </div>
   </div>
 </template>

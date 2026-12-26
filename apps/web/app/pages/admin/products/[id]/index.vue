@@ -636,6 +636,8 @@ async function submitEditDisplay() {
           :default-values="{ productId: product.id }"
           :locked-fields="['productId']"
           :scope="productModalScope"
+          :can-edit="false"
+          :can-delete="false"
           row-clickable
         />
 
@@ -645,6 +647,9 @@ async function submitEditDisplay() {
           :hide-columns="['id']"
           :default-values="{ productScope: [product.code] }"
           :scope="productModalScope"
+          :can-edit="false"
+          :can-delete="false"
+          row-clickable
         />
 
         <AdminProductAiModelsCard

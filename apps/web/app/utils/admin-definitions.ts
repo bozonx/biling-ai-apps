@@ -129,6 +129,7 @@ export const adminSectionColumns: Record<string, string[]> = {
     "productId",
     "key",
     "pricing",
+    "price",
     "requires",
     "defaultHoldTtlSec",
     "status",

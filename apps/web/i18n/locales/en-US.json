@@ -315,6 +315,7 @@
       "productId": "Product",
       "key": "Feature key",
       "pricing": "Pricing model",
+      "price": "Price",
       "version": "Version number",
       "creditValueMicros": "Credit value, USD",
       "productScope": "Plan products",
@@ -794,7 +795,9 @@
       "activateConfirm": "Are you sure you want to activate feature \"{key}\"?",
       "notFound": "Feature not found",
       "notFoundDesc": "Feature with the specified ID does not exist in this product's catalog.",
-      "noDefaultModel": "Not set"
+      "noDefaultModel": "Not set",
+      "deleteTitle": "Delete feature",
+      "deleteConfirm": "Are you sure you want to delete feature \"{key}\"? This action cannot be undone."
     },
     "planDetail": {
       "backToPlans": "Back to plans",
@@ -804,7 +807,9 @@
       "visibility": "Visibility",
       "kind": "Plan kind",
       "notFound": "Plan not found",
-      "notFoundDesc": "Plan with the specified ID does not exist in the catalog."
+      "notFoundDesc": "Plan with the specified ID does not exist in the catalog.",
+      "deleteTitle": "Delete plan",
+      "deleteConfirm": "Are you sure you want to delete plan \"{name}\"? This action cannot be undone."
     },
     "routeDetail": {
       "backToRoutes": "Back to AI Models",

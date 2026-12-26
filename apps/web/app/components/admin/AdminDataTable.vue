@@ -297,6 +297,33 @@ function findAiModel(modelId: unknown): Record<string, any> | null {
   return list?.find((m) => m.id === modelId) ?? null;
 }
 
+function getFeatureFixedPrice(featureId: unknown): Record<string, any> | null {
+  if (!featureId) return null;
+  const list = admin.catalog.prices as Array<Record<string, any>> | undefined;
+  const matching = (list ?? []).filter((p) => p.featureId === featureId);
+  if (matching.length === 0) return null;
+  const published = matching.filter((p) => Boolean(p.publishedAt));
+  const pool = published.length > 0 ? published : matching;
+  return (
+    [...pool].sort(
+      (a, b) => Number(b.version || 0) - Number(a.version || 0),
+    )[0] ?? null
+  );
+}
+
+function formatFeatureFixedPrice(price: Record<string, any>): string {
+  const credits = (Number(price.creditsMilli ?? 0) / 1000).toLocaleString(
+    undefined,
+    { maximumFractionDigits: 3 },
+  );
+  const per = Number(price.per ?? 1);
+  const unit = String(price.unit ?? "");
+  if (unit) {
+    return per > 1 ? `${credits} / ${per} ${unit}` : `${credits} / ${unit}`;
+  }
+  return credits;
+}
+
 function getDetailLink(row: unknown): string | null {
   const r = row as Record<string, any>;
   if (!r?.id) return null;
@@ -543,12 +570,45 @@ async function confirmDelete() {
                     />
                   </NuxtLink>
                 </template>
+                <template v-else-if="section === 'features' && col === 'price'">
+                  <template
+                    v-if="
+                      (row as any).pricing === 'fixed' &&
+                      getFeatureFixedPrice((row as any).id)
+                    "
+                  >
+                    <div class="inline-flex items-center gap-1.5">
+                      <span class="font-mono">
+                        {{
+                          formatFeatureFixedPrice(
+                            getFeatureFixedPrice((row as any).id)!,
+                          )
+                        }}
+                      </span>
+                      <UBadge
+                        v-if="
+                          !getFeatureFixedPrice((row as any).id)!.publishedAt
+                        "
+                        color="warning"
+                        variant="subtle"
+                        size="xs"
+                      >
+                        v{{ getFeatureFixedPrice((row as any).id)!.version }}
+                      </UBadge>
+                    </div>
+                  </template>
+                  <span v-else class="text-muted">—</span>
+                </template>
                 <template
                   v-else-if="
                     section === 'plans' && (col === 'name' || col === 'code')
                   "
                 >
+                  <span v-if="rowClickable" class="font-medium font-sans">
+                    {{ formatAdminCell(row, col) }}
+                  </span>
                   <NuxtLink
+                    v-else
                     :to="`/admin/plans/${(row as any).id}`"
                     class="inline-flex items-center gap-1 text-primary hover:underline font-medium font-sans"
                   >
@@ -561,7 +621,41 @@ async function confirmDelete() {
                   </NuxtLink>
                 </template>
                 <template v-else-if="section === 'plans' && col === 'versions'">
+                  <div
+                    v-if="rowClickable"
+                    class="inline-flex items-center gap-1.5 font-sans"
+                  >
+                    <template
+                      v-if="getPlanVersionsSummary((row as any).id).count > 0"
+                    >
+                      <UBadge
+                        v-if="
+                          getPlanVersionsSummary((row as any).id)
+                            .latestVersion !== null
+                        "
+                        color="primary"
+                        variant="subtle"
+                        size="sm"
+                      >
+                        v{{
+                          getPlanVersionsSummary((row as any).id).latestVersion
+                        }}
+                      </UBadge>
+                      <span class="text-xs text-muted">
+                        {{
+                          t("admin.plans.versionsCount", {
+                            count: getPlanVersionsSummary((row as any).id)
+                              .count,
+                          })
+                        }}
+                      </span>
+                    </template>
+                    <UBadge v-else color="neutral" variant="subtle" size="sm">
+                      {{ t("admin.plans.noVersions") }}
+                    </UBadge>
+                  </div>
                   <NuxtLink
+                    v-else
                     :to="`/admin/plans/${(row as any).id}`"
                     class="inline-flex items-center gap-1.5 font-sans hover:opacity-80 transition-opacity"
                   >

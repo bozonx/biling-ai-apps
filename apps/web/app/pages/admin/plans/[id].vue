@@ -48,6 +48,22 @@ function findProductByCode(code: string): Record<string, any> | null {
 }
 
 const isEditModalOpen = ref(false);
+const isDeleteConfirmOpen = ref(false);
+const isDeleting = ref(false);
+
+async function confirmDelete() {
+  if (!plan.value?.id) return;
+  isDeleting.value = true;
+  try {
+    const ok = await admin.deleteEntity("plan", plan.value.id);
+    if (ok) {
+      isDeleteConfirmOpen.value = false;
+      await router.push("/admin/plans");
+    }
+  } finally {
+    isDeleting.value = false;
+  }
+}
 </script>
 
 <template>
@@ -112,12 +128,21 @@ const isEditModalOpen = ref(false);
           <div class="flex items-center gap-2">
             <UButton
               color="neutral"
-              variant="outline"
+              variant="soft"
               size="sm"
               icon="i-lucide-pencil"
               @click="isEditModalOpen = true"
             >
               {{ t("common.edit") }}
+            </UButton>
+            <UButton
+              color="error"
+              variant="soft"
+              size="sm"
+              icon="i-lucide-trash-2"
+              @click="isDeleteConfirmOpen = true"
+            >
+              {{ t("common.delete") }}
             </UButton>
           </div>
         </div>
@@ -177,6 +202,17 @@ const isEditModalOpen = ref(false);
         action="plan"
         mode="edit"
         :initial-data="plan"
+      />
+
+      <!-- Delete Confirmation Modal -->
+      <AppConfirmModal
+        v-model:open="isDeleteConfirmOpen"
+        :title="t('admin.planDetail.deleteTitle')"
+        :description="t('admin.planDetail.deleteConfirm', { name: plan.name })"
+        :confirm-label="t('common.delete')"
+        confirm-color="error"
+        :loading="isDeleting"
+        @confirm="confirmDelete"
       />
     </div>
   </div>
