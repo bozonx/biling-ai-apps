@@ -293,6 +293,7 @@
       "version": "Version number",
       "creditValueMicros": "Credit value, USD",
       "productScope": "Plan products",
+      "versions": "Versions",
       "kind": "Kind",
       "planId": "Plan",
       "creditGrants": "Credits by product (JSON)",
@@ -515,7 +516,9 @@
       "info": "Catalog of products and services. Each product groups related features, pricing plans, and routing rules for isolated billing and metering."
     },
     "plans": {
-      "info": "Manage subscription plans and their version lifecycle. Create plans, publish version updates with limits and grants, or sunset deprecated versions."
+      "info": "Manage subscription plans and their version lifecycle. Create plans, publish version updates with limits and grants, or sunset deprecated versions.",
+      "noVersions": "No versions",
+      "versionsCount": "total: {count}"
     },
     "pricing": {
       "info": "Pricing matrix: define billed features, base execution costs in credits, per-unit multipliers, and one-off credit packages."

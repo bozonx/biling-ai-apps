@@ -269,6 +269,28 @@ function findPlan(planId: unknown): Record<string, any> | null {
   return list?.find((p) => p.id === planId) ?? null;
 }
 
+function getPlanVersionsSummary(planId: unknown): {
+  count: number;
+  latestVersion: number | null;
+} {
+  if (!planId) return { count: 0, latestVersion: null };
+  const list = admin.catalog.versions as Array<Record<string, any>> | undefined;
+  const matching = list?.filter((v) => v.planId === planId) ?? [];
+  if (matching.length === 0) return { count: 0, latestVersion: null };
+
+  let latestVersion: number | null = null;
+  for (const item of matching) {
+    const versionNum = Number(item.version);
+    if (
+      Number.isFinite(versionNum) &&
+      (latestVersion === null || versionNum > latestVersion)
+    ) {
+      latestVersion = versionNum;
+    }
+  }
+  return { count: matching.length, latestVersion };
+}
+
 function findRoute(routeId: unknown): Record<string, any> | null {
   if (!routeId) return null;
   const list = admin.catalog.routes as Array<Record<string, any>> | undefined;
@@ -536,6 +558,41 @@ async function confirmDelete() {
                       name="i-lucide-arrow-right"
                       class="size-3 text-muted shrink-0"
                     />
+                  </NuxtLink>
+                </template>
+                <template v-else-if="section === 'plans' && col === 'versions'">
+                  <NuxtLink
+                    :to="`/admin/plans/${(row as any).id}`"
+                    class="inline-flex items-center gap-1.5 font-sans hover:opacity-80 transition-opacity"
+                  >
+                    <template
+                      v-if="getPlanVersionsSummary((row as any).id).count > 0"
+                    >
+                      <UBadge
+                        v-if="
+                          getPlanVersionsSummary((row as any).id)
+                            .latestVersion !== null
+                        "
+                        color="primary"
+                        variant="subtle"
+                        size="sm"
+                      >
+                        v{{
+                          getPlanVersionsSummary((row as any).id).latestVersion
+                        }}
+                      </UBadge>
+                      <span class="text-xs text-muted">
+                        {{
+                          t("admin.plans.versionsCount", {
+                            count: getPlanVersionsSummary((row as any).id)
+                              .count,
+                          })
+                        }}
+                      </span>
+                    </template>
+                    <UBadge v-else color="neutral" variant="subtle" size="sm">
+                      {{ t("admin.plans.noVersions") }}
+                    </UBadge>
                   </NuxtLink>
                 </template>
                 <template v-else-if="section === 'routes' && col === 'model'">

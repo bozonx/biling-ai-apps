@@ -166,7 +166,9 @@ const isEditModalOpen = ref(false);
         section="versions"
         :rows="planVersions"
         :title="t('admin.planDetail.versions')"
+        :hide-columns="['planId']"
         :default-values="{ planId: plan.id }"
+        :locked-fields="['planId']"
       />
 
       <!-- Edit Plan Modal -->

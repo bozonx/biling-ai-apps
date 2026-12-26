@@ -13,7 +13,5 @@ useHead({ title: () => t("admin.nav.plans") });
     />
 
     <AdminDataTable section="plans" />
-
-    <AdminDataTable section="versions" />
   </div>
 </template>

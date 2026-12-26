@@ -151,7 +151,7 @@ export const adminSectionColumns: Record<string, string[]> = {
     "publishedAt",
     "effectiveFrom",
   ],
-  plans: ["id", "code", "name", "kind", "productScope"],
+  plans: ["id", "code", "name", "kind", "productScope", "versions"],
   versions: [
     "id",
     "planId",
