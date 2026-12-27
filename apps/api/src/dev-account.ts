@@ -6,26 +6,45 @@ import {
   Get,
   Inject,
   NotFoundException,
+  Optional,
+  Param,
   Post,
   Query,
+  ServiceUnavailableException,
 } from "@nestjs/common";
 import { z } from "zod";
 import {
   accountContextSchema,
+  accountProviderCredentialSummarySchema,
   meEntitlementsSchema,
   operationsSchema,
+  providerCredentialConfigSchema,
+  providerCredentialStatusSchema,
   usageSchema,
   walletSchema,
 } from "@billing/contracts";
 import { Database } from "./database.js";
 import { WalletService } from "./wallet.js";
+import { ProviderCredentialsService } from "./provider-credentials.js";
 
 @Controller("me")
 export class DevAccountController {
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(WalletService) private readonly wallets: WalletService,
+    @Optional()
+    @Inject(ProviderCredentialsService)
+    private readonly credentials?: ProviderCredentialsService,
   ) {}
+
+  private requireCredentialsService(): ProviderCredentialsService {
+    if (!this.credentials) {
+      throw new ServiceUnavailableException({
+        code: "CREDENTIALS_SERVICE_UNAVAILABLE",
+      });
+    }
+    return this.credentials;
+  }
 
   private context() {
     if (
@@ -238,6 +257,85 @@ export class DevAccountController {
     }
     return usageSchema.parse(
       json(await this.wallets.usage(accountId, productId, cursor)),
+    );
+  }
+
+  @Get("provider-credentials")
+  async listProviderCredentials(@Query("productId") productIdQuery?: string) {
+    const { accountId, productId: defaultProductId } = this.context();
+    const productId = this.resolveProductId(productIdQuery, defaultProductId);
+    return z
+      .array(accountProviderCredentialSummarySchema)
+      .parse(
+        json(
+          await this.requireCredentialsService().listAccountCredentials(
+            accountId,
+            productId,
+          ),
+        ),
+      );
+  }
+
+  @Post("provider-credentials")
+  async upsertProviderCredential(
+    @Query("productId") productIdQuery: string | undefined,
+    @Body() body: unknown,
+  ) {
+    const { accountId, productId: defaultProductId } = this.context();
+    const productId = this.resolveProductId(productIdQuery, defaultProductId);
+    const parsed = z
+      .object({
+        provider: z.string().trim().min(1).max(64),
+        apiKey: z.string().trim().min(1).max(4096),
+        config: providerCredentialConfigSchema.nullable().optional(),
+        status: providerCredentialStatusSchema.optional(),
+        validate: z.boolean().optional(),
+      })
+      .strict()
+      .safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    return accountProviderCredentialSummarySchema.parse(
+      json(
+        await this.requireCredentialsService().upsertAccountCredential(
+          accountId,
+          productId,
+          parsed.data,
+        ),
+      ),
+    );
+  }
+
+  @Post("provider-credentials/:provider/test")
+  async testProviderCredential(
+    @Param("provider") provider: string,
+    @Query("productId") productIdQuery?: string,
+  ) {
+    const { accountId, productId: defaultProductId } = this.context();
+    const productId = this.resolveProductId(productIdQuery, defaultProductId);
+    return json(
+      await this.requireCredentialsService().testAccountCredential(
+        accountId,
+        productId,
+        provider,
+      ),
+    );
+  }
+
+  @Post("provider-credentials/:provider/delete")
+  async deleteProviderCredential(
+    @Param("provider") provider: string,
+    @Query("productId") productIdQuery?: string,
+  ) {
+    const { accountId, productId: defaultProductId } = this.context();
+    const productId = this.resolveProductId(productIdQuery, defaultProductId);
+    return json(
+      await this.requireCredentialsService().deleteAccountCredential(
+        accountId,
+        productId,
+        provider,
+      ),
     );
   }
 }

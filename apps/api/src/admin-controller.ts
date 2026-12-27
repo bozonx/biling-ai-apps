@@ -13,6 +13,8 @@ import {
   BadRequestException,
   ConflictException,
   NotFoundException,
+  Optional,
+  ServiceUnavailableException,
 } from "@nestjs/common";
 import { z } from "zod";
 import {
@@ -20,10 +22,14 @@ import {
   aiModelStatusSchema,
   productApiKeyScopeSchema,
   productWebhookEventSchema,
+  providerCredentialConfigSchema,
+  providerCredentialStatusSchema,
 } from "@billing/contracts";
 import { createHash, randomBytes } from "node:crypto";
 import { Database } from "./database.js";
 import { StaffAccess } from "./staff.js";
+import { ProviderCredentialsService } from "./provider-credentials.js";
+import { CredentialsCryptoError, encryptSecret } from "./crypto.js";
 import { json } from "./json.js";
 import {
   buildAuditAfterSummary,
@@ -449,7 +455,135 @@ export class AdminController {
     @Inject(Database) private readonly db: Database,
     @Inject(WalletService) private readonly wallets: WalletService,
     @Inject(StaffAccess) private readonly staff: StaffAccess,
+    @Optional()
+    @Inject(ProviderCredentialsService)
+    private readonly credentials?: ProviderCredentialsService,
   ) {}
+
+  private requireCredentialsService(): ProviderCredentialsService {
+    if (!this.credentials) {
+      throw new ServiceUnavailableException({
+        code: "CREDENTIALS_SERVICE_UNAVAILABLE",
+      });
+    }
+    return this.credentials;
+  }
+
+  @Get("products/:productId/provider-credentials")
+  async listProductProviderCredentials(
+    @Headers("authorization") auth: string | undefined,
+    @Param("productId") productId: string,
+  ) {
+    await this.staff.authorize(auth);
+    if (!id.safeParse(productId).success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    return json(
+      await this.requireCredentialsService().listProductCredentials(productId),
+    );
+  }
+
+  @Post("products/:productId/provider-credentials")
+  async upsertProductProviderCredential(
+    @Headers("authorization") auth: string | undefined,
+    @Param("productId") productId: string,
+    @Body() body: unknown,
+  ) {
+    const actorIdentityId = await this.staff.authorize(auth, true);
+    if (!id.safeParse(productId).success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    const parsed = z
+      .object({
+        provider: z.string().trim().min(1).max(64),
+        apiKey: z.string().trim().min(1).max(4096),
+        config: providerCredentialConfigSchema.nullable().optional(),
+        status: providerCredentialStatusSchema.optional(),
+        validate: z.boolean().optional(),
+      })
+      .strict()
+      .safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    return json(
+      await this.requireCredentialsService().upsertProductCredential(
+        productId,
+        parsed.data,
+        actorIdentityId,
+      ),
+    );
+  }
+
+  @Post("products/:productId/provider-credentials/:credId/update")
+  async updateProductProviderCredential(
+    @Headers("authorization") auth: string | undefined,
+    @Param("productId") productId: string,
+    @Param("credId") credId: string,
+    @Body() body: unknown,
+  ) {
+    const actorIdentityId = await this.staff.authorize(auth, true);
+    if (!id.safeParse(productId).success || !id.safeParse(credId).success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    const parsed = z
+      .object({
+        apiKey: z.string().trim().min(1).max(4096).optional(),
+        config: providerCredentialConfigSchema.nullable().optional(),
+        status: providerCredentialStatusSchema.optional(),
+        validate: z.boolean().optional(),
+      })
+      .strict()
+      .safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    return json(
+      await this.requireCredentialsService().updateProductCredential(
+        productId,
+        credId,
+        parsed.data,
+        actorIdentityId,
+      ),
+    );
+  }
+
+  @Post("products/:productId/provider-credentials/:credId/test")
+  async testProductProviderCredential(
+    @Headers("authorization") auth: string | undefined,
+    @Param("productId") productId: string,
+    @Param("credId") credId: string,
+  ) {
+    await this.staff.authorize(auth, true);
+    if (!id.safeParse(productId).success || !id.safeParse(credId).success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    return json(
+      await this.requireCredentialsService().testProductCredential(
+        productId,
+        credId,
+      ),
+    );
+  }
+
+  @Post("products/:productId/provider-credentials/:credId/delete")
+  async deleteProductProviderCredential(
+    @Headers("authorization") auth: string | undefined,
+    @Param("productId") productId: string,
+    @Param("credId") credId: string,
+  ) {
+    const actorIdentityId = await this.staff.authorize(auth, true);
+    if (!id.safeParse(productId).success || !id.safeParse(credId).success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    return json(
+      await this.requireCredentialsService().deleteProductCredential(
+        productId,
+        credId,
+        actorIdentityId,
+      ),
+    );
+  }
   @Post("credits")
   async grant(
     @Headers("authorization") auth: string | undefined,
@@ -815,6 +949,7 @@ export class AdminController {
           });
         }
         await tx.mailOutbox.deleteMany({ where: { accountId } });
+        await tx.accountProviderCredential.deleteMany({ where: { accountId } });
         await tx.billingWebhookEvent.updateMany({
           where: { accountId },
           data: { payload: Prisma.DbNull, payloadPurgedAt: now },
@@ -1388,6 +1523,7 @@ export class AdminController {
       creditPacks,
       creditPackOffers,
       webhookEndpoints,
+      productProviderCredentials,
     ] = await Promise.all([
       this.db.product.findMany({ take: 500, orderBy: { createdAt: "desc" } }),
       this.db.productFeature.findMany({ take: 500 }),
@@ -1465,6 +1601,24 @@ export class AdminController {
           updatedAt: true,
         },
       }),
+      this.db.productProviderCredential
+        ? this.db.productProviderCredential.findMany({
+            take: 500,
+            orderBy: [{ productId: "asc" }, { provider: "asc" }],
+            select: {
+              id: true,
+              productId: true,
+              provider: true,
+              keyHint: true,
+              keyVersion: true,
+              config: true,
+              status: true,
+              lastUsedAt: true,
+              createdAt: true,
+              updatedAt: true,
+            },
+          })
+        : Promise.resolve([]),
     ]);
     return json({
       products,
@@ -1486,6 +1640,7 @@ export class AdminController {
       creditPacks,
       creditPackOffers,
       webhookEndpoints,
+      productProviderCredentials,
     });
   }
   @Post("catalog")
@@ -1835,12 +1990,24 @@ export class AdminController {
           break;
         case "webhookEndpoint": {
           secret = `whsec_${randomBytes(24).toString("base64url")}`;
+          let encryptedSecret: string;
+          try {
+            encryptedSecret = encryptSecret(
+              secret,
+              `webhook:${input.productId}`,
+            ).ciphertext;
+          } catch (error) {
+            if (error instanceof CredentialsCryptoError) {
+              throw new ServiceUnavailableException({ code: error.code });
+            }
+            throw error;
+          }
           result = await tx.productWebhookEndpoint.create({
             data: {
               productId: input.productId,
               url: input.url,
               events: input.events,
-              secretEncrypted: secret,
+              secretEncrypted: encryptedSecret,
             },
           });
           break;

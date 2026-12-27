@@ -136,6 +136,13 @@ const productWebhooks = computed(() => {
   return list?.filter((wh) => wh.productId === product.value?.id) ?? [];
 });
 
+const productProviderCredentials = computed(() => {
+  if (!product.value?.id) return [];
+  const list = admin.catalog.productProviderCredentials as
+    Array<Record<string, any>> | undefined;
+  return list?.filter((c) => c.productId === product.value?.id) ?? [];
+});
+
 const productLimitPolicies = computed(() => {
   if (!product.value?.id) return [];
   const list = admin.catalog.limitPolicies as
@@ -200,7 +207,10 @@ const tabs = computed(() => [
     id: "settings" as TabKey,
     label: t("admin.productDetail.tabs.settings"),
     icon: "i-lucide-settings",
-    count: productKeys.value.length + productWebhooks.value.length,
+    count:
+      productKeys.value.length +
+      productWebhooks.value.length +
+      productProviderCredentials.value.length,
   },
 ]);
 
@@ -876,6 +886,11 @@ async function submitEditDisplay() {
             </span>
           </AppSettingRow>
         </AppSection>
+
+        <AdminProductProviderCredentialsCard
+          :product-id="product.id"
+          :rows="productProviderCredentials as any"
+        />
       </div>
 
       <!-- Modal for editing product name -->

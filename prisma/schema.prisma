@@ -361,6 +361,11 @@ enum StaffRoleKind {
   viewer
 }
 
+enum ProviderCredentialStatus {
+  active
+  disabled
+}
+
 // ============================================================================
 // Продукты (§7.1)
 // ============================================================================
@@ -401,10 +406,12 @@ model Product {
   quotaUsages          QuotaUsage[]
   quotaReservations    QuotaReservation[]
   quotaSnapshots       QuotaUsageSnapshot[]
-  apiKeys              ProductApiKey[]
-  webhookEndpoints     ProductWebhookEndpoint[]
-  outboxEvents         OutboxEvent[]
-  checkoutSessions     CheckoutSession[]
+  apiKeys                  ProductApiKey[]
+  webhookEndpoints         ProductWebhookEndpoint[]
+  providerCredentials      ProductProviderCredential[]
+  accountProviderCredentials AccountProviderCredential[]
+  outboxEvents             OutboxEvent[]
+  checkoutSessions         CheckoutSession[]
 }
 
 /// Реестр прав продукта (§6.1)
@@ -488,6 +495,7 @@ model BillingAccount {
   quotaReservations    QuotaReservation[]
   quotaSnapshots       QuotaUsageSnapshot[]
   checkoutSessions     CheckoutSession[]
+  providerCredentials  AccountProviderCredential[]
 
   @@unique([productId, externalRef])
   @@index([ownerIdentityId])
@@ -1489,6 +1497,47 @@ model ProductWebhookEndpoint {
   product    Product          @relation(fields: [productId], references: [id], onDelete: Restrict)
   deliveries OutboxDelivery[]
 
+  @@index([productId])
+}
+
+model ProductProviderCredential {
+  id              String                   @id @default(uuid(7)) @db.Uuid
+  productId       String                   @db.Uuid
+  provider        String
+  secretEncrypted String
+  keyVersion      Int                      @default(1)
+  keyHint         String
+  config          Json?
+  status          ProviderCredentialStatus @default(active)
+  lastUsedAt      DateTime?                @db.Timestamptz(3)
+  createdAt       DateTime                 @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime                 @updatedAt @db.Timestamptz(3)
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([productId, provider])
+  @@index([productId])
+}
+
+model AccountProviderCredential {
+  id              String                   @id @default(uuid(7)) @db.Uuid
+  accountId       String                   @db.Uuid
+  productId       String                   @db.Uuid
+  provider        String
+  secretEncrypted String
+  keyVersion      Int                      @default(1)
+  keyHint         String
+  config          Json?
+  status          ProviderCredentialStatus @default(active)
+  lastUsedAt      DateTime?                @db.Timestamptz(3)
+  createdAt       DateTime                 @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime                 @updatedAt @db.Timestamptz(3)
+
+  account BillingAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  product Product        @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([accountId, productId, provider])
+  @@index([accountId, productId])
   @@index([productId])
 }
 

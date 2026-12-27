@@ -130,6 +130,7 @@ export const usageSchema = z.array(
     creditRateVersionId: z.uuid().nullable().optional(),
     occurredAt: z.iso.datetime(),
     status: z.string(),
+    byok: z.boolean().optional(),
   }),
 );
 
@@ -399,6 +400,8 @@ export const PRODUCT_API_KEY_SCOPES = [
   "holds:write",
   "credits:grant",
   "accounts:write",
+  "credentials:read",
+  "byok:write",
 ] as const;
 export const productApiKeyScopeSchema = z.enum(PRODUCT_API_KEY_SCOPES);
 export type ProductApiKeyScope = z.infer<typeof productApiKeyScopeSchema>;
@@ -414,3 +417,105 @@ export const PRODUCT_WEBHOOK_EVENTS = [
 ] as const;
 export const productWebhookEventSchema = z.enum(PRODUCT_WEBHOOK_EVENTS);
 export type ProductWebhookEvent = z.infer<typeof productWebhookEventSchema>;
+
+export const BYOK_MODES = ["auto", "byok", "platform"] as const;
+export const byokModeSchema = z.enum(BYOK_MODES);
+export type ByokMode = z.infer<typeof byokModeSchema>;
+
+export const PROVIDER_CREDENTIAL_STATUSES = ["active", "disabled"] as const;
+export const providerCredentialStatusSchema = z.enum(
+  PROVIDER_CREDENTIAL_STATUSES,
+);
+export type ProviderCredentialStatus = z.infer<
+  typeof providerCredentialStatusSchema
+>;
+
+export const providerCredentialConfigSchema = z
+  .object({
+    baseUrl: z.url().optional(),
+    organizationId: z.string().trim().min(1).max(200).optional(),
+    region: z.string().trim().min(1).max(64).optional(),
+  })
+  .strict();
+export type ProviderCredentialConfig = z.infer<
+  typeof providerCredentialConfigSchema
+>;
+
+export const productProviderCredentialSummarySchema = z.object({
+  id: z.uuid(),
+  productId: z.uuid(),
+  provider: z.string(),
+  keyHint: z.string(),
+  keyVersion: z.number().int().positive(),
+  config: providerCredentialConfigSchema.nullable(),
+  status: providerCredentialStatusSchema,
+  lastUsedAt: z.iso.datetime().nullable(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+export type ProductProviderCredentialSummary = z.infer<
+  typeof productProviderCredentialSummarySchema
+>;
+
+export const accountProviderCredentialSummarySchema = z.object({
+  id: z.uuid(),
+  accountId: z.uuid(),
+  productId: z.uuid(),
+  provider: z.string(),
+  keyHint: z.string(),
+  keyVersion: z.number().int().positive(),
+  config: providerCredentialConfigSchema.nullable(),
+  status: providerCredentialStatusSchema,
+  lastUsedAt: z.iso.datetime().nullable(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+export type AccountProviderCredentialSummary = z.infer<
+  typeof accountProviderCredentialSummarySchema
+>;
+export const accountProviderCredentialSummariesSchema = z.array(
+  accountProviderCredentialSummarySchema,
+);
+
+export const resolvedProviderCredentialSchema = z.object({
+  provider: z.string(),
+  apiKey: z.string().min(1),
+  config: providerCredentialConfigSchema.nullable(),
+  source: z.enum(["product", "account"]),
+});
+export type ResolvedProviderCredential = z.infer<
+  typeof resolvedProviderCredentialSchema
+>;
+
+export const resolvedProductCredentialsSchema = z.object({
+  productId: z.uuid(),
+  credentials: z.array(resolvedProviderCredentialSchema),
+});
+export type ResolvedProductCredentials = z.infer<
+  typeof resolvedProductCredentialsSchema
+>;
+
+export const resolvedAccountCredentialSchema = z.object({
+  credential: resolvedProviderCredentialSchema.nullable(),
+});
+export type ResolvedAccountCredential = z.infer<
+  typeof resolvedAccountCredentialSchema
+>;
+
+export const byokUsageResponseSchema = z.object({
+  id: z.uuid(),
+  byok: z.literal(true),
+  costNanos: z.literal("0"),
+  creditsChargedMilli: z.literal("0"),
+});
+export type ByokUsageResponse = z.infer<typeof byokUsageResponseSchema>;
+
+export const providerCredentialTestResultSchema = z.object({
+  valid: z.boolean(),
+  skipped: z.boolean().optional(),
+  status: z.number().int().optional(),
+  errorCode: z.string().optional(),
+});
+export type ProviderCredentialTestResult = z.infer<
+  typeof providerCredentialTestResultSchema
+>;

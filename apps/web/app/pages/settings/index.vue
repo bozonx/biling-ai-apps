@@ -131,6 +131,8 @@ async function saveProfile() {
       </form>
     </AppSection>
 
+    <AppByokCredentialsSection />
+
     <AppSection :title="t('settings.appearance.title')">
       <AppSettingRow
         :title="t('theme.title')"

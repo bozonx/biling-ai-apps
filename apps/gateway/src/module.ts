@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Headers,
   HttpCode,
@@ -24,17 +25,21 @@ import { Pool } from "pg";
 import { z } from "zod";
 import { BillingClient, BillingHttpError } from "@billing/client";
 import {
+  byokModeSchema,
   getAiProviderCostMode,
   isGatewayModelExecutable,
+  type ByokMode,
   type GatewayCatalog,
 } from "@billing/contracts";
 import { getGatewayConfig } from "./config.js";
 import { CommitOutbox } from "./outbox.js";
+import { CredentialCache } from "./credential-cache.js";
 import {
   executeLlm,
   generate,
   ProviderRejected,
   streamLlm,
+  type ProviderConfigsMap,
 } from "./generation.js";
 import {
   estimateOpenAiInputTokens,
@@ -102,6 +107,11 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     this.billing,
     this.cfg.BILLING_API_KEY ?? "",
   );
+  readonly credentialCache = new CredentialCache(
+    this.billing,
+    this.cfg.BILLING_API_KEY ?? "",
+    { host: this.cfg.REDIS_HOST, port: this.cfg.REDIS_PORT },
+  );
   timer?: ReturnType<typeof setInterval>;
   private catalogCache?: { data: GatewayCatalog; expiresAt: number };
 
@@ -121,6 +131,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleInit() {
     await this.outbox.initialize();
+    await this.credentialCache.start();
     this.timer = setInterval(() => {
       void this.outbox.flush().catch(() => undefined);
     }, 2000);
@@ -128,10 +139,11 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleDestroy() {
     if (this.timer) clearInterval(this.timer);
+    await this.credentialCache.close();
     await this.pool.end();
   }
 
-  private providerKeys(): Record<string, string | undefined> {
+  private envProviderKeys(): Record<string, string | undefined> {
     return {
       google: this.cfg.GEMINI_API_KEY,
       openrouter: this.cfg.OPENROUTER_API_KEY,
@@ -142,9 +154,88 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  private async resolveExecutionContext(
+    accountId: string,
+    provider: string,
+    byokMode?: ByokMode,
+    transientByokKey?: string,
+  ): Promise<{
+    mode: "byok" | "platform";
+    keys: Record<string, string | undefined>;
+    configs: ProviderConfigsMap;
+  }> {
+    const trimmedTransient = transientByokKey?.trim() || undefined;
+    const effectiveMode: ByokMode =
+      byokMode ?? (trimmedTransient ? "byok" : "platform");
+
+    if (effectiveMode === "byok" || effectiveMode === "auto") {
+      const { entitlements } = await this.billing
+        .entitlements(accountId, this.cfg.BILLING_API_KEY!)
+        .catch(rethrowBillingError);
+      const allowed = entitlements["byok.allowed"] === true;
+      if (!allowed) {
+        if (effectiveMode === "byok" || trimmedTransient) {
+          throw new ForbiddenException({ code: "BYOK_NOT_ALLOWED" });
+        }
+      } else {
+        if (trimmedTransient) {
+          return {
+            mode: "byok",
+            keys: { [provider]: trimmedTransient },
+            configs: {},
+          };
+        }
+        const stored = await this.credentialCache
+          .getAccountCredential(accountId, provider)
+          .catch(rethrowBillingError);
+        if (stored) {
+          return {
+            mode: "byok",
+            keys: { [provider]: stored.apiKey },
+            configs: stored.config ? { [provider]: stored.config } : {},
+          };
+        }
+        if (effectiveMode === "byok") {
+          throw new BadRequestException({ code: "BYOK_KEY_NOT_CONFIGURED" });
+        }
+      }
+    }
+
+    const platform = await this.credentialCache.getPlatformCredentials(
+      this.envProviderKeys(),
+    );
+    if (!platform.keys[provider]) {
+      throw new ServiceUnavailableException({
+        code: "PROVIDER_NOT_CONFIGURED",
+      });
+    }
+    return {
+      mode: "platform",
+      keys: platform.keys,
+      configs: platform.configs,
+    };
+  }
+
+  private mapByokProviderError(error: unknown): {
+    status: number;
+    code: string;
+  } {
+    if (error instanceof ProviderRejected) {
+      if (error.status === 401 || error.status === 403) {
+        return { status: 401, code: "BYOK_PROVIDER_AUTH_FAILED" };
+      }
+      if (error.status === 429) {
+        return { status: 429, code: "BYOK_PROVIDER_QUOTA_EXCEEDED" };
+      }
+    }
+    return { status: 503, code: "PROVIDER_FAILED" };
+  }
+
   async listModels() {
     const catalog = await this.getCatalog();
-    const keys = this.providerKeys();
+    const { keys } = await this.credentialCache.getPlatformCredentials(
+      this.envProviderKeys(),
+    );
     const created = Math.floor(Date.now() / 1000);
     return {
       object: "list" as const,
@@ -225,10 +316,6 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
         return byModel.length === 1 ? byModel[0] : undefined;
       })();
     if (!model) throw new BadRequestException({ code: "MODEL_NOT_FOUND" });
-    if (!this.providerKeys()[model.provider])
-      throw new ServiceUnavailableException({
-        code: "PROVIDER_NOT_CONFIGURED",
-      });
 
     let featureId: string | undefined;
     if (headerFeatureId) {
@@ -249,7 +336,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       featureId = feature.id;
     }
 
-    return { accountId, featureId, modelId: model.id };
+    return { accountId, featureId, modelId: model.id, model };
   }
 
   async call(
@@ -258,12 +345,92 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       accountId: string;
       featureId: string;
       modelId?: string;
+      byokMode?: ByokMode;
       messages: { role: "user" | "assistant"; content: string }[];
       maxOutputTokens: number;
     },
+    headers?: { byokMode?: ByokMode; byokApiKey?: string },
   ) {
     if (!this.cfg.BILLING_API_KEY)
       throw new ServiceUnavailableException({ code: "GATEWAY_NOT_CONFIGURED" });
+
+    const requestedByokMode = input.byokMode ?? headers?.byokMode;
+    const requestedByokKey = headers?.byokApiKey;
+
+    if (
+      requestedByokMode === "byok" ||
+      requestedByokMode === "auto" ||
+      requestedByokKey
+    ) {
+      const catalog = await this.getCatalog();
+      const targetModel = input.modelId
+        ? catalog.models.find((m) => m.id === input.modelId)
+        : (() => {
+            const feature = catalog.features.find(
+              (f) => f.id === input.featureId,
+            );
+            return feature?.defaultModelId
+              ? catalog.models.find((m) => m.id === feature.defaultModelId)
+              : undefined;
+          })();
+      if (!targetModel) {
+        throw new BadRequestException({ code: "MODEL_NOT_FOUND" });
+      }
+      const execCtx = await this.resolveExecutionContext(
+        input.accountId,
+        targetModel.provider,
+        requestedByokMode,
+        requestedByokKey,
+      );
+      if (execCtx.mode === "byok") {
+        let result;
+        try {
+          result = await generate(
+            targetModel,
+            input.messages,
+            input.maxOutputTokens,
+            execCtx.keys,
+            fetch,
+            undefined,
+            execCtx.configs,
+          );
+        } catch (error) {
+          await this.billing
+            .recordByokUsage(
+              {
+                accountId: input.accountId,
+                featureId: input.featureId,
+                modelId: targetModel.id,
+                meters: {},
+                status: "error",
+              },
+              this.cfg.BILLING_API_KEY,
+              key,
+            )
+            .catch(() => undefined);
+          const mapped = this.mapByokProviderError(error);
+          throw new HttpException({ code: mapped.code }, mapped.status);
+        }
+        await this.billing
+          .recordByokUsage(
+            {
+              accountId: input.accountId,
+              featureId: input.featureId,
+              modelId: targetModel.id,
+              meters: result.usage.meters,
+              ...(result.usage.rawUsage
+                ? { rawUsage: result.usage.rawUsage }
+                : {}),
+              status: "ok",
+            },
+            this.cfg.BILLING_API_KEY,
+            key,
+          )
+          .catch(() => undefined);
+        return result.response;
+      }
+    }
+
     const fingerprint = createHash("sha256")
       .update(JSON.stringify(input))
       .digest("hex");
@@ -299,6 +466,9 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
         key,
       )
       .catch(rethrowBillingError);
+    const platform = await this.credentialCache.getPlatformCredentials(
+      this.envProviderKeys(),
+    );
     const prior = await this.outbox.begin(key, fingerprint, hold.id);
     if (!prior.created) {
       if (prior.response) {
@@ -316,7 +486,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
         model,
         input.messages,
         input.maxOutputTokens,
-        this.providerKeys(),
+        platform.keys,
         fetch,
         async (usage) => {
           capturedUsage = usage;
@@ -331,6 +501,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
           );
           captured = true;
         },
+        platform.configs,
       );
     } catch (error) {
       if (capturedUsage)
@@ -381,13 +552,132 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
   async chatCompletion(
     key: string,
     input: OpenAiChatRequest,
-    headers: { accountId?: string; featureId?: string },
+    headers: {
+      accountId?: string;
+      featureId?: string;
+      byokMode?: ByokMode;
+      byokApiKey?: string;
+    },
   ) {
-    const { accountId, featureId, modelId } = await this.resolveChatTarget(
+    const {
+      accountId,
+      featureId,
+      modelId,
+      model: targetModel,
+    } = await this.resolveChatTarget(
       input.model,
       headers.accountId,
       headers.featureId,
     );
+    const execCtx = await this.resolveExecutionContext(
+      accountId,
+      targetModel.provider,
+      headers.byokMode,
+      headers.byokApiKey,
+    );
+
+    const maxOutputTokens =
+      input.max_completion_tokens ?? input.max_tokens ?? undefined;
+    const { system, messages, hasImages } = toModelMessages(input.messages);
+    const tools = toAiTools(input.tools);
+    const toolChoice = toAiToolChoice(input.tool_choice);
+    const providerOptions = toProviderOptions(targetModel.provider, input);
+
+    if (execCtx.mode === "byok") {
+      let result;
+      try {
+        result = await executeLlm(
+          targetModel,
+          {
+            ...(system ? { system } : {}),
+            messages,
+            hasImages,
+            ...(input.temperature !== undefined
+              ? { temperature: input.temperature }
+              : {}),
+            ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
+            ...(tools ? { tools } : {}),
+            ...(toolChoice ? { toolChoice } : {}),
+            ...(providerOptions ? { providerOptions } : {}),
+            ...(input.response_format
+              ? { responseFormat: input.response_format }
+              : {}),
+          },
+          execCtx.keys,
+          fetch,
+          undefined,
+          execCtx.configs,
+        );
+      } catch (error) {
+        await this.billing
+          .recordByokUsage(
+            {
+              accountId,
+              featureId,
+              modelId,
+              meters: {},
+              status: "error",
+            },
+            this.cfg.BILLING_API_KEY!,
+            key,
+          )
+          .catch(() => undefined);
+        const mapped = this.mapByokProviderError(error);
+        throw new HttpException({ code: mapped.code }, mapped.status);
+      }
+
+      const completion = {
+        id: `chatcmpl-${randomUUID().replace(/-/g, "")}`,
+        object: "chat.completion" as const,
+        created: Math.floor(Date.now() / 1000),
+        model: input.model,
+        choices: [
+          {
+            index: 0,
+            message: {
+              role: "assistant" as const,
+              content: result.text || (result.toolCalls.length ? null : ""),
+              ...(result.reasoning
+                ? { reasoning_content: result.reasoning }
+                : {}),
+              ...(result.toolCalls.length
+                ? {
+                    tool_calls: result.toolCalls.map((tc) => ({
+                      id: tc.toolCallId,
+                      type: "function" as const,
+                      function: {
+                        name: tc.toolName,
+                        arguments: JSON.stringify(tc.args ?? {}),
+                      },
+                    })),
+                  }
+                : {}),
+            },
+            finish_reason: mapFinishReason(result.finishReason),
+          },
+        ],
+        usage: formatOpenAiUsage(result.usage.meters),
+      };
+
+      await this.billing
+        .recordByokUsage(
+          {
+            accountId,
+            featureId,
+            modelId,
+            meters: result.usage.meters,
+            ...(result.usage.rawUsage
+              ? { rawUsage: result.usage.rawUsage }
+              : {}),
+            status: "ok",
+          },
+          this.cfg.BILLING_API_KEY!,
+          key,
+        )
+        .catch(() => undefined);
+      return completion;
+    }
+
     const fingerprint = createHash("sha256")
       .update(JSON.stringify({ accountId, featureId, modelId, input }))
       .digest("hex");
@@ -406,8 +696,6 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
     }
 
-    const maxOutputTokens =
-      input.max_completion_tokens ?? input.max_tokens ?? undefined;
     const reserveOutputTokens =
       maxOutputTokens ?? DEFAULT_CHAT_MAX_OUTPUT_TOKENS;
     const estimatedInput = estimateOpenAiInputTokens(input);
@@ -438,11 +726,6 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
     }
 
-    const { system, messages, hasImages } = toModelMessages(input.messages);
-    const tools = toAiTools(input.tools);
-    const toolChoice = toAiToolChoice(input.tool_choice);
-    const providerOptions = toProviderOptions(model.provider, input);
-
     let captured = false;
     let capturedUsage: MeteredUsagePayload | undefined;
     let result;
@@ -464,7 +747,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
             ? { responseFormat: input.response_format }
             : {}),
         },
-        this.providerKeys(),
+        execCtx.keys,
         fetch,
         async (usage) => {
           capturedUsage = usage;
@@ -475,6 +758,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
           );
           captured = true;
         },
+        execCtx.configs,
       );
     } catch (error) {
       if (capturedUsage) {
@@ -561,15 +845,32 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
   async streamChatCompletion(
     key: string,
     input: OpenAiChatRequest,
-    headers: { accountId?: string; featureId?: string },
+    headers: {
+      accountId?: string;
+      featureId?: string;
+      byokMode?: ByokMode;
+      byokApiKey?: string;
+    },
     req: FastifyRequest,
     reply: FastifyReply,
   ) {
-    const { accountId, featureId, modelId } = await this.resolveChatTarget(
+    const {
+      accountId,
+      featureId,
+      modelId,
+      model: targetModel,
+    } = await this.resolveChatTarget(
       input.model,
       headers.accountId,
       headers.featureId,
     );
+    const execCtx = await this.resolveExecutionContext(
+      accountId,
+      targetModel.provider,
+      headers.byokMode,
+      headers.byokApiKey,
+    );
+    const isByok = execCtx.mode === "byok";
     const fingerprint = createHash("sha256")
       .update(JSON.stringify({ accountId, featureId, modelId, input }))
       .digest("hex");
@@ -580,25 +881,37 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       maxOutputTokens ?? DEFAULT_CHAT_MAX_OUTPUT_TOKENS;
     const estimatedInput = estimateOpenAiInputTokens(input);
 
-    const { hold, model } = await this.billing
-      .reserveMetered(
-        {
-          accountId,
-          featureId,
-          modelId,
-          meters: {
-            input_tokens: String(estimatedInput),
-            output_tokens: String(reserveOutputTokens),
+    let hold: { id: string } | undefined;
+    let model: {
+      id: string;
+      provider: string;
+      model: string;
+      variant: string;
+      kind: string;
+    } = targetModel;
+    if (!isByok) {
+      const reserved = await this.billing
+        .reserveMetered(
+          {
+            accountId,
+            featureId,
+            modelId,
+            meters: {
+              input_tokens: String(estimatedInput),
+              output_tokens: String(reserveOutputTokens),
+            },
           },
-        },
-        this.cfg.BILLING_API_KEY!,
-        key,
-      )
-      .catch(rethrowBillingError);
+          this.cfg.BILLING_API_KEY!,
+          key,
+        )
+        .catch(rethrowBillingError);
+      hold = reserved.hold;
+      model = reserved.model;
 
-    const prior = await this.outbox.begin(key, fingerprint, hold.id);
-    if (!prior.created) {
-      throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
+      const prior = await this.outbox.begin(key, fingerprint, hold.id);
+      if (!prior.created) {
+        throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
+      }
     }
 
     const { system, messages, hasImages } = toModelMessages(input.messages);
@@ -668,17 +981,20 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
           ...(providerOptions ? { providerOptions } : {}),
           abortSignal: abortController.signal,
         },
-        this.providerKeys(),
+        execCtx.keys,
         fetch,
         async (usage) => {
           capturedUsage = usage;
-          await this.outbox.enqueue(
-            key,
-            { holdId: hold.id, action: "commit", usage },
-            { streamed: true },
-          );
+          if (!isByok && hold) {
+            await this.outbox.enqueue(
+              key,
+              { holdId: hold.id, action: "commit", usage },
+              { streamed: true },
+            );
+          }
           captured = true;
         },
+        execCtx.configs,
       );
 
       let finalUsage: MeteredUsagePayload | undefined;
@@ -772,11 +1088,30 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       }
 
       if (finalUsage) {
-        await this.outbox.enqueue(
-          key,
-          { holdId: hold.id, action: "commit", usage: finalUsage },
-          { streamed: true },
-        );
+        if (isByok) {
+          await this.billing
+            .recordByokUsage(
+              {
+                accountId,
+                featureId,
+                modelId,
+                meters: finalUsage.meters,
+                ...(finalUsage.rawUsage
+                  ? { rawUsage: finalUsage.rawUsage }
+                  : {}),
+                status: "ok",
+              },
+              this.cfg.BILLING_API_KEY!,
+              key,
+            )
+            .catch(() => undefined);
+        } else if (hold) {
+          await this.outbox.enqueue(
+            key,
+            { holdId: hold.id, action: "commit", usage: finalUsage },
+            { streamed: true },
+          );
+        }
         if (input.stream_options?.include_usage !== false) {
           writeChunk({
             id: completionId,
@@ -792,51 +1127,78 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
         reply.raw.write("data: [DONE]\n\n");
       }
     } catch (error) {
-      if (capturedUsage) {
-        await this.outbox.enqueue(
-          key,
-          {
-            holdId: hold.id,
-            action: "commit",
-            usage: { ...capturedUsage, status: "partial" },
-          },
-          { error: { code: "PROVIDER_FAILED" } },
-        );
-      } else if (!captured && error instanceof ProviderRejected) {
-        await this.outbox.enqueue(
-          key,
-          {
-            holdId: hold.id,
-            action: "commit",
-            usage: {
-              meters: {},
-              status: "error",
-              ...(getAiProviderCostMode(model.provider) === "provider_cost"
-                ? { providerCostNanos: "0" }
-                : {}),
-            },
-          },
-          { error: { code: "PROVIDER_FAILED" } },
-        );
-      } else if (!captured) {
+      if (isByok) {
         await this.billing
-          .reportDiscrepancy(
-            hold.id,
+          .recordByokUsage(
+            {
+              accountId,
+              featureId,
+              modelId,
+              meters: capturedUsage?.meters ?? {},
+              ...(capturedUsage?.rawUsage
+                ? { rawUsage: capturedUsage.rawUsage }
+                : {}),
+              status: capturedUsage ? "partial" : "error",
+            },
             this.cfg.BILLING_API_KEY!,
-            "provider_outcome_unknown",
+            key,
           )
           .catch(() => undefined);
+        const mapped = this.mapByokProviderError(error);
+        writeChunk({
+          error: {
+            message: mapped.code,
+            code: mapped.code,
+          },
+        });
+      } else if (hold) {
+        if (capturedUsage) {
+          await this.outbox.enqueue(
+            key,
+            {
+              holdId: hold.id,
+              action: "commit",
+              usage: { ...capturedUsage, status: "partial" },
+            },
+            { error: { code: "PROVIDER_FAILED" } },
+          );
+        } else if (!captured && error instanceof ProviderRejected) {
+          await this.outbox.enqueue(
+            key,
+            {
+              holdId: hold.id,
+              action: "commit",
+              usage: {
+                meters: {},
+                status: "error",
+                ...(getAiProviderCostMode(model.provider) === "provider_cost"
+                  ? { providerCostNanos: "0" }
+                  : {}),
+              },
+            },
+            { error: { code: "PROVIDER_FAILED" } },
+          );
+        } else if (!captured) {
+          await this.billing
+            .reportDiscrepancy(
+              hold.id,
+              this.cfg.BILLING_API_KEY!,
+              "provider_outcome_unknown",
+            )
+            .catch(() => undefined);
+        }
+        writeChunk({
+          error: {
+            message: "Provider request failed",
+            code: "PROVIDER_FAILED",
+          },
+        });
       }
-      writeChunk({
-        error: {
-          message:
-            error instanceof Error ? error.message : "Provider request failed",
-          code: "PROVIDER_FAILED",
-        },
-      });
     } finally {
       req.raw.off("close", onClose);
-      void this.outbox.flush().catch(() => undefined);
+      if (!isByok) {
+        void this.outbox.flush().catch(() => undefined);
+      }
       if (!reply.raw.destroyed && !reply.raw.writableEnded) {
         reply.raw.end();
       }
@@ -870,6 +1232,15 @@ export class GatewayController {
     return this.service.listModels();
   }
 
+  private parseByokMode(raw: string | undefined): ByokMode | undefined {
+    if (raw === undefined || raw.trim() === "") return undefined;
+    const parsed = byokModeSchema.safeParse(raw.trim().toLowerCase());
+    if (!parsed.success) {
+      throw new BadRequestException({ code: "INVALID_BYOK_MODE" });
+    }
+    return parsed.data;
+  }
+
   @Post("chat/completions")
   @HttpCode(200)
   async chatCompletions(
@@ -877,6 +1248,8 @@ export class GatewayController {
     @Headers("idempotency-key") idempotencyKey: string | undefined,
     @Headers("x-billing-account-id") accountId: string | undefined,
     @Headers("x-billing-feature-id") featureId: string | undefined,
+    @Headers("x-billing-byok-mode") byokModeRaw: string | undefined,
+    @Headers("x-byok-api-key") byokApiKey: string | undefined,
     @Body() body: unknown,
     @Req() req: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
@@ -890,12 +1263,13 @@ export class GatewayController {
       !/^[a-zA-Z0-9_-]{1,120}$/.test(idempotencyKey)
     )
       throw new BadRequestException({ code: "INVALID_IDEMPOTENCY_KEY" });
+    const byokMode = this.parseByokMode(byokModeRaw);
     const key = idempotencyKey ?? `chat_${randomUUID().replace(/-/g, "")}`;
     if (parsed.data.stream) {
       await this.service.streamChatCompletion(
         key,
         parsed.data,
-        { accountId, featureId },
+        { accountId, featureId, byokMode, byokApiKey },
         req,
         reply,
       );
@@ -904,6 +1278,8 @@ export class GatewayController {
     return this.service.chatCompletion(key, parsed.data, {
       accountId,
       featureId,
+      byokMode,
+      byokApiKey,
     });
   }
 
@@ -911,6 +1287,8 @@ export class GatewayController {
   async generate(
     @Headers("authorization") auth: string | undefined,
     @Headers("idempotency-key") key: string | undefined,
+    @Headers("x-billing-byok-mode") byokModeRaw: string | undefined,
+    @Headers("x-byok-api-key") byokApiKey: string | undefined,
     @Body() body: unknown,
   ) {
     this.authorize(auth);
@@ -919,6 +1297,7 @@ export class GatewayController {
         accountId: z.uuid(),
         featureId: z.uuid(),
         modelId: z.uuid().optional(),
+        byokMode: byokModeSchema.optional(),
         messages: z
           .array(
             z
@@ -936,7 +1315,8 @@ export class GatewayController {
       .safeParse(body);
     if (!parsed.success || !key || !/^[a-zA-Z0-9_-]{1,120}$/.test(key))
       throw new BadRequestException({ code: "INVALID_REQUEST" });
-    return this.service.call(key, parsed.data);
+    const byokMode = this.parseByokMode(byokModeRaw);
+    return this.service.call(key, parsed.data, { byokMode, byokApiKey });
   }
 }
 

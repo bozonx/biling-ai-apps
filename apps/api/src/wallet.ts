@@ -5,6 +5,7 @@ import { accrueGrants } from "./accrual.js";
 import { effectiveEntitlements } from "./entitlements.js";
 import { satisfiesEntitlements } from "@billing/core";
 import {
+  BadRequestException,
   ConflictException,
   HttpException,
   Logger,
@@ -234,6 +235,84 @@ export class WalletService {
       },
       orderBy: { walletSeq: "desc" },
       take: 50,
+    });
+  }
+  async recordByokUsage(
+    productId: string,
+    idempotencyKey: string,
+    input: {
+      accountId: string;
+      featureId: string;
+      modelId?: string;
+      actorId?: string;
+      meters: Record<string, string>;
+      rawUsage?: Record<string, unknown>;
+      status: "ok" | "partial" | "error";
+    },
+  ) {
+    const key = `byok:${idempotencyKey}`;
+    return this.db.$transaction(async (tx) => {
+      const existingKey = await tx.usageEventKey.findUnique({
+        where: { productId_idempotencyKey: { productId, idempotencyKey: key } },
+      });
+      if (existingKey) {
+        return {
+          id: existingKey.usageEventId,
+          byok: true as const,
+          costNanos: "0" as const,
+          creditsChargedMilli: "0" as const,
+        };
+      }
+      const [account, feature, model] = await Promise.all([
+        tx.billingAccount.findUnique({ where: { id: input.accountId } }),
+        tx.productFeature.findFirst({
+          where: { id: input.featureId, productId, status: "active" },
+        }),
+        input.modelId
+          ? tx.aiModel.findUnique({ where: { id: input.modelId } })
+          : Promise.resolve(null),
+      ]);
+      if (!account) {
+        throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND" });
+      }
+      if (!feature) {
+        throw new BadRequestException({ code: "FEATURE_NOT_FOUND" });
+      }
+      const usage = await tx.usageEvent.create({
+        data: {
+          accountId: input.accountId,
+          productId,
+          actorId: input.actorId,
+          featureId: feature.id,
+          modelId: model?.id,
+          provider: model?.provider,
+          model: model?.model,
+          meters: input.meters,
+          inputTokens: BigInt(input.meters.input_tokens ?? "0"),
+          outputTokens: BigInt(input.meters.output_tokens ?? "0"),
+          costNanos: 0n,
+          costSource: "byok",
+          creditsChargedMilli: 0n,
+          status: input.status,
+          byok: true,
+          idempotencyKey: key,
+          rawUsage: input.rawUsage as Prisma.InputJsonObject | undefined,
+          occurredAt: new Date(),
+        },
+      });
+      await tx.usageEventKey.create({
+        data: {
+          productId,
+          idempotencyKey: key,
+          usageEventId: usage.id,
+        },
+      });
+      return {
+        id: usage.id,
+        byok: true as const,
+        costNanos: "0" as const,
+        creditsChargedMilli: "0" as const,
+      };
     });
   }
 

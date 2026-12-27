@@ -312,6 +312,8 @@ async function seedDevApiKey(
         "wallets:read",
         "entitlements:read",
         "usage:read",
+        "credentials:read",
+        "byok:write",
       ],
     },
     update: {},
@@ -481,6 +483,20 @@ async function seedDemoCatalog(
     update: {},
   });
 
+  await db.productEntitlementKey.upsert({
+    where: { productId_key: { productId, key: "byok.allowed" } },
+    create: {
+      productId,
+      key: "byok.allowed",
+      type: "bool",
+      merge: "or",
+      enumValues: [],
+      keepOnReadOnly: false,
+      description: "Allows using customer-supplied AI provider keys (BYOK)",
+    },
+    update: {},
+  });
+
   await db.productQuotaKey.upsert({
     where: { productId_key: { productId, key: "projects" } },
     create: {
@@ -612,7 +628,11 @@ async function seedDemoPlansAndPacks(productId: string) {
       name: "Pro",
       sortOrder: 2,
       creditsMilli: 2_500_000,
-      entitlements: { "ai.enabled": true, "ai.model_tier": "pro" },
+      entitlements: {
+        "ai.enabled": true,
+        "ai.model_tier": "pro",
+        "byok.allowed": true,
+      },
       offers: [
         {
           id: DEMO_OFFER_IDS.proMonthly,
@@ -632,7 +652,11 @@ async function seedDemoPlansAndPacks(productId: string) {
       name: "Team",
       sortOrder: 3,
       creditsMilli: 10_000_000,
-      entitlements: { "ai.enabled": true, "ai.model_tier": "enterprise" },
+      entitlements: {
+        "ai.enabled": true,
+        "ai.model_tier": "enterprise",
+        "byok.allowed": true,
+      },
       offers: [
         {
           id: DEMO_OFFER_IDS.teamMonthly,

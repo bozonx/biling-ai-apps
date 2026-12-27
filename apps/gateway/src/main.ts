@@ -13,7 +13,21 @@ async function main() {
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
     new FastifyAdapter({
-      logger: true,
+      logger: {
+        redact: {
+          paths: [
+            "req.headers.authorization",
+            "req.headers['x-byok-api-key']",
+            "req.headers.cookie",
+            "res.headers['set-cookie']",
+            "*.apiKey",
+            "*.secret",
+            "*.secretEncrypted",
+            "*.token",
+          ],
+          censor: "[REDACTED]",
+        },
+      },
       bodyLimit: 16 * 1024 * 1024,
       trustProxy: (_address: string, hop: number) => hop < 1,
     }),
@@ -37,6 +51,8 @@ async function main() {
         "Idempotency-Key",
         "X-Billing-Account-Id",
         "X-Billing-Feature-Id",
+        "X-Billing-Byok-Mode",
+        "X-Byok-Api-Key",
       ],
     });
   }

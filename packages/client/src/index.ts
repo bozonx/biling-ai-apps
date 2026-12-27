@@ -11,6 +11,11 @@ import {
   catalogCreditPacksSchema,
   s2sSubscriptionsSchema,
   externalAccountResponseSchema,
+  resolvedProductCredentialsSchema,
+  resolvedAccountCredentialSchema,
+  accountProviderCredentialSummarySchema,
+  accountProviderCredentialSummariesSchema,
+  byokUsageResponseSchema,
 } from "@billing/contracts";
 export class BillingHttpError extends Error {
   constructor(
@@ -270,5 +275,78 @@ export class BillingClient {
     });
     if (!response.ok) throw new Error(`Billing HTTP ${response.status}`);
     return healthSchema.parse(await response.json());
+  }
+  async productCredentials(apiKey: string) {
+    return resolvedProductCredentialsSchema.parse(
+      await this.read("/api/v1/s2s/credentials/product", apiKey),
+    );
+  }
+  async accountCredential(accountId: string, provider: string, apiKey: string) {
+    return resolvedAccountCredentialSchema.parse(
+      await this.read(
+        `/api/v1/s2s/credentials/accounts/${encodeURIComponent(accountId)}/${encodeURIComponent(provider)}`,
+        apiKey,
+      ),
+    );
+  }
+  async recordByokUsage(
+    input: {
+      accountId: string;
+      featureId: string;
+      modelId?: string;
+      actorId?: string;
+      meters: Record<string, string>;
+      rawUsage?: Record<string, unknown>;
+      status?: "ok" | "partial" | "error";
+    },
+    apiKey: string,
+    idempotencyKey: string,
+  ) {
+    return byokUsageResponseSchema.parse(
+      await this.read(
+        "/api/v1/s2s/metering/byok-usage",
+        apiKey,
+        input,
+        idempotencyKey,
+      ),
+    );
+  }
+  async listAccountByokCredentials(accountId: string, apiKey: string) {
+    return accountProviderCredentialSummariesSchema.parse(
+      await this.read(
+        `/api/v1/s2s/byok/${encodeURIComponent(accountId)}`,
+        apiKey,
+      ),
+    );
+  }
+  async upsertAccountByokCredential(
+    accountId: string,
+    input: {
+      provider: string;
+      apiKey: string;
+      config?: Record<string, unknown> | null;
+      status?: "active" | "disabled";
+      validate?: boolean;
+    },
+    apiKey: string,
+  ) {
+    return accountProviderCredentialSummarySchema.parse(
+      await this.read(
+        `/api/v1/s2s/byok/${encodeURIComponent(accountId)}`,
+        apiKey,
+        input,
+      ),
+    );
+  }
+  async deleteAccountByokCredential(
+    accountId: string,
+    provider: string,
+    apiKey: string,
+  ) {
+    return this.read(
+      `/api/v1/s2s/byok/${encodeURIComponent(accountId)}/${encodeURIComponent(provider)}/delete`,
+      apiKey,
+      {},
+    );
   }
 }

@@ -1,4 +1,6 @@
 import { createOpenAI } from "@ai-sdk/openai";
+import { createAnthropic } from "@ai-sdk/anthropic";
+import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import {
   jsonSchema,
   type ModelMessage,
@@ -8,11 +10,15 @@ import {
 import {
   Catalog,
   createAiKit,
+  type ProviderFactory,
   type ProviderOptions,
   type StreamPart,
   type TokenUsage,
 } from "@bozonx/ai-kit";
-import { isGatewayModelExecutable } from "@billing/contracts";
+import {
+  isGatewayModelExecutable,
+  type ProviderCredentialConfig,
+} from "@billing/contracts";
 import type { z } from "zod";
 import {
   inspectProviderResponse,
@@ -21,7 +27,20 @@ import {
   type MeteredUsagePayload,
 } from "./provider-usage.js";
 
-export class ProviderRejected extends Error {}
+export class ProviderRejected extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+    this.name = "ProviderRejected";
+  }
+}
+
+export type ProviderConfigsMap = Record<
+  string,
+  ProviderCredentialConfig | null | undefined
+>;
 
 export type AiModelTarget = {
   provider: string;
@@ -65,6 +84,75 @@ export interface LlmExecutionResult {
   usage: MeteredUsagePayload;
 }
 
+function buildProviderFactories(
+  providerConfigs?: ProviderConfigsMap,
+): Record<string, ProviderFactory> {
+  const factories: Record<string, ProviderFactory> = {
+    groq: ({ apiKey, modelId, fetch: customFetch }) =>
+      createOpenAI({
+        apiKey,
+        baseURL:
+          providerConfigs?.groq?.baseUrl ?? "https://api.groq.com/openai/v1",
+        ...(providerConfigs?.groq?.organizationId
+          ? { organization: providerConfigs.groq.organizationId }
+          : {}),
+        ...(customFetch ? { fetch: customFetch } : {}),
+      }).chat(modelId),
+  };
+
+  if (
+    providerConfigs?.openai?.baseUrl ||
+    providerConfigs?.openai?.organizationId
+  ) {
+    const cfg = providerConfigs.openai;
+    factories.openai = ({ apiKey, modelId, fetch: customFetch }) =>
+      createOpenAI({
+        apiKey,
+        ...(cfg.baseUrl ? { baseURL: cfg.baseUrl } : {}),
+        ...(cfg.organizationId ? { organization: cfg.organizationId } : {}),
+        ...(customFetch ? { fetch: customFetch } : {}),
+      }).chat(modelId);
+  }
+  if (providerConfigs?.openrouter?.baseUrl) {
+    const cfg = providerConfigs.openrouter;
+    factories.openrouter = ({ apiKey, modelId, fetch: customFetch }) =>
+      createOpenAI({
+        apiKey,
+        baseURL: cfg.baseUrl,
+        ...(customFetch ? { fetch: customFetch } : {}),
+      }).chat(modelId);
+  }
+  if (providerConfigs?.deepseek?.baseUrl) {
+    const cfg = providerConfigs.deepseek;
+    factories.deepseek = ({ apiKey, modelId, fetch: customFetch }) =>
+      createOpenAI({
+        apiKey,
+        baseURL: cfg.baseUrl,
+        ...(customFetch ? { fetch: customFetch } : {}),
+      }).chat(modelId);
+  }
+  if (providerConfigs?.anthropic?.baseUrl) {
+    const cfg = providerConfigs.anthropic;
+    factories.anthropic = ({ apiKey, modelId, fetch: customFetch }) =>
+      createAnthropic({
+        apiKey,
+        baseURL: cfg.baseUrl,
+        ...(customFetch ? { fetch: customFetch } : {}),
+      })(modelId);
+  }
+  if (providerConfigs?.google?.baseUrl) {
+    const cfg = providerConfigs.google;
+    factories.google = ({ apiKey, modelId, fetch: customFetch }) =>
+      createGoogleGenerativeAI({
+        apiKey,
+        baseURL: cfg.baseUrl,
+        ...(customFetch ? { fetch: customFetch } : {}),
+      })(modelId);
+  }
+
+  return factories;
+}
+
 function buildKit(
   aiModel: AiModelTarget,
   keys: Record<string, string | undefined>,
@@ -73,7 +161,8 @@ function buildKit(
     hasImages?: boolean;
     hasTools?: boolean;
     hasStructuredOutput?: boolean;
-    onRejected: () => void;
+    providerConfigs?: ProviderConfigsMap;
+    onRejected: (status?: number) => void;
     onRawUsage: (raw: Record<string, unknown>) => Promise<void>;
   },
 ) {
@@ -108,14 +197,7 @@ function buildKit(
 
   return createAiKit({
     catalog,
-    providers: {
-      groq: ({ apiKey, modelId, fetch: customFetch }) =>
-        createOpenAI({
-          apiKey,
-          baseURL: "https://api.groq.com/openai/v1",
-          ...(customFetch ? { fetch: customFetch } : {}),
-        }).chat(modelId),
-    },
+    providers: buildProviderFactories(options.providerConfigs),
     keys: {
       get: async (provider) => {
         const key = keys[provider];
@@ -128,7 +210,7 @@ function buildKit(
       fetch: async (input, init) => {
         const response = await transport(input, init);
         if (!response.ok) {
-          options.onRejected();
+          options.onRejected(response.status);
           return response;
         }
         return inspectProviderResponse(response, options.onRawUsage);
@@ -144,6 +226,7 @@ export async function generate(
   keys: Record<string, string | undefined>,
   transport: typeof fetch = fetch,
   capture?: (usage: MeteredUsagePayload) => Promise<void>,
+  providerConfigs?: ProviderConfigsMap,
 ) {
   const result = await executeLlm(
     aiModel,
@@ -151,6 +234,7 @@ export async function generate(
     keys,
     transport,
     capture,
+    providerConfigs,
   );
   return { response: { text: result.text }, usage: result.usage };
 }
@@ -161,8 +245,10 @@ export async function executeLlm(
   keys: Record<string, string | undefined>,
   transport: typeof fetch = fetch,
   capture?: (usage: MeteredUsagePayload) => Promise<void>,
+  providerConfigs?: ProviderConfigsMap,
 ): Promise<LlmExecutionResult> {
   let rejected = false;
+  let rejectedStatus: number | undefined;
   let rawUsage: Record<string, unknown> | undefined;
   let capturedUsage: MeteredUsagePayload | undefined;
 
@@ -176,8 +262,10 @@ export async function executeLlm(
     hasImages: request.hasImages,
     hasTools,
     hasStructuredOutput: Boolean(schemaObj),
-    onRejected: () => {
+    providerConfigs,
+    onRejected: (status) => {
       rejected = true;
+      rejectedStatus = status;
     },
     onRawUsage: async (raw) => {
       rawUsage = raw;
@@ -223,7 +311,8 @@ export async function executeLlm(
       ...(request.abortSignal ? { abortSignal: request.abortSignal } : {}),
     })
     .catch((error) => {
-      if (rejected) throw new ProviderRejected("Provider rejected request");
+      if (rejected)
+        throw new ProviderRejected("Provider rejected request", rejectedStatus);
       throw error;
     });
 
@@ -261,8 +350,10 @@ export async function* streamLlm(
   keys: Record<string, string | undefined>,
   transport: typeof fetch = fetch,
   capture?: (usage: MeteredUsagePayload) => Promise<void>,
+  providerConfigs?: ProviderConfigsMap,
 ): AsyncGenerator<StreamPart, MeteredUsagePayload, undefined> {
   let rejected = false;
+  let rejectedStatus: number | undefined;
   let rawUsage: Record<string, unknown> | undefined;
   let capturedUsage: MeteredUsagePayload | undefined;
   let sdkUsage: TokenUsage | undefined;
@@ -273,8 +364,10 @@ export async function* streamLlm(
     hasImages: request.hasImages,
     hasTools,
     hasStructuredOutput: false,
-    onRejected: () => {
+    providerConfigs,
+    onRejected: (status) => {
       rejected = true;
+      rejectedStatus = status;
     },
     onRawUsage: async (raw) => {
       rawUsage = raw;
@@ -305,14 +398,14 @@ export async function* streamLlm(
         sdkUsage = part.usage;
       }
       if (part.type === "error") {
-        if (rejected) throw new ProviderRejected(part.message);
+        if (rejected) throw new ProviderRejected(part.message, rejectedStatus);
         throw new Error(part.message);
       }
       yield part;
     }
   } catch (error) {
     if (rejected && !(error instanceof ProviderRejected)) {
-      throw new ProviderRejected("Provider rejected request");
+      throw new ProviderRejected("Provider rejected request", rejectedStatus);
     }
     throw error;
   }

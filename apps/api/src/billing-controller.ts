@@ -13,6 +13,8 @@ import {
   ForbiddenException,
   BadRequestException,
   NotFoundException,
+  Optional,
+  ServiceUnavailableException,
 } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import {
@@ -23,10 +25,17 @@ import {
   catalogCreditPacksSchema,
   s2sSubscriptionsSchema,
   externalAccountResponseSchema,
+  providerCredentialConfigSchema,
+  providerCredentialStatusSchema,
+  resolvedProductCredentialsSchema,
+  resolvedAccountCredentialSchema,
+  accountProviderCredentialSummarySchema,
+  byokUsageResponseSchema,
 } from "@billing/contracts";
 import { z } from "zod";
 import { Database } from "./database.js";
 import { WalletService } from "./wallet.js";
+import { ProviderCredentialsService } from "./provider-credentials.js";
 const amount = z
   .string()
   .regex(/^[1-9][0-9]{0,18}$/)
@@ -103,7 +112,19 @@ export class BillingController {
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(WalletService) private readonly wallets: WalletService,
+    @Optional()
+    @Inject(ProviderCredentialsService)
+    private readonly credentials?: ProviderCredentialsService,
   ) {}
+
+  private requireCredentialsService(): ProviderCredentialsService {
+    if (!this.credentials) {
+      throw new ServiceUnavailableException({
+        code: "CREDENTIALS_SERVICE_UNAVAILABLE",
+      });
+    }
+    return this.credentials;
+  }
   private async authorize(
     authorization: string | undefined,
     scope: string | string[],
@@ -672,6 +693,119 @@ export class BillingController {
           details: { holdId: hold.id, reason: input.reason },
         },
       }),
+    );
+  }
+  @Post("metering/byok-usage")
+  async recordByokUsage(
+    @Headers("authorization") auth: string | undefined,
+    @Headers("idempotency-key") key: string | undefined,
+    @Body() body: unknown,
+  ) {
+    const productId = await this.authorize(auth, "holds:write");
+    const input = parse(
+      z
+        .object({
+          accountId: z.uuid(),
+          featureId: z.uuid(),
+          modelId: z.uuid().optional(),
+          actorId: z.uuid().optional(),
+          meters: metersSchema,
+          rawUsage: z.record(z.string(), z.unknown()).optional(),
+          status: z.enum(["ok", "partial", "error"]).default("ok"),
+        })
+        .strict(),
+      body,
+    );
+    return byokUsageResponseSchema.parse(
+      await this.wallets.recordByokUsage(productId, this.key(key), input),
+    );
+  }
+  @Get("credentials/product")
+  async productCredentials(@Headers("authorization") auth: string | undefined) {
+    const productId = await this.authorize(auth, "credentials:read");
+    return resolvedProductCredentialsSchema.parse(
+      await this.requireCredentialsService().resolveProductCredentials(
+        productId,
+      ),
+    );
+  }
+  @Get("credentials/accounts/:accountId/:provider")
+  async accountCredential(
+    @Headers("authorization") auth: string | undefined,
+    @Param("accountId") accountId: string,
+    @Param("provider") provider: string,
+  ) {
+    const productId = await this.authorize(auth, "credentials:read");
+    return resolvedAccountCredentialSchema.parse(
+      await this.requireCredentialsService().resolveAccountCredential(
+        parse(z.uuid(), accountId),
+        productId,
+        parse(z.string().trim().min(1).max(64), provider),
+      ),
+    );
+  }
+  @Get("byok/:accountId")
+  async listAccountByok(
+    @Headers("authorization") auth: string | undefined,
+    @Param("accountId") accountId: string,
+  ) {
+    const productId = await this.authorize(auth, [
+      "byok:write",
+      "credentials:read",
+    ]);
+    return z
+      .array(accountProviderCredentialSummarySchema)
+      .parse(
+        json(
+          await this.requireCredentialsService().listAccountCredentials(
+            parse(z.uuid(), accountId),
+            productId,
+          ),
+        ),
+      );
+  }
+  @Post("byok/:accountId")
+  async upsertAccountByok(
+    @Headers("authorization") auth: string | undefined,
+    @Param("accountId") accountId: string,
+    @Body() body: unknown,
+  ) {
+    const productId = await this.authorize(auth, "byok:write");
+    const input = parse(
+      z
+        .object({
+          provider: z.string().trim().min(1).max(64),
+          apiKey: z.string().trim().min(1).max(4096),
+          config: providerCredentialConfigSchema.nullable().optional(),
+          status: providerCredentialStatusSchema.optional(),
+          validate: z.boolean().optional(),
+        })
+        .strict(),
+      body,
+    );
+    return accountProviderCredentialSummarySchema.parse(
+      json(
+        await this.requireCredentialsService().upsertAccountCredential(
+          parse(z.uuid(), accountId),
+          productId,
+          input,
+        ),
+      ),
+    );
+  }
+  @Post("byok/:accountId/:provider/delete")
+  async deleteAccountByok(
+    @Headers("authorization") auth: string | undefined,
+    @Param("accountId") accountId: string,
+    @Param("provider") provider: string,
+  ) {
+    const productId = await this.authorize(auth, "byok:write");
+    return json(
+      await this.requireCredentialsService().deleteAccountCredential(
+        parse(z.uuid(), accountId),
+        productId,
+        parse(z.string().trim().min(1).max(64), provider),
+      ),
     );
   }
   @Post("metering/reserve")

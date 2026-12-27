@@ -4,12 +4,17 @@ export const logger = pino({
   redact: {
     paths: [
       "req.headers.authorization",
+      "req.headers['x-byok-api-key']",
       "req.headers.cookie",
       "res.headers.set-cookie",
       "authorization",
       "secret",
+      "secretEncrypted",
+      "apiKey",
       "keyHash",
       "token",
+      "*.apiKey",
+      "*.secretEncrypted",
     ],
     censor: "[REDACTED]",
   },
