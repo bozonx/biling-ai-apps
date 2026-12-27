@@ -1,6 +1,6 @@
 # Биллинг-сервис для AI-продуктов — дизайн
 
-Статус: черновик v5 · 2026-11-15
+Статус: актуальный дизайн v6 · 2026-12-27 (этапы 1–2 и dev-шлюз для TyCo реализованы; текущая цель — закрытие dev-рубежа с `../tyco` до подключения Merchant of Record)
 
 Отдельный сервис подписок, кредитов, квот и рефералов для продуктов **TyCo**,
 **FastCat**, **BloggerDog** и будущих. Первый и пока единственный потребитель —
@@ -396,9 +396,9 @@ Offer              id, planVersionId, source: 'paddle'|'polar'|'revenuecat'|'man
 CreditPack         id, productId, code, credits, validityDays, visibility
 CreditPackOffer    id, creditPackId, source, externalPriceId, amountMicros, currency
 ProductFeature     id, productId, key, requires (jsonb), pricing: 'fixed'|'metered',
-                   defaultRouteId?, defaultHoldTtlSec, status
-ProductModelRoute  productId, routeId, requires (jsonb), isActive   -- доступ к моделям
-FeaturePrice       id, featureId, version, credits (фикс. цена действия, §10.5)
+                   defaultModelId?, defaultHoldTtlSec, status
+ProductAiModel     productId, modelId, requires (jsonb), isActive   -- доступ к моделям
+FeaturePrice       id, featureId, version, creditsMilli, unit, per (фикс. цена действия, §10.5)
 Promotion          (этап 4+) id, code, kind, rules, startsAt, endsAt,
                    maxRedemptions, maxPerAccount
 PromotionRedemption id, promotionId, accountId, idempotencyKey UNIQUE
@@ -407,15 +407,15 @@ PromotionRedemption id, promotionId, accountId, idempotencyKey UNIQUE
 - **Версии:** `publishedAt IS NULL` — черновик (правится и удаляется), иначе
   версия неизменяема (триггер). Единое правило для `PlanVersion`,
   `CreditRateVersion`, `MarkupPolicyVersion`, `FeaturePrice`,
-  `RoutePriceVersion` (с её строками) и `ReferralProgramVersion`.
+  `ModelPriceVersion` (с её строками) и `ReferralProgramVersion`.
 - **`externalPriceId` уникален у источника.** Новая версия тарифа и каждый
   регион MoR — новая цена у источника (Polar создаётся через API при
   публикации). Для магазинов `amountMicros` — ориентир; фактическая сумма —
   в `Payment`.
 - **Требования к правам** (`requires`): `{ 'ai.enabled': true,
   'ai.model_tier': 'pro' }` — `bool` по равенству, `int`/`enum` — «не меньше»
-  (по порядку `enumValues`). Так же описан доступ к моделям: маршрут без строки
-  `ProductModelRoute` продукту недоступен, тир модели — в её `requires`.
+  (по порядку `enumValues`). Так же описан доступ к моделям: модель без строки
+  `ProductAiModel` продукту недоступна, тир модели — в её `requires`.
 - **Снимок пакета:** `Purchase` хранит `creditsMilli` и `validityDays` на
   момент покупки, поэтому `CreditPack` можно править без версий.
 
@@ -802,13 +802,13 @@ UsageEventKey productId, idempotencyKey, usageEventId   PK (productId, idempoten
 ### 10.2. Таблица цен
 
 ```
-ModelRoute         id, provider, model, variant ('standard'|'batch'|'flex'|…),
-                   kind: 'llm'|'stt'|'tts'|'image'|'video'|'mt'|'embed'
+AiModel            id, provider, model, variant ('standard'|'reasoning'|'batch'|'flex'|…),
+                   kind: 'llm'|'stt'|'tts'|'image'|'video'|'mt'|'embed', status
                    UNIQUE (provider, model, variant)
-RoutePriceVersion  id, routeId, version, effectiveFrom, publishedAt?,
+ModelPriceVersion  id, modelId, version, effectiveFrom, publishedAt?,
                    source: 'manual'|'seed'|'sync'|'provider-api', approvedBy
                    -- действует последняя опубликованная с effectiveFrom <= t
-RoutePriceItem     priceVersionId, meter, unitNanos, per (1 | 1e6 …),
+ModelPriceItem     priceVersionId, meter, unitNanos, per (1 | 1e6 …),
                    tier? { fromContextTokens, … }, minBillableUnits?
 ```
 
@@ -1186,18 +1186,47 @@ QuotaReservation  id, accountId, productId, key, amount, committedAmount?, statu
 
 ### 16.2. Основные эндпоинты
 
+Фактический префикс API — `/api/v1`. Статус на 27.12.2026:
+
+**Реализовано (✅):**
+
 ```
-GET    /v1/accounts/:id/entitlements?product=tyco   (и /me/… для приложения)
-GET    /v1/accounts/:id/balance?product=tyco
-GET    /v1/accounts/me/subscriptions
-POST   /v1/credits/holds                 · /:id/commit · /:id/extend · /:id/release
-POST   /v1/usage                         (событие без резерва: бесплатные/системные вызовы)
-PUT    /v1/quotas/usage                  · POST /v1/quotas/reservations · /:id/commit
-POST   /v1/checkout                      { accountId, offerId | packOfferId, returnUrl } → { url }
-GET    /v1/catalog?product=tyco&source=paddle&country=AR
-POST   /v1/accounts/external             (командные и экземпляры без общего IdP)
-POST   /v1/referrals/attribution
-POST   /webhooks/:source
+# S2S (Authorization: Bearer <ProductApiKey>, продукт определяется ключом)
+GET    /api/v1/s2s/entitlements/:accountId
+GET    /api/v1/s2s/wallets/:accountId          · /operations
+GET    /api/v1/s2s/subscriptions/:accountId
+GET    /api/v1/s2s/usage/:accountId
+GET    /api/v1/s2s/catalog/models              · /plans · /credit-packs
+GET    /api/v1/s2s/accounts/external/:subject  · POST /api/v1/s2s/accounts/external
+POST   /api/v1/s2s/credits/grant
+POST   /api/v1/s2s/holds                       · /:holdId/extend · /:holdId/commit · /:holdId/release
+POST   /api/v1/s2s/metering/reserve            · /:holdId/commit · /:holdId/discrepancy
+
+# Пользовательский кабинет (в dev-режиме через DEV_ACCOUNT_ENABLED)
+GET    /api/v1/me                              · POST /api/v1/me/profile
+GET    /api/v1/me/wallet                       · /operations · /entitlements · /usage
+
+# Админка (/api/v1/admin/*, STAFF_OIDC или dev-вход)
+GET/POST /api/v1/admin/catalog · accounts (+ plan-grants, entitlement/limit overrides, delete)
+         · credits · staff · tasks · usage · margin · audit
+POST   /api/v1/billing/estimate                (арифметический калькулятор оценки)
+
+# AI-шлюз (apps/gateway, порт 3011)
+GET    /api/v1/health
+GET    /api/v1/models                          (OpenAI-совместимый список LLM-моделей продукта)
+POST   /api/v1/chat/completions                (OpenAI-совместимый: SSE/JSON, multimodal, tools, schema)
+POST   /api/v1/generate                        (S2S текстовая генерация через ai-kit)
+```
+
+**Запланировано (этап 4+ / MoR и далее):**
+
+```
+POST   /api/v1/checkout                        { accountId, offerId | packOfferId, returnUrl } → { url }
+POST   /api/v1/webhooks/:source                (Polar, RevenueCat, Paddle)
+GET    /api/v1/me/subscriptions                (клиентский список подписок и портал MoR)
+POST   /api/v1/s2s/usage                       (событие без резерва: бесплатные/системные вызовы)
+POST   /api/v1/referrals/attribution           (этап 5)
+PUT    /api/v1/quotas/usage                    · POST /api/v1/quotas/reservations · /:id/commit (этап 7)
 ```
 
 Ошибки — коды из `BILLING_ERROR_CODES`, плюс `QUOTA_EXCEEDED`,
@@ -1267,6 +1296,11 @@ subscriptions, payments, partners, overrides), `PlanVersionDiff`, impersonation,
 конфликты источников, дашборд маржи, управление рефералами (программы и
 версии условий, рефереры, награды на проверке, ручная выдача и отмена); позже —
 черновики `pricing-sync` и сверка с провайдерами.
+
+**Текущий статус `apps/web` (27.12.2026):**
+- ✅ Портал клиента (dev-режим): вход (`login`), обзор кошелька (`index`), история операций (`operations`), настройки (`settings/appearance`, `settings/account`), i18n (`ru`/`en-US`), переключение темы.
+- ✅ Админка (`/admin`): продукты и функции (`products`, `features`), тарифы и версии (`plans`), модели ИИ (`models`), цены (`pricing`), экономика (`economy`), API-ключи (`keys`), аккаунты с грантами/оверрайдами/удалением (`accounts`), сотрудники (`staff`), задачи (`tasks`), маржа/себестоимость (`margins`), аудит (`audit`), настройки (`settings`).
+- ⏳ После подключения MoR (Рубеж B): витрина тарифов и checkout, управление подпиской (портал MoR), платежи, реферальный профиль, квоты.
 
 ---
 
@@ -1432,36 +1466,86 @@ BloggerDog, иначе сервис окажется производным от
 UUIDv7. Квоты, дополнения, бандлы, акции, RevenueCat, командные аккаунты,
 комиссии и выплаты — миграциями на своих этапах.
 
-1. **✅ Ядро.** Каркас монорепо из BloggerDog, `packages/core` с перенесёнными
- правилами и тестами, Prisma-схема: продукты, `Identity`, аккаунты, каталог,
- функции, кошельки, партии, журнал, резервы, права, лимиты, служебные
- таблицы (§16.4). S2S API: права, holds, usage. **Выбор IdP** — вход в
- админку нужен уже здесь. Админка: продукт TyCo, тарифы, ручные кредиты,
- ручная таблица цен.
-2. **✅ Метеринг для TyCo.** Таблица цен для моделей TyCo, интеграция с  
- AI-шлюзом на `ai-kit` (outbox commit, частичный commit), дашборд маржи.
-3. **Оплата и вход.** Вход пользователей через IdP, адаптер Polar, checkout, вебхуки, сверка,
- портал клиента. Бесплатный уровень с оценкой риска (§19), лимиты по
- умолчанию (§8.8), промокоды из ссылок (§7.3), вебхук Resend, метрики
- юнит-экономики (§18.1). **Запуск TyCo.**
-4. **Рефералы v1 — конец MVP.** Награды кредитами и грантами тарифа, антифрод,
- холды, управление программой в админке, профиль реферера в портале. Без
- денежных выплат. Учитываем уроки BloggerDog (§13.6).
-5. **Доработка после запуска TyCo.** `pricing-sync`, сверка с провайдерами,
- автопополнение, lease — по метрикам. Если этого нет в `ai-kit` — из
- `ai-gateway` BloggerDog: здоровье маршрутов и переключение при сбоях
- (`route-health`), лимит параллельных стримов, оценка цены до вызова
- (`price-range`).
-6. **FastCat.** Второй продукт в `ivan-apps`, квоты диска, дополнения, бандл
- TyCo + FastCat.
-7. **Магазины.** RevenueCat как `PaymentSource`, конфликт источников.
-8. **BloggerDog.** Отдельный экземпляр; BloggerDog ещё не запущен, поэтому
- переноса боевых данных нет: переключаем его `ai-gateway` и checkout на S2S
- API и удаляем старый модуль биллинга из BloggerDog. **Командные аккаунты**
- (§5.3): создание `kind='team'`, места, цена за место, лимиты участника.
- Адаптер Paddle, если выбран. Лицензионный договор.
-9. **Позже.** Денежные выплаты партнёрам, оплата диска по пику, внешние ссылки
- на оплату из мобильных приложений, `lifetime`.
+### Рубеж A: Dev-контур и работа с `../tyco` (до подключения Merchant of Record)
+
+Цель этого рубежа — сделать всё возможное, чтобы сервис полноценно работал в
+девелоперском режиме без внешних платёжных провайдеров: локальный `../tyco`
+ходит в шлюз, биллинг проверяет права и лимиты, резервирует и списывает кредиты
+по реальной себестоимости, а результат виден в кабинете и админке.
+
+1. **✅ Ядро.** Каркас монорепо из BloggerDog (`apps/api`, `apps/gateway`,
+   `apps/web`, `packages/core`, `packages/contracts`, `packages/client`),
+   `packages/core` с перенесёнными правилами и тестами, полная Prisma-схема с
+   триггерами неизменяемости и CHECK-ограничениями. S2S API: права, кошельки,
+   holds/extend/commit/release, usage, каталог, внешние аккаунты, ручное
+   начисление, лимиты (`LimitUsageWindow` + `LimitPolicy`). Воркер истечения
+   резервов, rate limiting, Pino-логирование. **Выбор IdP** (Logto Cloud),
+   проверка `STAFF_OIDC` по JWKS и быстрый dev-вход. Админка: продукты,
+   функции, тарифы и версии, ручные кредиты, API-ключи (включая `expiresAt`),
+   аккаунты (гранты, оверрайды, удаление), сотрудники, аудит.
+2. **✅ Метеринг и AI-шлюз для TyCo.** Модели ИИ (`AiModel`, `ProductAiModel`,
+   `ModelPriceVersion`, `MarkupPolicyVersion`), интеграция с AI-шлюзом
+   `apps/gateway` на `@bozonx/ai-kit` (долговечный outbox в схеме `gateway`,
+   частичный и поздний commit с `lateCommitWindowSec`, `AdminTask` для
+   расхождений, `POST /api/v1/generate`), OpenAI-совместимый шлюз для `../tyco`
+   (`GET /api/v1/models`, `POST /api/v1/chat/completions` — SSE/JSON,
+   мультимодальность, `tools`, `response_format`, `thinking`/`reasoning_effort`,
+   CORS, dev-fallback на `DEV_ACCOUNT_ID`), дашборд выручки/себестоимости.
+3. **🔄 Закрытие Dev-рубежа и интеграция `../tyco` (текущий этап).** Всё, что
+   нужно довести до рабочего состояния в девелоперском режиме *до* подключения
+   MoR:
+   - ✅ Seed dev-окружения (`tyco`, dev-аккаунт с 1000 кредитами,
+     `ProductApiKey`, наценка v1, фича `llm.chat`, базовые модели с ценами).
+   - ✅ OpenAI-совместимый шлюз в `apps/gateway` под провайдер
+     `openaiCompatible` в `../tyco`.
+   - 🔄 Сквозное подключение и проверка `../tyco` в dev-режиме (запрос из TyCo
+     → шлюз → reserve → LLM → commit → отображение баланса и истории в
+     веб-кабинете).
+   - 🔄 Доработка хвостов ядра/метеринга в dev-контуре:
+     - погашение долга при начислении (`debt_repayment`) и компенсирующие
+       операции для записей долга;
+     - автоматическая выдача бесплатного тарифа (`default` `PlanGrant`) при
+       создании аккаунта/кошелька;
+     - административное разрешение `AdminTask` (неизвестные исходы /
+       расхождения) с записью в `AdminAuditLog`;
+     - пользовательский вход в dev-контуре без внешнего Logto (локальный mock
+       OIDC или dev-токен с ленивым созданием `Identity` + `BillingAccount`);
+     - dev-заглушка почты (вывод писем в лог за тем же интерфейсом, что
+       Resend);
+     - при необходимости — dev-провайдер моделей в шлюзе (детерминированный
+       ответ и токены для прогона без реальных API-ключей).
+
+---
+
+### Рубеж B: Подключение Merchant of Record (MoR) и запуск в продакшн
+
+Всё, что ниже этой грани, начинается **после** закрытия Dev-рубежа с `../tyco`:
+
+4. **⏳ Оплата (Polar MoR), продовый IdP (Logto) и запуск TyCo.** Подключение
+   боевого Logto Cloud (PKCE, loopback/deep link для Tauri), адаптер Polar
+   (`PaymentSource`), hosted checkout, вебхуки и ежесуточная сверка подписок,
+   триалы и proration при апгрейде, портал клиента (витрина тарифов, оплата,
+   управление подпиской). Бесплатный уровень с оценкой риска (§19), лимиты по
+   умолчанию (§8.8), промокоды из ссылок (§7.3), Resend + вебхук
+   bounce/complaint, метрики юнит-экономики (§18.1). **Запуск TyCo.**
+5. **⏳ Рефералы v1 — конец MVP.** Награды кредитами и грантами тарифа,
+   антифрод, холды, управление программой в админке, профиль реферера в
+   портале. Без денежных выплат. Учитываем уроки BloggerDog (§13.6).
+6. **⏳ Доработка после запуска TyCo.** `pricing-sync`, сверка с провайдерами,
+   автопополнение, lease — по метрикам. Если этого нет в `ai-kit` — из
+   `ai-gateway` BloggerDog: здоровье маршрутов и переключение при сбоях
+   (`route-health`), лимит параллельных стримов, оценка цены до вызова
+   (`price-range`).
+7. **⏳ FastCat.** Второй продукт в `ivan-apps`, квоты диска, дополнения, бандл
+   TyCo + FastCat.
+8. **⏳ Магазины.** RevenueCat как `PaymentSource`, конфликт источников, статус
+   `paused`.
+9. **⏳ BloggerDog.** Отдельный экземпляр; переключаем его `ai-gateway` и
+   checkout на S2S API и удаляем старый модуль биллинга из BloggerDog.
+   **Командные аккаунты** (§5.3): создание `kind='team'`, места, цена за место,
+   лимиты участника. Адаптер Paddle, если выбран. Лицензионный договор.
+10. **⏳ Позже.** Денежные выплаты партнёрам, оплата диска по пику, внешние
+    ссылки на оплату из мобильных приложений, `lifetime`.
 
 ---
 
@@ -1650,7 +1734,7 @@ secrets или менеджер секретов хостинга), в репо�
 
 ### Конфигурация ключей AI-шлюза
 
-Ключи AI-провайдеров задаются в корневом `.env`: `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPGRAM_API_KEY`, `GROQ_API_KEY`. Все ключи необязательны; пустые значения считаются отсутствующими. Ключи читает только gateway; Docker Compose передаёт их в контейнер gateway. После изменения нужен перезапуск gateway. Не передавайте ключи в публичные переменные Nuxt и не добавляйте их в репозиторий. Текстовая генерация через ai-kit реализована в gateway; настройка метеринга описана в README.md.
+Ключи AI-провайдеров задаются в корневом `.env`: `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, `GROQ_API_KEY` (а также зарезервированный `DEEPGRAM_API_KEY` — пока не используется в gateway). Все ключи необязательны; пустые значения считаются отсутствующими. Ключи читает только gateway; Docker Compose передаёт их в контейнер gateway. После изменения нужен перезапуск gateway. Не передавайте ключи в публичные переменные Nuxt и не добавляйте их в репозиторий. Текстовая и мультимодальная генерация через `ai-kit` реализована в gateway как через `POST /api/v1/generate`, так и через OpenAI-совместимые `GET /api/v1/models` и `POST /api/v1/chat/completions` (для подключения `../tyco` в dev-режиме; инструкция запуска — в `README.md`).
 
 ### Проверка реализации поздних списаний (16.11.2026)
 
