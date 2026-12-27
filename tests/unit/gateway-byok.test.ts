@@ -2,7 +2,8 @@ import nock from "nock";
 import { CredentialCache } from "../../apps/gateway/src/credential-cache.js";
 
 const origEnv = { ...process.env };
-process.env.DATABASE_URL = "postgresql://billing:billing@localhost:5433/billing";
+process.env.DATABASE_URL =
+  "postgresql://billing:billing@localhost:5433/billing";
 process.env.REDIS_HOST = "localhost";
 process.env.REDIS_PORT = "6380";
 process.env.GATEWAY_PORT = "3011";
