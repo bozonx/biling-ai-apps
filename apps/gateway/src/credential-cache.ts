@@ -44,8 +44,9 @@ export class CredentialCache {
 
   async start() {
     if (!this.redisConfig || this.subscriber) return;
+    let sub: Redis | undefined;
     try {
-      const sub = new Redis({
+      sub = new Redis({
         host: this.redisConfig.host,
         port: this.redisConfig.port,
         lazyConnect: true,
@@ -59,6 +60,7 @@ export class CredentialCache {
       await sub.subscribe(CREDENTIALS_INVALIDATION_CHANNEL);
       this.subscriber = sub;
     } catch {
+      sub?.disconnect();
       // Cache still refreshes by TTL if Redis Pub/Sub is unavailable.
     }
   }
