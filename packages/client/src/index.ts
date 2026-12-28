@@ -15,7 +15,9 @@ import {
   resolvedAccountCredentialSchema,
   accountProviderCredentialSummarySchema,
   accountProviderCredentialSummariesSchema,
+  byokAuthorizeResponseSchema,
   byokUsageResponseSchema,
+  providerCredentialTestResultSchema,
 } from "@billing/contracts";
 export class BillingHttpError extends Error {
   constructor(
@@ -289,6 +291,19 @@ export class BillingClient {
       ),
     );
   }
+  async authorizeByok(
+    input: {
+      accountId: string;
+      featureId: string;
+      modelId?: string;
+      actorId?: string;
+    },
+    apiKey: string,
+  ) {
+    return byokAuthorizeResponseSchema.parse(
+      await this.read("/api/v1/s2s/metering/byok-authorize", apiKey, input),
+    );
+  }
   async recordByokUsage(
     input: {
       accountId: string;
@@ -308,6 +323,19 @@ export class BillingClient {
         apiKey,
         input,
         idempotencyKey,
+      ),
+    );
+  }
+  async testAccountByokCredential(
+    accountId: string,
+    provider: string,
+    apiKey: string,
+  ) {
+    return providerCredentialTestResultSchema.parse(
+      await this.read(
+        `/api/v1/s2s/byok/${encodeURIComponent(accountId)}/${encodeURIComponent(provider)}/test`,
+        apiKey,
+        {},
       ),
     );
   }

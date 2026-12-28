@@ -105,13 +105,15 @@ function buildProviderFactories(
     providerConfigs?.openai?.organizationId
   ) {
     const cfg = providerConfigs.openai;
-    factories.openai = ({ apiKey, modelId, fetch: customFetch }) =>
-      createOpenAI({
+    factories.openai = ({ apiKey, modelId, fetch: customFetch }) => {
+      const client = createOpenAI({
         apiKey,
         ...(cfg.baseUrl ? { baseURL: cfg.baseUrl } : {}),
         ...(cfg.organizationId ? { organization: cfg.organizationId } : {}),
         ...(customFetch ? { fetch: customFetch } : {}),
-      }).chat(modelId);
+      });
+      return cfg.baseUrl ? client.chat(modelId) : client(modelId);
+    };
   }
   if (providerConfigs?.openrouter?.baseUrl) {
     const cfg = providerConfigs.openrouter;

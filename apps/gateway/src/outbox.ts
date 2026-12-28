@@ -1,11 +1,17 @@
 import { Pool } from "pg";
 import { BillingClient } from "@billing/client";
 
-export type Delivery = {
-  holdId: string;
-  action: "commit" | "release";
-  usage?: Parameters<BillingClient["commitMetered"]>[2];
-};
+export type Delivery =
+  | {
+      holdId: string;
+      action: "commit" | "release";
+      usage?: Parameters<BillingClient["commitMetered"]>[2];
+    }
+  | {
+      action: "byok_usage";
+      idempotencyKey: string;
+      payload: Parameters<BillingClient["recordByokUsage"]>[0];
+    };
 export class CommitOutbox {
   constructor(
     readonly pool: Pool,
@@ -37,9 +43,23 @@ export class CommitOutbox {
       [key, JSON.stringify(delivery), JSON.stringify(response)],
     );
   }
+  async enqueueStandalone(
+    key: string,
+    fingerprint: string,
+    delivery: Delivery,
+    response: unknown,
+  ) {
+    await this.pool.query(
+      `INSERT INTO gateway.commit_outbox(request_key,fingerprint,hold_id,payload,response,state)
+       VALUES($1,$2,NULL,$3::jsonb,$4::jsonb,'pending')
+       ON CONFLICT (request_key) DO UPDATE
+       SET payload=EXCLUDED.payload,response=EXCLUDED.response,state='pending',next_attempt_at=now()`,
+      [key, fingerprint, JSON.stringify(delivery), JSON.stringify(response)],
+    );
+  }
   async flush() {
     const stalled = await this.pool.query(
-      `SELECT hold_id,state FROM gateway.commit_outbox WHERE (state IN ('running','unknown') AND created_at < now()-interval '5 minutes') OR (state='pending' AND attempts>=10) LIMIT 20`,
+      `SELECT hold_id,state FROM gateway.commit_outbox WHERE hold_id IS NOT NULL AND ((state IN ('running','unknown') AND created_at < now()-interval '5 minutes') OR (state='pending' AND attempts>=10)) LIMIT 20`,
     );
     for (const row of stalled.rows as { hold_id: string; state: string }[])
       await this.billing
@@ -52,7 +72,7 @@ export class CommitOutbox {
         )
         .catch(() => undefined);
     await this.pool.query(
-      `UPDATE gateway.commit_outbox SET state='unknown',response=COALESCE(response, '{"error":{"code":"PROVIDER_FAILED"}}'::jsonb) WHERE state='running' AND created_at < now()-interval '5 minutes'`,
+      `UPDATE gateway.commit_outbox SET state='unknown',response=COALESCE(response, '{"error":{"code":"PROVIDER_FAILED"}}'::jsonb) WHERE hold_id IS NOT NULL AND state='running' AND created_at < now()-interval '5 minutes'`,
     );
     const connection = await this.pool.connect();
     try {
@@ -65,7 +85,13 @@ export class CommitOutbox {
         payload: Delivery;
       }[]) {
         try {
-          if (row.payload.action === "release")
+          if (row.payload.action === "byok_usage")
+            await this.billing.recordByokUsage(
+              row.payload.payload,
+              this.apiKey,
+              row.payload.idempotencyKey,
+            );
+          else if (row.payload.action === "release")
             await this.billing.release(row.payload.holdId, this.apiKey);
           else
             await this.billing.commitMetered(

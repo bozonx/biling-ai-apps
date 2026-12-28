@@ -105,7 +105,7 @@ async function submit() {
       const body: Record<string, unknown> = {
         status: form.status,
         config,
-        validate: form.validate && Boolean(form.apiKey.trim()),
+        validate: form.validate,
       };
       if (form.apiKey.trim()) body.apiKey = form.apiKey.trim();
       await $fetch(

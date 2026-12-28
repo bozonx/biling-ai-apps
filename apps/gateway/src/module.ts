@@ -189,10 +189,23 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
           .getAccountCredential(accountId, provider)
           .catch(rethrowBillingError);
         if (stored) {
+          const safeConfig = stored.config
+            ? {
+                ...(stored.config.organizationId
+                  ? { organizationId: stored.config.organizationId }
+                  : {}),
+                ...(stored.config.region
+                  ? { region: stored.config.region }
+                  : {}),
+              }
+            : undefined;
           return {
             mode: "byok",
             keys: { [provider]: stored.apiKey },
-            configs: stored.config ? { [provider]: stored.config } : {},
+            configs:
+              safeConfig && Object.keys(safeConfig).length > 0
+                ? { [provider]: safeConfig }
+                : {},
           };
         }
         if (effectiveMode === "byok") {
@@ -229,6 +242,29 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       }
     }
     return { status: 503, code: "PROVIDER_FAILED" };
+  }
+
+  private async recordByokUsageDurable(
+    key: string,
+    payload: Parameters<BillingClient["recordByokUsage"]>[0],
+  ) {
+    const outboxKey = `byok:${key}`;
+    const fingerprint = createHash("sha256")
+      .update(JSON.stringify(payload))
+      .digest("hex");
+    try {
+      await this.outbox.enqueueStandalone(
+        outboxKey,
+        fingerprint,
+        { action: "byok_usage", idempotencyKey: key, payload },
+        { recorded: true },
+      );
+      void this.outbox.flush().catch(() => undefined);
+    } catch {
+      await this.billing
+        .recordByokUsage(payload, this.cfg.BILLING_API_KEY!, key)
+        .catch(() => undefined);
+    }
   }
 
   async listModels() {
@@ -391,6 +427,16 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
         requestedByokKey,
       );
       if (execCtx.mode === "byok") {
+        await this.billing
+          .authorizeByok(
+            {
+              accountId: input.accountId,
+              featureId: input.featureId,
+              modelId: targetModel.id,
+            },
+            this.cfg.BILLING_API_KEY,
+          )
+          .catch(rethrowBillingError);
         let result;
         try {
           result = await generate(
@@ -403,38 +449,24 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
             execCtx.configs,
           );
         } catch (error) {
-          await this.billing
-            .recordByokUsage(
-              {
-                accountId: input.accountId,
-                featureId: input.featureId,
-                modelId: targetModel.id,
-                meters: {},
-                status: "error",
-              },
-              this.cfg.BILLING_API_KEY,
-              key,
-            )
-            .catch(() => undefined);
+          await this.recordByokUsageDurable(key, {
+            accountId: input.accountId,
+            featureId: input.featureId,
+            modelId: targetModel.id,
+            meters: {},
+            status: "error",
+          });
           const mapped = this.mapByokProviderError(error);
           throw new HttpException({ code: mapped.code }, mapped.status);
         }
-        await this.billing
-          .recordByokUsage(
-            {
-              accountId: input.accountId,
-              featureId: input.featureId,
-              modelId: targetModel.id,
-              meters: result.usage.meters,
-              ...(result.usage.rawUsage
-                ? { rawUsage: result.usage.rawUsage }
-                : {}),
-              status: "ok",
-            },
-            this.cfg.BILLING_API_KEY,
-            key,
-          )
-          .catch(() => undefined);
+        await this.recordByokUsageDurable(key, {
+          accountId: input.accountId,
+          featureId: input.featureId,
+          modelId: targetModel.id,
+          meters: result.usage.meters,
+          ...(result.usage.rawUsage ? { rawUsage: result.usage.rawUsage } : {}),
+          status: "ok",
+        });
         return result.response;
       }
     }
@@ -592,6 +624,12 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     const providerOptions = toProviderOptions(targetModel.provider, input);
 
     if (execCtx.mode === "byok") {
+      await this.billing
+        .authorizeByok(
+          { accountId, featureId, modelId: targetModel.id },
+          this.cfg.BILLING_API_KEY!,
+        )
+        .catch(rethrowBillingError);
       let result;
       try {
         result = await executeLlm(
@@ -617,19 +655,13 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
           execCtx.configs,
         );
       } catch (error) {
-        await this.billing
-          .recordByokUsage(
-            {
-              accountId,
-              featureId,
-              modelId,
-              meters: {},
-              status: "error",
-            },
-            this.cfg.BILLING_API_KEY!,
-            key,
-          )
-          .catch(() => undefined);
+        await this.recordByokUsageDurable(key, {
+          accountId,
+          featureId,
+          modelId,
+          meters: {},
+          status: "error",
+        });
         const mapped = this.mapByokProviderError(error);
         throw new HttpException({ code: mapped.code }, mapped.status);
       }
@@ -667,22 +699,14 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
         usage: formatOpenAiUsage(result.usage.meters),
       };
 
-      await this.billing
-        .recordByokUsage(
-          {
-            accountId,
-            featureId,
-            modelId,
-            meters: result.usage.meters,
-            ...(result.usage.rawUsage
-              ? { rawUsage: result.usage.rawUsage }
-              : {}),
-            status: "ok",
-          },
-          this.cfg.BILLING_API_KEY!,
-          key,
-        )
-        .catch(() => undefined);
+      await this.recordByokUsageDurable(key, {
+        accountId,
+        featureId,
+        modelId,
+        meters: result.usage.meters,
+        ...(result.usage.rawUsage ? { rawUsage: result.usage.rawUsage } : {}),
+        status: "ok",
+      });
       return completion;
     }
 
@@ -897,7 +921,14 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       variant: string;
       kind: string;
     } = targetModel;
-    if (!isByok) {
+    if (isByok) {
+      await this.billing
+        .authorizeByok(
+          { accountId, featureId, modelId: targetModel.id },
+          this.cfg.BILLING_API_KEY!,
+        )
+        .catch(rethrowBillingError);
+    } else {
       const reserved = await this.billing
         .reserveMetered(
           {
@@ -1104,22 +1135,14 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
 
       if (finalUsage) {
         if (isByok) {
-          await this.billing
-            .recordByokUsage(
-              {
-                accountId,
-                featureId,
-                modelId,
-                meters: finalUsage.meters,
-                ...(finalUsage.rawUsage
-                  ? { rawUsage: finalUsage.rawUsage }
-                  : {}),
-                status: "ok",
-              },
-              this.cfg.BILLING_API_KEY!,
-              key,
-            )
-            .catch(() => undefined);
+          await this.recordByokUsageDurable(key, {
+            accountId,
+            featureId,
+            modelId,
+            meters: finalUsage.meters,
+            ...(finalUsage.rawUsage ? { rawUsage: finalUsage.rawUsage } : {}),
+            status: "ok",
+          });
         } else if (hold) {
           await this.outbox.enqueue(
             key,
@@ -1144,22 +1167,16 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       }
     } catch (error) {
       if (isByok) {
-        await this.billing
-          .recordByokUsage(
-            {
-              accountId,
-              featureId,
-              modelId,
-              meters: capturedUsage?.meters ?? {},
-              ...(capturedUsage?.rawUsage
-                ? { rawUsage: capturedUsage.rawUsage }
-                : {}),
-              status: capturedUsage ? "partial" : "error",
-            },
-            this.cfg.BILLING_API_KEY!,
-            key,
-          )
-          .catch(() => undefined);
+        await this.recordByokUsageDurable(key, {
+          accountId,
+          featureId,
+          modelId,
+          meters: capturedUsage?.meters ?? {},
+          ...(capturedUsage?.rawUsage
+            ? { rawUsage: capturedUsage.rawUsage }
+            : {}),
+          status: capturedUsage ? "partial" : "error",
+        });
         const mapped = this.mapByokProviderError(error);
         if (!streamStarted) {
           throw new HttpException({ code: mapped.code }, mapped.status);

@@ -1,28 +1,35 @@
 <script setup lang="ts">
-import { AI_PROVIDERS } from "@billing/contracts";
+import {
+  AI_PROVIDERS,
+  accountProviderCredentialSummariesSchema,
+  accountProviderCredentialSummarySchema,
+  meEntitlementsSchema,
+  providerCredentialTestResultSchema,
+  type AccountProviderCredentialSummary,
+} from "@billing/contracts";
+import { z } from "zod";
 import { errorMessageKey } from "~/utils/api-error";
 
-interface ByokRow {
-  id: string;
-  provider: string;
-  keyHint: string;
-  status: "active" | "disabled";
-  lastUsedAt: string | null;
-}
+const deleteByokResponseSchema = z.object({
+  deleted: z.boolean(),
+  provider: z.string(),
+});
 
 const { t } = useI18n();
 const auth = useAuthStore();
+const api = useApi();
 
 const loading = ref(false);
 const allowed = ref(false);
-const rows = ref<ByokRow[]>([]);
+const rows = ref<AccountProviderCredentialSummary[]>([]);
 const loadError = ref<string | null>(null);
 
 const isModalOpen = ref(false);
 const saving = ref(false);
 const formError = ref<string | null>(null);
 const testingProvider = ref<string | null>(null);
-const deletingProvider = ref<string | null>(null);
+const deletingRow = ref<AccountProviderCredentialSummary | null>(null);
+const deleting = ref(false);
 const feedback = ref<{ provider: string; ok: boolean; message: string } | null>(
   null,
 );
@@ -44,11 +51,11 @@ async function load() {
   try {
     const productId = auth.account.productId;
     const [entitlements, credentials] = await Promise.all([
-      $fetch<{ entitlements: Record<string, unknown> }>(
-        `/api/v1/me/entitlements?productId=${encodeURIComponent(productId)}`,
-      ),
-      $fetch<ByokRow[]>(
-        `/api/v1/me/provider-credentials?productId=${encodeURIComponent(productId)}`,
+      api.get("/me/entitlements", meEntitlementsSchema, { productId }),
+      api.get(
+        "/me/provider-credentials",
+        accountProviderCredentialSummariesSchema,
+        { productId },
       ),
     ]);
     allowed.value = entitlements.entitlements["byok.allowed"] === true;
@@ -69,6 +76,7 @@ watch(
 );
 
 function openAdd(provider?: string) {
+  if (!allowed.value) return;
   form.provider = provider ?? AI_PROVIDERS[0] ?? "openai";
   form.apiKey = "";
   form.validate = true;
@@ -77,14 +85,16 @@ function openAdd(provider?: string) {
 }
 
 async function submit() {
-  if (!auth.account?.productId) return;
+  if (!auth.account?.productId || !allowed.value) return;
   saving.value = true;
   formError.value = null;
   try {
-    await $fetch(
-      `/api/v1/me/provider-credentials?productId=${encodeURIComponent(auth.account.productId)}`,
+    await api.request(
+      "/me/provider-credentials",
+      accountProviderCredentialSummarySchema,
       {
         method: "POST",
+        query: { productId: auth.account.productId },
         body: {
           provider: form.provider,
           apiKey: form.apiKey.trim(),
@@ -106,13 +116,13 @@ async function testKey(provider: string) {
   testingProvider.value = provider;
   feedback.value = null;
   try {
-    const res = await $fetch<{
-      valid: boolean;
-      skipped?: boolean;
-      errorCode?: string;
-    }>(
-      `/api/v1/me/provider-credentials/${encodeURIComponent(provider)}/test?productId=${encodeURIComponent(auth.account.productId)}`,
-      { method: "POST" },
+    const res = await api.request(
+      `/me/provider-credentials/${encodeURIComponent(provider)}/test`,
+      providerCredentialTestResultSchema,
+      {
+        method: "POST",
+        query: { productId: auth.account.productId },
+      },
     );
     feedback.value = {
       provider,
@@ -134,14 +144,20 @@ async function testKey(provider: string) {
   }
 }
 
-async function removeKey(provider: string) {
-  if (!auth.account?.productId) return;
-  deletingProvider.value = provider;
+async function confirmDelete() {
+  if (!auth.account?.productId || !deletingRow.value) return;
+  const provider = deletingRow.value.provider;
+  deleting.value = true;
   try {
-    await $fetch(
-      `/api/v1/me/provider-credentials/${encodeURIComponent(provider)}/delete?productId=${encodeURIComponent(auth.account.productId)}`,
-      { method: "POST" },
+    await api.request(
+      `/me/provider-credentials/${encodeURIComponent(provider)}/delete`,
+      deleteByokResponseSchema,
+      {
+        method: "POST",
+        query: { productId: auth.account.productId },
+      },
     );
+    deletingRow.value = null;
     await load();
   } catch (err) {
     feedback.value = {
@@ -150,7 +166,7 @@ async function removeKey(provider: string) {
       message: t(errorMessageKey(err)),
     };
   } finally {
-    deletingProvider.value = null;
+    deleting.value = false;
   }
 }
 </script>
@@ -182,65 +198,87 @@ async function removeKey(provider: string) {
     <div v-else-if="loading" class="text-sm text-muted py-2">
       {{ t("common.loading") }}
     </div>
-    <UAlert
-      v-else-if="!allowed"
-      color="neutral"
-      variant="subtle"
-      icon="i-lucide-lock"
-      :description="t('settings.byok.notAllowed')"
-    />
-    <div v-else-if="rows.length === 0" class="text-sm text-muted py-2">
-      {{ t("settings.byok.empty") }}
-    </div>
-    <div v-else class="divide-y divide-default">
-      <div
-        v-for="row in rows"
-        :key="row.id"
-        class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-      >
-        <div class="space-y-1">
-          <div class="flex items-center gap-2">
-            <span class="font-medium text-sm">{{ row.provider }}</span>
-            <code class="text-xs px-1.5 py-0.5 rounded bg-muted/50 text-muted">
-              {{ row.keyHint }}
-            </code>
+    <div v-else class="space-y-3">
+      <UAlert
+        v-if="!allowed"
+        color="neutral"
+        variant="subtle"
+        icon="i-lucide-lock"
+        :description="t('settings.byok.notAllowed')"
+      />
+      <div v-if="rows.length === 0 && allowed" class="text-sm text-muted py-2">
+        {{ t("settings.byok.empty") }}
+      </div>
+      <div v-else-if="rows.length > 0" class="divide-y divide-default">
+        <div
+          v-for="row in rows"
+          :key="row.id"
+          class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div class="space-y-1">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="font-medium text-sm">{{ row.provider }}</span>
+              <code
+                class="text-xs px-1.5 py-0.5 rounded bg-muted/50 text-muted"
+              >
+                {{ row.keyHint }}
+              </code>
+              <UBadge
+                :color="row.status === 'active' ? 'success' : 'neutral'"
+                variant="subtle"
+                size="xs"
+              >
+                {{
+                  row.status === "active"
+                    ? t("settings.byok.statusActive")
+                    : t("settings.byok.statusDisabled")
+                }}
+              </UBadge>
+            </div>
+            <div
+              v-if="row.lastUsedAt"
+              class="text-xs text-muted flex items-center gap-1"
+            >
+              <span>{{ t("settings.byok.lastUsed") }}:</span>
+              <AppDateTime :value="row.lastUsedAt" />
+            </div>
+            <p
+              v-if="feedback && feedback.provider === row.provider"
+              class="text-xs"
+              :class="feedback.ok ? 'text-success' : 'text-error'"
+            >
+              {{ feedback.message }}
+            </p>
           </div>
-          <p
-            v-if="feedback && feedback.provider === row.provider"
-            class="text-xs"
-            :class="feedback.ok ? 'text-success' : 'text-error'"
-          >
-            {{ feedback.message }}
-          </p>
-        </div>
-        <div class="flex items-center gap-1.5">
-          <UButton
-            color="neutral"
-            variant="ghost"
-            size="xs"
-            icon="i-lucide-activity"
-            :loading="testingProvider === row.provider"
-            @click="testKey(row.provider)"
-          >
-            {{ t("settings.byok.test") }}
-          </UButton>
-          <UButton
-            color="neutral"
-            variant="ghost"
-            size="xs"
-            icon="i-lucide-pencil"
-            @click="openAdd(row.provider)"
-          >
-            {{ t("settings.byok.replace") }}
-          </UButton>
-          <UButton
-            color="error"
-            variant="ghost"
-            size="xs"
-            icon="i-lucide-trash-2"
-            :loading="deletingProvider === row.provider"
-            @click="removeKey(row.provider)"
-          />
+          <div class="flex items-center gap-1.5">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              icon="i-lucide-activity"
+              :loading="testingProvider === row.provider"
+              @click="testKey(row.provider)"
+            >
+              {{ t("settings.byok.test") }}
+            </UButton>
+            <UButton
+              v-if="allowed"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              icon="i-lucide-pencil"
+              @click="openAdd(row.provider)"
+            >
+              {{ t("settings.byok.replace") }}
+            </UButton>
+            <UButton
+              color="error"
+              variant="ghost"
+              size="xs"
+              icon="i-lucide-trash-2"
+              @click="deletingRow = row"
+            />
+          </div>
         </div>
       </div>
     </div>
@@ -288,6 +326,36 @@ async function removeKey(provider: string) {
             :disabled="!form.apiKey.trim()"
           >
             {{ t("common.save") }}
+          </UButton>
+        </div>
+      </template>
+    </UModal>
+
+    <UModal
+      :open="Boolean(deletingRow)"
+      :title="t('settings.byok.deleteTitle')"
+      @update:open="
+        (open) => {
+          if (!open) deletingRow = null;
+        }
+      "
+    >
+      <template #body>
+        <p class="text-sm text-muted">
+          {{
+            t("settings.byok.deleteConfirm", {
+              provider: deletingRow?.provider ?? "",
+            })
+          }}
+        </p>
+      </template>
+      <template #footer>
+        <div class="flex justify-end gap-2">
+          <UButton color="neutral" variant="ghost" @click="deletingRow = null">
+            {{ t("common.cancel") }}
+          </UButton>
+          <UButton color="error" :loading="deleting" @click="confirmDelete">
+            {{ t("common.delete") }}
           </UButton>
         </div>
       </template>

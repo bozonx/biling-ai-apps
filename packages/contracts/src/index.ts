@@ -516,6 +516,18 @@ export const byokUsageResponseSchema = z.object({
 });
 export type ByokUsageResponse = z.infer<typeof byokUsageResponseSchema>;
 
+export const byokAuthorizeResponseSchema = z.object({
+  allowed: z.literal(true),
+  model: z.object({
+    id: z.uuid(),
+    provider: z.string(),
+    model: z.string(),
+    variant: z.string(),
+    kind: z.string(),
+  }),
+});
+export type ByokAuthorizeResponse = z.infer<typeof byokAuthorizeResponseSchema>;
+
 export const providerCredentialTestResultSchema = z.object({
   valid: z.boolean(),
   skipped: z.boolean().optional(),

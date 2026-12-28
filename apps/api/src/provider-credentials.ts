@@ -1,3 +1,5 @@
+import { lookup as dnsLookup } from "node:dns/promises";
+import { isIP } from "node:net";
 import {
   BadRequestException,
   ForbiddenException,
@@ -50,6 +52,114 @@ function normalizeProvider(provider: string): string {
   return normalized;
 }
 
+function isPrivateOrReservedIpv4(ip: string): boolean {
+  const parts = ip.split(".").map((p) => Number.parseInt(p, 10));
+  if (parts.length !== 4 || parts.some((p) => Number.isNaN(p))) return true;
+  const [a, b] = parts as [number, number, number, number];
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a >= 224) return true;
+  return false;
+}
+
+export function isPrivateOrReservedIp(ip: string): boolean {
+  const normalized = ip.trim().toLowerCase();
+  const version = isIP(normalized);
+  if (version === 4) {
+    return isPrivateOrReservedIpv4(normalized);
+  }
+  if (version === 6) {
+    if (normalized === "::" || normalized === "::1") return true;
+    const v4MappedMatch = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(normalized);
+    if (v4MappedMatch?.[1]) {
+      return isPrivateOrReservedIpv4(v4MappedMatch[1]);
+    }
+    if (normalized.startsWith("fc") || normalized.startsWith("fd")) return true;
+    if (/^fe[89ab]/.test(normalized)) return true;
+    if (normalized.startsWith("ff")) return true;
+    return false;
+  }
+  return true;
+}
+
+function parseAndCheckProviderBaseUrl(rawUrl: string): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new BadRequestException({ code: "INVALID_REQUEST" });
+  }
+  if (parsed.protocol !== "https:") {
+    throw new BadRequestException({ code: "INVALID_REQUEST" });
+  }
+  if (parsed.username || parsed.password) {
+    throw new BadRequestException({ code: "INVALID_REQUEST" });
+  }
+  const hostname = parsed.hostname
+    .replace(/^\[|\]$/g, "")
+    .trim()
+    .toLowerCase();
+  if (!hostname) {
+    throw new BadRequestException({ code: "INVALID_REQUEST" });
+  }
+  if (
+    hostname === "localhost" ||
+    hostname.endsWith(".localhost") ||
+    hostname.endsWith(".local") ||
+    hostname.endsWith(".internal")
+  ) {
+    throw new BadRequestException({ code: "INVALID_REQUEST" });
+  }
+  if (isIP(hostname) !== 0) {
+    if (isPrivateOrReservedIp(hostname)) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    return parsed;
+  }
+  if (!hostname.includes(".")) {
+    throw new BadRequestException({ code: "INVALID_REQUEST" });
+  }
+  return parsed;
+}
+
+export function assertSafeProviderBaseUrl(rawUrl: string): void {
+  parseAndCheckProviderBaseUrl(rawUrl);
+}
+
+export type DnsLookupFn = (
+  hostname: string,
+  options: { all: true },
+) => Promise<Array<{ address: string; family: number }>>;
+
+export async function assertSafeProviderBaseUrlAsync(
+  rawUrl: string,
+  lookupFn: DnsLookupFn = dnsLookup,
+): Promise<void> {
+  const parsed = parseAndCheckProviderBaseUrl(rawUrl);
+  const hostname = parsed.hostname
+    .replace(/^\[|\]$/g, "")
+    .trim()
+    .toLowerCase();
+  if (isIP(hostname) !== 0) {
+    return;
+  }
+  let addresses: Array<{ address: string; family: number }>;
+  try {
+    addresses = await lookupFn(hostname, { all: true });
+  } catch {
+    throw new BadRequestException({ code: "INVALID_REQUEST" });
+  }
+  if (
+    addresses.length === 0 ||
+    addresses.some((entry) => isPrivateOrReservedIp(entry.address))
+  ) {
+    throw new BadRequestException({ code: "INVALID_REQUEST" });
+  }
+}
+
 function parseConfig(
   value: unknown,
 ): ProviderCredentialConfig | null | undefined {
@@ -58,6 +168,9 @@ function parseConfig(
   const parsed = providerCredentialConfigSchema.safeParse(value);
   if (!parsed.success) {
     throw new BadRequestException({ code: "INVALID_REQUEST" });
+  }
+  if (parsed.data.baseUrl) {
+    assertSafeProviderBaseUrl(parsed.data.baseUrl);
   }
   return parsed.data;
 }
@@ -84,7 +197,15 @@ export async function validateProviderKey(
   apiKey: string,
   config?: ProviderCredentialConfig | null,
   transport: typeof fetch = fetch,
+  lookupFn: DnsLookupFn = dnsLookup,
 ): Promise<ProviderCredentialTestResult> {
+  if (config?.baseUrl) {
+    try {
+      await assertSafeProviderBaseUrlAsync(config.baseUrl, lookupFn);
+    } catch {
+      return { valid: false, errorCode: "INVALID_REQUEST" };
+    }
+  }
   const signal = AbortSignal.timeout(5000);
   let url: string | undefined;
   let headers: Record<string, string> = {};
@@ -313,6 +434,9 @@ export class ProviderCredentialsService implements OnModuleDestroy {
   ) {
     const provider = normalizeProvider(input.provider);
     const config = parseConfig(input.config);
+    if (config?.baseUrl) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
     const trimmedKey = input.apiKey.trim();
     if (!trimmedKey) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
@@ -413,11 +537,22 @@ export class ProviderCredentialsService implements OnModuleDestroy {
     if (input.apiKey !== undefined && !trimmedKey) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
-    if (input.validate && trimmedKey) {
+    if (input.validate) {
+      let keyToValidate = trimmedKey;
+      if (!keyToValidate) {
+        try {
+          keyToValidate = decryptSecret(
+            existing.secretEncrypted,
+            productAad(productId, existing.provider),
+          );
+        } catch (error) {
+          mapCryptoError(error);
+        }
+      }
       const check = await validateProviderKey(
         existing.provider,
-        trimmedKey,
-        config ?? toJsonConfig(existing.config),
+        keyToValidate,
+        config !== undefined ? config : toJsonConfig(existing.config),
       );
       if (!check.valid) {
         throw new BadRequestException({
@@ -574,6 +709,9 @@ export class ProviderCredentialsService implements OnModuleDestroy {
     }
     const provider = normalizeProvider(input.provider);
     const config = parseConfig(input.config);
+    if (config?.baseUrl) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
     const trimmedKey = input.apiKey.trim();
     if (!trimmedKey) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });

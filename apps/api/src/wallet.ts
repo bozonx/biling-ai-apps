@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { priceUsage, type MeteredUsage } from "./metering.js";
-import { reserveLimits, closeLimits } from "./limits.js";
+import { reserveLimits, closeLimits, consumeRequestLimits } from "./limits.js";
 import { accrueGrants } from "./accrual.js";
 import { effectiveEntitlements } from "./entitlements.js";
 import { satisfiesEntitlements } from "@billing/core";
@@ -235,6 +235,86 @@ export class WalletService {
       },
       orderBy: { walletSeq: "desc" },
       take: 50,
+    });
+  }
+  async authorizeByok(
+    productId: string,
+    input: {
+      accountId: string;
+      featureId: string;
+      modelId?: string;
+      actorId?: string;
+    },
+  ) {
+    return this.db.$transaction(async (tx) => {
+      const account = await tx.billingAccount.findUnique({
+        where: { id: input.accountId },
+      });
+      if (!account) {
+        throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND" });
+      }
+      if (account.status !== "active") fail("ACCOUNT_INACTIVE");
+      const feature = await tx.productFeature.findFirst({
+        where: {
+          id: input.featureId,
+          productId,
+          pricing: "metered",
+          status: "active",
+        },
+      });
+      if (!feature) fail("FEATURE_UNAVAILABLE");
+      const resolvedModelId = input.modelId ?? feature!.defaultModelId;
+      if (!resolvedModelId) fail("MODEL_UNAVAILABLE");
+      const access = await tx.productAiModel.findUnique({
+        where: {
+          productId_modelId: { productId, modelId: resolvedModelId! },
+        },
+        include: { aiModel: true },
+      });
+      if (!access?.isActive || access.aiModel.status === "disabled")
+        fail("MODEL_UNAVAILABLE");
+      const rights = await effectiveEntitlements(
+        tx,
+        input.accountId,
+        productId,
+      );
+      if (rights.values["byok.allowed"] !== true)
+        throw new HttpException({ code: "BYOK_NOT_ALLOWED" }, 403);
+      if (
+        !satisfiesEntitlements(
+          rights.definitions,
+          rights.values,
+          feature!.requires as Record<string, unknown>,
+        )
+      )
+        throw new HttpException({ code: "ENTITLEMENT_DENIED" }, 403);
+      if (
+        !satisfiesEntitlements(
+          rights.definitions,
+          rights.values,
+          access!.requires as Record<string, unknown>,
+        )
+      )
+        throw new HttpException({ code: "ENTITLEMENT_DENIED" }, 403);
+      await consumeRequestLimits(
+        tx,
+        productId,
+        input.accountId,
+        feature!.id,
+        rights.limits,
+        input.actorId,
+        feature!.key,
+      );
+      return {
+        allowed: true as const,
+        model: {
+          id: access!.aiModel.id,
+          provider: access!.aiModel.provider,
+          model: access!.aiModel.model,
+          variant: access!.aiModel.variant,
+          kind: access!.aiModel.kind,
+        },
+      };
     });
   }
   async recordByokUsage(

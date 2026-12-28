@@ -80,6 +80,60 @@ export async function reserveLimits(
   return reservations;
 }
 
+export async function consumeRequestLimits(
+  tx: Prisma.TransactionClient,
+  productId: string,
+  accountId: string,
+  featureId: string,
+  rules: LimitRule[],
+  actorId?: string,
+  featureKey?: string,
+) {
+  const policies = await tx.limitPolicy.findMany({
+    where: {
+      isActive: true,
+      meter: "requests",
+      OR: [{ scope: "deployment" }, { scope: "product", productId }],
+    },
+    orderBy: { id: "asc" },
+  });
+  const clientPolicies = rules
+    .filter(
+      (rule) =>
+        rule.meter === "requests" &&
+        (!rule.feature ||
+          rule.feature === featureId ||
+          rule.feature === featureKey),
+    )
+    .map((rule) => {
+      if (rule.scope === "actor" && !actorId)
+        throw new HttpException({ code: "ACTOR_REQUIRED" }, 409);
+      return {
+        ...rule,
+        id: `${rule.scope}:${accountId}:${rule.scope === "actor" ? actorId : "*"}:${productId}:${rule.window}:${rule.meter}:${rule.feature ?? "*"}`,
+        max: BigInt(rule.max),
+      };
+    });
+  for (const policy of [...policies, ...clientPolicies]) {
+    if (policy.scope !== "account" && policy.scope !== "actor")
+      await tx.$queryRaw`SELECT id FROM "LimitPolicy" WHERE id = ${policy.id}::uuid FOR UPDATE`;
+    const { start, end } = limitWindow(policy.window, new Date());
+    const scopeKey = `policy:${policy.id}`;
+    const key = { scopeKey, windowStart: start, meter: policy.meter };
+    const row = await tx.limitUsageWindow.upsert({
+      where: { scopeKey_windowStart_meter: key },
+      create: { ...key, windowEnd: end },
+      update: {},
+    });
+    if (row.consumed + row.reserved + 1n > policy.max)
+      throw new HttpException({ code: "LIMIT_EXCEEDED" }, 429);
+    await tx.limitUsageWindow.update({
+      where: { scopeKey_windowStart_meter: key },
+      data: { consumed: { increment: 1n } },
+    });
+  }
+}
+
 export async function closeLimits(
   tx: Prisma.TransactionClient,
   value: Prisma.JsonValue,

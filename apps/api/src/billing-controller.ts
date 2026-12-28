@@ -30,7 +30,9 @@ import {
   resolvedProductCredentialsSchema,
   resolvedAccountCredentialSchema,
   accountProviderCredentialSummarySchema,
+  byokAuthorizeResponseSchema,
   byokUsageResponseSchema,
+  providerCredentialTestResultSchema,
 } from "@billing/contracts";
 import { z } from "zod";
 import { Database } from "./database.js";
@@ -701,6 +703,27 @@ export class BillingController {
       }),
     );
   }
+  @Post("metering/byok-authorize")
+  async authorizeByok(
+    @Headers("authorization") auth: string | undefined,
+    @Body() body: unknown,
+  ) {
+    const productId = await this.authorize(auth, "holds:write");
+    const input = parse(
+      z
+        .object({
+          accountId: z.uuid(),
+          featureId: z.uuid(),
+          modelId: z.uuid().optional(),
+          actorId: z.uuid().optional(),
+        })
+        .strict(),
+      body,
+    );
+    return byokAuthorizeResponseSchema.parse(
+      json(await this.wallets.authorizeByok(productId, input)),
+    );
+  }
   @Post("metering/byok-usage")
   async recordByokUsage(
     @Headers("authorization") auth: string | undefined,
@@ -795,6 +818,26 @@ export class BillingController {
           parse(z.uuid(), accountId),
           productId,
           input,
+        ),
+      ),
+    );
+  }
+  @Post("byok/:accountId/:provider/test")
+  async testAccountByok(
+    @Headers("authorization") auth: string | undefined,
+    @Param("accountId") accountId: string,
+    @Param("provider") provider: string,
+  ) {
+    const productId = await this.authorize(auth, [
+      "byok:write",
+      "credentials:read",
+    ]);
+    return providerCredentialTestResultSchema.parse(
+      json(
+        await this.requireCredentialsService().testAccountCredential(
+          parse(z.uuid(), accountId),
+          productId,
+          parse(z.string().trim().min(1).max(64), provider),
         ),
       ),
     );

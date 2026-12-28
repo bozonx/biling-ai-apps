@@ -125,7 +125,12 @@
       "test": "Проверить",
       "replace": "Заменить",
       "testOk": "Ключ действителен.",
-      "testSkipped": "Для этого провайдера проверка не поддерживается."
+      "testSkipped": "Для этого провайдера проверка не поддерживается.",
+      "lastUsed": "Использован",
+      "statusActive": "Активен",
+      "statusDisabled": "Отключён",
+      "deleteTitle": "Удалить API-ключ",
+      "deleteConfirm": "Удалить сохранённый ключ {provider}? Это действие нельзя отменить."
     }
   },
   "errors": {
@@ -595,6 +600,7 @@
         "creditPack": "Пакет кредитов",
         "quotaKey": "Квота",
         "webhookEndpoint": "Вебхук",
+        "productProviderCredential": "Ключ AI-провайдера",
         "apiKey": "API-ключ",
         "task": "Задача сверки",
         "staff": "Сотрудник",
@@ -640,6 +646,10 @@
         "updateQuotaKey": "Обновлена квота",
         "webhookEndpoint": "Создан вебхук",
         "updateWebhookEndpoint": "Обновлён вебхук",
+        "productProviderCredential.create": "Добавлен ключ AI-провайдера",
+        "productProviderCredential.rotate": "Выполнена ротация ключа AI-провайдера",
+        "productProviderCredential.update": "Обновлён ключ AI-провайдера",
+        "productProviderCredential.delete": "Удалён ключ AI-провайдера",
         "key": "Создан API-ключ",
         "updateKey": "Обновлён API-ключ",
         "revokeKey": "Отозван API-ключ",

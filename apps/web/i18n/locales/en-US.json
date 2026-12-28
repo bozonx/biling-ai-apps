@@ -125,7 +125,12 @@
       "test": "Test",
       "replace": "Replace",
       "testOk": "Key is valid.",
-      "testSkipped": "Validation is not supported for this provider."
+      "testSkipped": "Validation is not supported for this provider.",
+      "lastUsed": "Last used",
+      "statusActive": "Active",
+      "statusDisabled": "Disabled",
+      "deleteTitle": "Delete API key",
+      "deleteConfirm": "Remove the saved {provider} key? This action cannot be undone."
     }
   },
   "errors": {
@@ -595,6 +600,7 @@
         "creditPack": "Credit pack",
         "quotaKey": "Quota",
         "webhookEndpoint": "Webhook",
+        "productProviderCredential": "AI provider key",
         "apiKey": "API key",
         "task": "Reconciliation task",
         "staff": "Staff",
@@ -640,6 +646,10 @@
         "updateQuotaKey": "Updated quota",
         "webhookEndpoint": "Created webhook",
         "updateWebhookEndpoint": "Updated webhook",
+        "productProviderCredential.create": "Added AI provider key",
+        "productProviderCredential.rotate": "Rotated AI provider key",
+        "productProviderCredential.update": "Updated AI provider key",
+        "productProviderCredential.delete": "Deleted AI provider key",
         "key": "Created API key",
         "updateKey": "Updated API key",
         "revokeKey": "Revoked API key",

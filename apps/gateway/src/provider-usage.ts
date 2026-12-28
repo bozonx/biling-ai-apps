@@ -2,7 +2,9 @@ import type { TokenUsage } from "@bozonx/ai-kit";
 import { getAiProviderCostMode } from "@billing/contracts";
 import type { Delivery } from "./outbox.js";
 
-export type MeteredUsagePayload = NonNullable<Delivery["usage"]>;
+export type MeteredUsagePayload = NonNullable<
+  Extract<Delivery, { action: "commit" | "release" }>["usage"]
+>;
 
 export function usdToNanos(value: number): string {
   if (!Number.isFinite(value) || value < 0)

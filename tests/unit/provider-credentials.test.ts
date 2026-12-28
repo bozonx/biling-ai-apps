@@ -2,8 +2,11 @@ import { randomBytes } from "node:crypto";
 import nock from "nock";
 import {
   ProviderCredentialsService,
+  assertSafeProviderBaseUrl,
+  assertSafeProviderBaseUrlAsync,
   validateProviderKey,
 } from "../../apps/api/src/provider-credentials.js";
+import { encryptSecret } from "../../apps/api/src/crypto.js";
 import type { Database } from "../../apps/api/src/database.js";
 import type { WalletService } from "../../apps/api/src/wallet.js";
 
@@ -152,4 +155,121 @@ test("upsertAccountCredential enforces byok.allowed entitlement", async () => {
   });
   expect(saved.keyHint).toBe("sk-...1111");
   expect("secretEncrypted" in saved).toBe(false);
+});
+
+test("rejects unsafe provider baseUrl values (SSRF protection)", async () => {
+  expect(() => assertSafeProviderBaseUrl("http://api.openai.com/v1")).toThrow();
+  expect(() => assertSafeProviderBaseUrl("https://localhost/v1")).toThrow();
+  expect(() => assertSafeProviderBaseUrl("https://127.0.0.1/v1")).toThrow();
+  expect(() =>
+    assertSafeProviderBaseUrl("https://169.254.169.254/latest/meta-data"),
+  ).toThrow();
+  expect(() => assertSafeProviderBaseUrl("https://redis/v1")).toThrow();
+
+  await expect(
+    assertSafeProviderBaseUrlAsync(
+      "https://internal.example.com/v1",
+      async () => [{ address: "10.0.0.5", family: 4 }],
+    ),
+  ).rejects.toMatchObject({ response: { code: "INVALID_REQUEST" } });
+
+  const validation = await validateProviderKey(
+    "openai",
+    "sk-test-key",
+    { baseUrl: "https://internal.example.com/v1" },
+    fetch,
+    async () => [{ address: "169.254.169.254", family: 4 }],
+  );
+  expect(validation).toEqual({ valid: false, errorCode: "INVALID_REQUEST" });
+});
+
+test("upsertAccountCredential rejects config.baseUrl", async () => {
+  const accountId = "019a85e0-4444-7444-8444-444444444444";
+  const productId = "019a85e0-1111-7111-8111-111111111111";
+  const db = {} as unknown as Database;
+  const wallets = {
+    entitlements: async () => ({ "byok.allowed": true }),
+  } as unknown as WalletService;
+
+  const service = new ProviderCredentialsService(db, wallets);
+  await expect(
+    service.upsertAccountCredential(accountId, productId, {
+      provider: "openai",
+      apiKey: "sk-user-key-1111",
+      config: { baseUrl: "https://example.com/v1" },
+    }),
+  ).rejects.toMatchObject({ response: { code: "INVALID_REQUEST" } });
+});
+
+test("updateProductCredential validates existing decrypted key when apiKey is omitted", async () => {
+  const productId = "019a85e0-1111-7111-8111-111111111111";
+  const credId = "019a85e0-3333-7333-8333-333333333333";
+  const actorId = "019a85e0-2222-7222-8222-222222222222";
+  const existingKey = "sk-existing-secret-5555";
+  const encrypted = encryptSecret(existingKey, `${productId}:openai`);
+
+  const stored = {
+    id: credId,
+    productId,
+    provider: "openai",
+    secretEncrypted: encrypted.ciphertext,
+    keyVersion: encrypted.keyVersion,
+    keyHint: "sk-...5555",
+    config: null,
+    status: "active" as const,
+    lastUsedAt: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+
+  let updatedConfig: unknown;
+  const db = {
+    productProviderCredential: {
+      findFirst: async () => stored,
+      update: async ({ data }: { data: { config?: unknown } }) => {
+        updatedConfig = data.config;
+        return { ...stored, config: data.config ?? stored.config };
+      },
+    },
+    adminAuditLog: { create: async () => ({}) },
+    $transaction: async <T>(fn: (tx: unknown) => Promise<T>) => fn(db),
+  } as unknown as Database;
+
+  const service = new ProviderCredentialsService(db, {} as WalletService);
+
+  nock("https://api.openai.com", {
+    reqheaders: {
+      authorization: `Bearer ${existingKey}`,
+      "openai-organization": "org_bad",
+    },
+  })
+    .get("/v1/models")
+    .reply(401, {});
+
+  await expect(
+    service.updateProductCredential(
+      productId,
+      credId,
+      { config: { organizationId: "org_bad" }, validate: true },
+      actorId,
+    ),
+  ).rejects.toMatchObject({ response: { code: "PROVIDER_AUTH_FAILED" } });
+
+  nock("https://api.openai.com", {
+    reqheaders: {
+      authorization: `Bearer ${existingKey}`,
+      "openai-organization": "org_good",
+    },
+  })
+    .get("/v1/models")
+    .reply(200, { data: [] });
+
+  const updated = await service.updateProductCredential(
+    productId,
+    credId,
+    { config: { organizationId: "org_good" }, validate: true },
+    actorId,
+  );
+  expect(updatedConfig).toEqual({ organizationId: "org_good" });
+  expect(updated.config).toEqual({ organizationId: "org_good" });
 });
