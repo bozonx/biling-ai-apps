@@ -2,6 +2,8 @@
 const props = defineProps<{
   accountId: string;
   accountLabel?: string;
+  initialProductId?: string;
+  lockedProductId?: string;
 }>();
 
 const emit = defineEmits<{
@@ -18,23 +20,51 @@ const creditRateVersionId = ref("");
 const amountMilli = ref(10000);
 const formError = ref("");
 
+const isProductLocked = computed(() => Boolean(props.lockedProductId));
+
 const productOptions = computed(() => {
   const list = admin.catalog.products as Array<Record<string, any>> | undefined;
   return (list ?? []).map((p) => ({
     label: `${p.name} (${p.code})`,
-    value: p.id,
+    value: String(p.id),
   }));
 });
 
+const lockedProductLabel = computed(() => {
+  if (!props.lockedProductId) return "";
+  const found = productOptions.value.find(
+    (o) => o.value === props.lockedProductId,
+  );
+  return found?.label ?? props.lockedProductId;
+});
+
 const rateOptions = computed(() => {
+  if (!productId.value) return [];
   const list = admin.catalog.rates as Array<Record<string, any>> | undefined;
   return (list ?? [])
-    .filter((r) => !productId.value || r.productId === productId.value)
+    .filter((r) => r.productId === productId.value)
+    .sort((a, b) => {
+      const aPub = a.publishedAt ? 1 : 0;
+      const bPub = b.publishedAt ? 1 : 0;
+      if (aPub !== bPub) return bPub - aPub;
+      return Number(b.version ?? 0) - Number(a.version ?? 0);
+    })
     .map((r) => ({
       label: `v${r.version} — ${r.creditValueMicros} µUSD${r.publishedAt ? "" : " (draft)"}`,
-      value: r.id,
+      value: String(r.id),
     }));
 });
+
+function selectDefaultRate() {
+  const opts = rateOptions.value;
+  if (opts.length > 0) {
+    if (!opts.some((o) => o.value === creditRateVersionId.value)) {
+      creditRateVersionId.value = opts[0]!.value;
+    }
+  } else {
+    creditRateVersionId.value = "";
+  }
+}
 
 watch(
   () => isOpen.value,
@@ -42,12 +72,14 @@ watch(
     if (open) {
       formError.value = "";
       amountMilli.value = 10000;
-      if (!productId.value && productOptions.value.length > 0) {
-        productId.value = productOptions.value[0]!.value;
+      if (props.lockedProductId) {
+        productId.value = props.lockedProductId;
+      } else if (props.initialProductId) {
+        productId.value = props.initialProductId;
+      } else {
+        productId.value = "";
       }
-      if (rateOptions.value.length > 0) {
-        creditRateVersionId.value = rateOptions.value[0]!.value;
-      }
+      selectDefaultRate();
     }
   },
 );
@@ -55,20 +87,22 @@ watch(
 watch(
   () => productId.value,
   () => {
-    const opts = rateOptions.value;
-    if (opts.length > 0) {
-      if (!opts.some((o) => o.value === creditRateVersionId.value)) {
-        creditRateVersionId.value = opts[0]!.value;
-      }
-    } else {
-      creditRateVersionId.value = "";
-    }
+    selectDefaultRate();
   },
+);
+
+const canSubmit = computed(() =>
+  Boolean(
+    props.accountId &&
+    productId.value &&
+    creditRateVersionId.value &&
+    amountMilli.value > 0,
+  ),
 );
 
 async function onSubmit() {
   formError.value = "";
-  if (!props.accountId || !productId.value || !creditRateVersionId.value) {
+  if (!canSubmit.value) {
     formError.value = t("admin.failed");
     return;
   }
@@ -112,8 +146,15 @@ async function onSubmit() {
         icon="i-lucide-alert-circle"
       />
 
-      <UFormField :label="t('admin.fields.productId')">
+      <UFormField :label="t('admin.fields.productId')" required>
+        <div
+          v-if="isProductLocked"
+          class="rounded-md border border-default bg-muted/30 px-3 py-2 text-sm font-medium"
+        >
+          {{ lockedProductLabel }}
+        </div>
         <USelect
+          v-else
           v-model="productId"
           :items="productOptions"
           class="w-full"
@@ -121,7 +162,7 @@ async function onSubmit() {
         />
       </UFormField>
 
-      <UFormField :label="t('admin.fields.creditRateVersionId')">
+      <UFormField :label="t('admin.fields.creditRateVersionId')" required>
         <USelect
           v-if="rateOptions.length > 0"
           v-model="creditRateVersionId"
@@ -134,11 +175,12 @@ async function onSubmit() {
           v-model="creditRateVersionId"
           placeholder="UUID"
           class="w-full font-mono text-xs"
+          :disabled="!productId"
           required
         />
       </UFormField>
 
-      <UFormField :label="t('admin.fields.amountMilli')">
+      <UFormField :label="t('admin.fields.amountMilli')" required>
         <AppNumberInput v-model="amountMilli" :min="1" :step="1" required />
       </UFormField>
 
@@ -146,7 +188,12 @@ async function onSubmit() {
         <UButton color="neutral" variant="ghost" @click="isOpen = false">
           {{ t("common.cancel") }}
         </UButton>
-        <UButton type="submit" color="primary" :loading="admin.busy">
+        <UButton
+          type="submit"
+          color="primary"
+          :loading="admin.busy"
+          :disabled="!canSubmit"
+        >
           {{ t("admin.accounts.grantCredits") }}
         </UButton>
       </div>

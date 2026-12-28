@@ -2,6 +2,7 @@
 import {
   ADMIN_NAVIGATION,
   extractProductIdFromPath,
+  filterNavGroups,
   findAdminNavItem,
   getProductNavigation,
   isAdminNavActive,
@@ -60,11 +61,31 @@ const selectedProductModel = computed({
 });
 
 const productNavigation = computed(() =>
-  activeProductId.value ? getProductNavigation(activeProductId.value) : [],
+  activeProductId.value
+    ? filterNavGroups(getProductNavigation(activeProductId.value), admin.can)
+    : [],
 );
 
-const analyticsGroup = computed(() => ADMIN_NAVIGATION[0]);
-const restGlobalGroups = computed(() => ADMIN_NAVIGATION.slice(1));
+const visibleGlobalGroups = computed(() =>
+  filterNavGroups(ADMIN_NAVIGATION, admin.can),
+);
+
+const analyticsGroup = computed(() =>
+  visibleGlobalGroups.value.find(
+    (g) => g.labelKey === "admin.nav.groups.analytics",
+  ),
+);
+const restGlobalGroups = computed(() =>
+  visibleGlobalGroups.value.filter(
+    (g) => g.labelKey !== "admin.nav.groups.analytics",
+  ),
+);
+
+const sidebarProducts = computed(() => {
+  const active = products.value.filter((p) => p.status === "active");
+  const list = active.length > 0 ? active : products.value;
+  return list.slice(0, 5);
+});
 
 const current = computed(() => findAdminNavItem(route.path));
 
@@ -74,19 +95,24 @@ function sectionCount(sectionKey?: string): number | null {
   return Array.isArray(list) ? list.length : null;
 }
 
-const userLabel = computed(() =>
-  admin.token === "dev-admin" ? "dev-admin" : "Staff",
+const userLabel = computed(
+  () =>
+    admin.staffMe?.displayName ||
+    (admin.token === "dev-admin" ? "dev-admin" : "Staff"),
 );
 
-const userMenuItems = computed(() => [
-  [
-    {
-      label: t("admin.nav.settings"),
-      icon: "i-lucide-settings",
-      to: "/admin/settings",
-    },
-  ],
-  [
+const userMenuItems = computed(() => {
+  const groups = [];
+  if (admin.can("catalog:write")) {
+    groups.push([
+      {
+        label: t("admin.nav.settings"),
+        icon: "i-lucide-settings",
+        to: "/admin/settings",
+      },
+    ]);
+  }
+  groups.push([
     {
       label: t("admin.disconnect"),
       icon: "i-lucide-log-out",
@@ -96,8 +122,9 @@ const userMenuItems = computed(() => [
         void navigateTo("/admin");
       },
     },
-  ],
-]);
+  ]);
+  return groups;
+});
 </script>
 
 <template>
@@ -351,7 +378,7 @@ const userMenuItems = computed(() => [
           </div>
 
           <!-- Products list directly in global menu -->
-          <div>
+          <div v-if="admin.can('catalog:read')">
             <div
               class="flex items-center gap-2 px-2 pb-1.5 text-xs font-semibold uppercase tracking-wider text-muted"
             >
@@ -361,7 +388,7 @@ const userMenuItems = computed(() => [
 
             <div class="space-y-0.5">
               <NuxtLink
-                v-for="prod in products"
+                v-for="prod in sidebarProducts"
                 :key="prod.id"
                 :to="productNavPath(String(prod.id), '')"
                 class="flex items-center gap-2 px-2.5 py-1.5 text-sm rounded-md transition-colors text-muted hover:bg-muted/50 hover:text-default"
@@ -438,7 +465,10 @@ const userMenuItems = computed(() => [
             </div>
           </div>
 
-          <div class="pt-2 border-t border-default space-y-0.5">
+          <div
+            v-if="admin.can('catalog:write')"
+            class="pt-2 border-t border-default space-y-0.5"
+          >
             <NuxtLink
               to="/admin/settings"
               class="flex items-center gap-2 px-2.5 py-1.5 text-sm rounded-md transition-colors"

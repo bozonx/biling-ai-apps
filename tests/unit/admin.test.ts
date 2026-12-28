@@ -78,6 +78,28 @@ test("JWT validation rejects untrusted claims and enforces staff roles", async (
     await expect(staff.authorize(token, true)).rejects.toThrow();
     role = "admin";
     expect(await staff.authorize(token, true)).toBe("staff");
+    expect(await staff.authorize(token, "catalog:write")).toBe("staff");
+    expect(await staff.authorize(token, "integrations:write")).toBe("staff");
+    await expect(staff.authorize(token, "analytics:read")).rejects.toThrow();
+    await expect(staff.authorize(token, "staff:manage")).rejects.toThrow();
+
+    role = "analyst";
+    expect(await staff.authorize(token, "analytics:read")).toBe("staff");
+    expect(await staff.authorize(token, "catalog:read")).toBe("staff");
+    expect(await staff.authorize(token, "customers:read")).toBe("staff");
+    await expect(staff.authorize(token, "catalog:write")).rejects.toThrow();
+    await expect(staff.authorize(token, "integrations:read")).rejects.toThrow();
+    await expect(staff.authorize(token, "customers:write")).rejects.toThrow();
+
+    role = "support";
+    expect(await staff.authorize(token, "customers:write")).toBe("staff");
+    await expect(staff.authorize(token, "catalog:write")).rejects.toThrow();
+    await expect(staff.authorize(token, "analytics:read")).rejects.toThrow();
+
+    role = "owner";
+    expect(await staff.authorize(token, "analytics:read")).toBe("staff");
+    expect(await staff.authorize(token, "catalog:write")).toBe("staff");
+    expect(await staff.authorize(token, "staff:manage")).toBe("staff");
     await expect(
       staff.authorize(`Bearer ${await sign("other")}`),
     ).rejects.toThrow();

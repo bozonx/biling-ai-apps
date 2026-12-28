@@ -1,7 +1,10 @@
 import { describe, expect, test } from "vitest";
 import {
+  ADMIN_NAVIGATION,
   extractProductIdFromPath,
+  filterNavGroups,
   findAdminNavItem,
+  getProductNavigation,
   isAdminNavActive,
   switchProductPath,
 } from "../app/utils/admin-navigation";
@@ -23,6 +26,10 @@ describe("admin hierarchy navigation", () => {
       findAdminNavItem("/admin/products/prod-123/features/feat-1")?.item
         .labelKey,
     ).toBe("admin.nav.product.features");
+    expect(
+      findAdminNavItem("/admin/products/prod-123/accounts/acc-1")?.item
+        .labelKey,
+    ).toBe("admin.nav.product.accounts");
     expect(
       findAdminNavItem("/admin/products/prod-123/plans")?.item.labelKey,
     ).toBe("admin.nav.product.plans");
@@ -64,6 +71,63 @@ describe("admin hierarchy navigation", () => {
     expect(
       switchProductPath("/admin/products/prod-1/features/feat-9", "prod-2"),
     ).toBe("/admin/products/prod-2/features");
+    expect(
+      switchProductPath("/admin/products/prod-1/accounts/acc-9", "prod-2"),
+    ).toBe("/admin/products/prod-2/accounts");
+  });
+
+  test("filters global and product navigation by staff permissions", () => {
+    const analystPerms = new Set([
+      "analytics:read",
+      "catalog:read",
+      "customers:read",
+    ]);
+    const analystGlobal = filterNavGroups(ADMIN_NAVIGATION, (p) =>
+      analystPerms.has(p),
+    );
+    const analystGlobalItems = analystGlobal.flatMap((g) =>
+      g.items.map((i) => i.to),
+    );
+    expect(analystGlobalItems).toContain("/admin/margins");
+    expect(analystGlobalItems).toContain("/admin/plans");
+    expect(analystGlobalItems).not.toContain("/admin/staff");
+    expect(analystGlobalItems).not.toContain("/admin/tasks");
+
+    const analystProduct = filterNavGroups(getProductNavigation("p1"), (p) =>
+      analystPerms.has(p),
+    );
+    const analystProductItems = analystProduct.flatMap((g) =>
+      g.items.map((i) => i.to),
+    );
+    expect(analystProductItems).toContain("/admin/products/p1/analytics");
+    expect(analystProductItems).not.toContain("/admin/products/p1/settings");
+    expect(analystProductItems).not.toContain(
+      "/admin/products/p1/integrations",
+    );
+
+    const adminPerms = new Set([
+      "catalog:read",
+      "catalog:write",
+      "customers:read",
+      "customers:write",
+      "integrations:read",
+      "integrations:write",
+      "audit:read",
+      "staff:read",
+    ]);
+    const adminGlobalItems = filterNavGroups(ADMIN_NAVIGATION, (p) =>
+      adminPerms.has(p),
+    ).flatMap((g) => g.items.map((i) => i.to));
+    expect(adminGlobalItems).not.toContain("/admin/margins");
+    expect(adminGlobalItems).toContain("/admin/plans");
+    expect(adminGlobalItems).toContain("/admin/tasks");
+
+    const adminProductItems = filterNavGroups(getProductNavigation("p1"), (p) =>
+      adminPerms.has(p),
+    ).flatMap((g) => g.items.map((i) => i.to));
+    expect(adminProductItems).not.toContain("/admin/products/p1/analytics");
+    expect(adminProductItems).toContain("/admin/products/p1/settings");
+    expect(adminProductItems).toContain("/admin/products/p1/integrations");
   });
 
   test("marks sidebar links active accurately", () => {
@@ -115,6 +179,20 @@ describe("admin hierarchy navigation", () => {
       "nav.product.accounts",
       "nav.product.integrations",
       "nav.product.settings",
+      "plans.bundlesInfo",
+      "plans.tabs.subscriptions",
+      "plans.tabs.creditPacks",
+      "staff.roleNames.analyst",
+      "accounts.backToProductAccounts",
+      "accounts.openInProduct",
+      "accounts.globalProfile",
+      "productDetail.readiness.title",
+      "productDetail.readiness.ready",
+      "productDetail.readiness.incomplete",
+      "productDetail.readiness.rate",
+      "productDetail.readiness.models",
+      "productDetail.readiness.plans",
+      "productDetail.readiness.apiKey",
       "productDetail.general",
       "productDetail.backToProducts",
       "productDetail.switchProduct",

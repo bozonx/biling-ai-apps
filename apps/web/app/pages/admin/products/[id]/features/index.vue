@@ -2,13 +2,7 @@
 definePageMeta({ layout: "admin" });
 
 const { t } = useI18n();
-const {
-  product,
-  productModalScope,
-  productFeatures,
-  productRates,
-  productCreditPacks,
-} = useAdminProduct();
+const { product, productModalScope, productFeatures } = useAdminProduct();
 
 useHead({
   title: () =>
@@ -33,24 +27,6 @@ useHead({
         :can-edit="false"
         :can-delete="false"
         row-clickable
-      />
-
-      <AdminDataTable
-        section="rates"
-        :rows="productRates"
-        :hide-columns="['id', 'productId']"
-        :default-values="{ productId: product.id }"
-        :locked-fields="['productId']"
-        :scope="productModalScope"
-      />
-
-      <AdminDataTable
-        section="creditPacks"
-        :rows="productCreditPacks"
-        :hide-columns="['id', 'productId']"
-        :default-values="{ productId: product.id }"
-        :locked-fields="['productId']"
-        :scope="productModalScope"
       />
     </template>
   </div>

@@ -4,9 +4,11 @@ import { productNavPath } from "~/utils/admin-navigation";
 definePageMeta({ layout: "admin" });
 
 const { t, te } = useI18n();
+const admin = useAdminStore();
 const {
   product,
   productFeatures,
+  productRates,
   productPlans,
   productAiModels,
   productMargins,
@@ -16,6 +18,10 @@ const {
   productQuotaKeys,
   productEntitlementKeys,
 } = useAdminProduct();
+
+const canViewAnalytics = computed(() => admin.can("analytics:read"));
+const canViewIntegrations = computed(() => admin.can("integrations:read"));
+const canEditSettings = computed(() => admin.can("catalog:write"));
 
 useHead({
   title: () =>
@@ -73,16 +79,69 @@ function formatUsdNanos(nanos: number): string {
   return `$${usd.toFixed(Math.abs(usd) > 0 && Math.abs(usd) < 0.01 ? 4 : 2)}`;
 }
 
+const readinessChecks = computed(() => {
+  if (!product.value?.id) return [];
+  const id = String(product.value.id);
+  const hasPublishedRate = productRates.value.some((r) =>
+    Boolean(r.publishedAt),
+  );
+  const hasActiveModel = productAiModels.value.some(
+    (m) => m.isActive !== false,
+  );
+  const hasPlans = productPlans.value.length > 0;
+  const hasActiveKey = productKeys.value.some((k) => k.status !== "revoked");
+  return [
+    {
+      key: "rate",
+      label: t("admin.productDetail.readiness.rate"),
+      ok: hasPublishedRate,
+      to: canEditSettings.value ? productNavPath(id, "settings") : undefined,
+    },
+    {
+      key: "models",
+      label: t("admin.productDetail.readiness.models"),
+      ok: hasActiveModel,
+      to: productNavPath(id, "models"),
+    },
+    {
+      key: "plans",
+      label: t("admin.productDetail.readiness.plans"),
+      ok: hasPlans,
+      to: productNavPath(id, "plans"),
+    },
+    ...(canViewIntegrations.value
+      ? [
+          {
+            key: "apiKey",
+            label: t("admin.productDetail.readiness.apiKey"),
+            ok: hasActiveKey,
+            to: productNavPath(id, "integrations"),
+          },
+        ]
+      : []),
+  ];
+});
+
+const allChecksReady = computed(
+  () =>
+    readinessChecks.value.length > 0 &&
+    readinessChecks.value.every((c) => c.ok),
+);
+
 const quickLinks = computed(() => {
   if (!product.value?.id) return [];
   const id = String(product.value.id);
   return [
-    {
-      title: t("admin.nav.product.analytics"),
-      to: productNavPath(id, "analytics"),
-      icon: "i-lucide-trending-up",
-      count: totalRequests.value,
-    },
+    ...(canViewAnalytics.value
+      ? [
+          {
+            title: t("admin.nav.product.analytics"),
+            to: productNavPath(id, "analytics"),
+            icon: "i-lucide-trending-up",
+            count: totalRequests.value,
+          },
+        ]
+      : []),
     {
       title: t("admin.nav.product.features"),
       to: productNavPath(id, "features"),
@@ -110,12 +169,16 @@ const quickLinks = computed(() => {
         productQuotaKeys.value.length +
         productEntitlementKeys.value.length,
     },
-    {
-      title: t("admin.nav.product.integrations"),
-      to: productNavPath(id, "integrations"),
-      icon: "i-lucide-key-round",
-      count: productKeys.value.length + productWebhooks.value.length,
-    },
+    ...(canViewIntegrations.value
+      ? [
+          {
+            title: t("admin.nav.product.integrations"),
+            to: productNavPath(id, "integrations"),
+            icon: "i-lucide-key-round",
+            count: productKeys.value.length + productWebhooks.value.length,
+          },
+        ]
+      : []),
   ];
 });
 </script>
@@ -196,6 +259,7 @@ const quickLinks = computed(() => {
           </div>
 
           <UButton
+            v-if="canEditSettings"
             :to="productNavPath(String(product.id), 'settings')"
             color="neutral"
             variant="soft"
@@ -207,7 +271,51 @@ const quickLinks = computed(() => {
         </div>
       </UCard>
 
-      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <UCard>
+        <template #header>
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm font-semibold">
+              {{ t("admin.productDetail.readiness.title") }}
+            </h2>
+            <UBadge
+              :color="allChecksReady ? 'success' : 'warning'"
+              variant="subtle"
+              size="xs"
+            >
+              {{
+                allChecksReady
+                  ? t("admin.productDetail.readiness.ready")
+                  : t("admin.productDetail.readiness.incomplete")
+              }}
+            </UBadge>
+          </div>
+        </template>
+        <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <NuxtLink
+            v-for="check in readinessChecks"
+            :key="check.key"
+            :to="check.to || undefined"
+            class="flex items-center gap-2 rounded-lg border border-default px-3 py-2 text-xs transition-colors"
+            :class="check.to ? 'hover:bg-muted/40' : ''"
+          >
+            <UIcon
+              :name="
+                check.ok ? 'i-lucide-check-circle-2' : 'i-lucide-alert-circle'
+              "
+              class="size-4 shrink-0"
+              :class="check.ok ? 'text-success' : 'text-warning'"
+            />
+            <span :class="check.ok ? 'text-muted' : 'font-medium text-default'">
+              {{ check.label }}
+            </span>
+          </NuxtLink>
+        </div>
+      </UCard>
+
+      <div
+        v-if="canViewAnalytics"
+        class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+      >
         <AppStatCard
           :label="t('admin.analytics.revenue')"
           :value="formatUsdNanos(totalRevenueNanos)"

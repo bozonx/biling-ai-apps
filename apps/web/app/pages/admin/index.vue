@@ -35,10 +35,16 @@ const filteredMargins = computed(() => {
   return list.filter((m) => m.productId === selectedProductId.value);
 });
 
+const canViewAnalytics = computed(() => admin.can("analytics:read"));
+const canViewCatalog = computed(() => admin.can("catalog:read"));
+const canViewCustomers = computed(() => admin.can("customers:read"));
+const canWriteCustomers = computed(() => admin.can("customers:write"));
+
 const usageRows = ref<Array<Record<string, any>>>([]);
 const usageLoading = ref(false);
 
 async function loadUsage() {
+  if (!canViewAnalytics.value) return;
   usageLoading.value = true;
   try {
     usageRows.value = await admin.fetchUsage();
@@ -50,13 +56,13 @@ async function loadUsage() {
 }
 
 onMounted(() => {
-  if (admin.isAuthenticated) void loadUsage();
+  if (admin.isAuthenticated && canViewAnalytics.value) void loadUsage();
 });
 
 watch(
-  () => admin.isAuthenticated,
-  (auth) => {
-    if (auth) void loadUsage();
+  () => [admin.isAuthenticated, canViewAnalytics.value],
+  ([auth, allowed]) => {
+    if (auth && allowed) void loadUsage();
   },
 );
 
@@ -111,9 +117,11 @@ const formatUsdNanos = (nanos: number) => {
 };
 
 const productsCount = computed(() => products.value.length);
-const plansCount = computed(() => admin.catalog.plans?.length ?? 0);
+const bundlesCount = computed(() => {
+  const plans = admin.catalog.plans as Array<Record<string, any>> | undefined;
+  return plans?.filter((p) => p.kind === "bundle").length ?? 0;
+});
 const modelsCount = computed(() => admin.catalog.aiModels?.length ?? 0);
-const keysCount = computed(() => admin.catalog.keys?.length ?? 0);
 const openTasksCount = computed(() => {
   const tasks = admin.catalog.tasks as Array<Record<string, any>> | undefined;
   return tasks?.filter((item) => item.status === "open").length ?? 0;
@@ -130,7 +138,10 @@ const openTasksCount = computed(() => {
         :info="t('admin.overview.info')"
       />
 
-      <div class="flex flex-wrap items-center gap-2 shrink-0">
+      <div
+        v-if="canViewAnalytics"
+        class="flex flex-wrap items-center gap-2 shrink-0"
+      >
         <USelect
           v-model="selectedProductId"
           :items="productOptions"
@@ -165,7 +176,7 @@ const openTasksCount = computed(() => {
 
     <!-- Open Tasks Alert -->
     <UAlert
-      v-if="openTasksCount > 0"
+      v-if="openTasksCount > 0 && canWriteCustomers"
       color="warning"
       variant="subtle"
       icon="i-lucide-alert-triangle"
@@ -179,7 +190,7 @@ const openTasksCount = computed(() => {
     </UAlert>
 
     <!-- Financial KPI Cards -->
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+    <div v-if="canViewAnalytics" class="grid grid-cols-2 lg:grid-cols-4 gap-4">
       <UCard>
         <div class="space-y-1">
           <p class="text-xs font-medium text-muted uppercase tracking-wider">
@@ -248,7 +259,7 @@ const openTasksCount = computed(() => {
     </div>
 
     <!-- Analytics Charts -->
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div v-if="canViewAnalytics" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <AdminUsageTrendChart
         :usage-rows="filteredUsage"
         :days="selectedDays"
@@ -265,6 +276,7 @@ const openTasksCount = computed(() => {
     <!-- Compact Catalog Summary Links -->
     <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
       <NuxtLink
+        v-if="canViewCatalog"
         to="/admin/products"
         class="flex items-center justify-between rounded-lg border border-default px-4 py-3 hover:bg-elevated/60 transition-colors"
       >
@@ -275,16 +287,18 @@ const openTasksCount = computed(() => {
       </NuxtLink>
 
       <NuxtLink
+        v-if="canViewCatalog"
         to="/admin/plans"
         class="flex items-center justify-between rounded-lg border border-default px-4 py-3 hover:bg-elevated/60 transition-colors"
       >
         <span class="text-xs font-medium text-muted">
-          {{ t("admin.overview.stats.plans") }}
+          {{ t("admin.nav.plans") }}
         </span>
-        <span class="text-sm font-semibold">{{ plansCount }}</span>
+        <span class="text-sm font-semibold">{{ bundlesCount }}</span>
       </NuxtLink>
 
       <NuxtLink
+        v-if="canViewCatalog"
         to="/admin/models"
         class="flex items-center justify-between rounded-lg border border-default px-4 py-3 hover:bg-elevated/60 transition-colors"
       >
@@ -295,13 +309,14 @@ const openTasksCount = computed(() => {
       </NuxtLink>
 
       <NuxtLink
-        to="/admin/keys"
+        v-if="canViewCustomers"
+        to="/admin/accounts"
         class="flex items-center justify-between rounded-lg border border-default px-4 py-3 hover:bg-elevated/60 transition-colors"
       >
         <span class="text-xs font-medium text-muted">
-          {{ t("admin.overview.stats.keys") }}
+          {{ t("admin.nav.accounts") }}
         </span>
-        <span class="text-sm font-semibold">{{ keysCount }}</span>
+        <UIcon name="i-lucide-arrow-right" class="size-4 text-muted" />
       </NuxtLink>
     </div>
   </div>

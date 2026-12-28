@@ -5,7 +5,9 @@ const { t } = useI18n();
 const route = useRoute();
 const admin = useAdminStore();
 
-const ALL_ROLES = ["owner", "admin", "support", "viewer"] as const;
+const ALL_ROLES = ["owner", "admin", "analyst", "support", "viewer"] as const;
+
+const canManageStaff = computed(() => admin.can("staff:manage"));
 
 const staffId = computed(() => String(route.params.id || ""));
 const member = ref<Record<string, any> | null>(null);
@@ -80,6 +82,7 @@ async function saveChanges() {
 function roleColor(role: string) {
   if (role === "owner") return "error" as const;
   if (role === "admin") return "primary" as const;
+  if (role === "analyst") return "warning" as const;
   if (role === "support") return "info" as const;
   return "neutral" as const;
 }
@@ -166,6 +169,7 @@ function actionLabel(action: string): string {
               <UInput
                 v-model="displayNameInput"
                 :placeholder="t('admin.staff.namePlaceholder')"
+                :disabled="!canManageStaff"
                 class="w-full"
               />
             </UFormField>
@@ -177,6 +181,7 @@ function actionLabel(action: string): string {
                   :key="role"
                   type="button"
                   size="xs"
+                  :disabled="!canManageStaff"
                   :color="
                     selectedRoles.includes(role) ? roleColor(role) : 'neutral'
                   "
@@ -191,7 +196,7 @@ function actionLabel(action: string): string {
               </p>
             </UFormField>
 
-            <div class="flex items-center gap-3 pt-2">
+            <div v-if="canManageStaff" class="flex items-center gap-3 pt-2">
               <UButton type="submit" color="primary" :loading="saving">
                 {{ t("common.save") }}
               </UButton>

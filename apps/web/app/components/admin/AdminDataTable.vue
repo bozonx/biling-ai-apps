@@ -74,21 +74,35 @@ const effectiveAction = computed(() => {
   return props.createAction ?? sectionToActionMap[props.section];
 });
 
+const writePermission = computed(() => {
+  if (props.section === "keys" || props.section === "webhookEndpoints") {
+    return "integrations:write";
+  }
+  if (props.section === "tasks") {
+    return "customers:write";
+  }
+  return "catalog:write";
+});
+
+const canWriteSection = computed(() => admin.can(writePermission.value));
+
 const hasCreate = computed(() => {
   if (props.canCreate !== undefined) return props.canCreate;
-  return Boolean(effectiveAction.value);
+  return Boolean(effectiveAction.value) && canWriteSection.value;
 });
 
 const hasEdit = computed(() => {
   if (props.canEdit !== undefined) return props.canEdit;
-  return Boolean(
-    effectiveAction.value && adminEditFieldDefinitions[effectiveAction.value],
+  return (
+    Boolean(
+      effectiveAction.value && adminEditFieldDefinitions[effectiveAction.value],
+    ) && canWriteSection.value
   );
 });
 
 const hasDelete = computed(() => {
   if (props.canDelete !== undefined) return props.canDelete;
-  return Boolean(effectiveAction.value);
+  return Boolean(effectiveAction.value) && canWriteSection.value;
 });
 
 const slots = useSlots();
@@ -848,103 +862,107 @@ async function confirmDelete() {
               <div class="flex items-center justify-end gap-1">
                 <slot name="row-actions" :row="row" />
 
-                <!-- Publish draft version / rate / markup -->
-                <UButton
-                  v-if="publishTarget && !(row as any).publishedAt"
-                  color="success"
-                  variant="soft"
-                  size="xs"
-                  icon="i-lucide-rocket"
-                  :title="t('admin.lifecycle.publish')"
-                  @click="openPublishModal(row)"
-                >
-                  {{ t("admin.lifecycle.publish") }}
-                </UButton>
+                <template v-if="canWriteSection">
+                  <!-- Publish draft version / rate / markup -->
+                  <UButton
+                    v-if="publishTarget && !(row as any).publishedAt"
+                    color="success"
+                    variant="soft"
+                    size="xs"
+                    icon="i-lucide-rocket"
+                    :title="t('admin.lifecycle.publish')"
+                    @click="openPublishModal(row)"
+                  >
+                    {{ t("admin.lifecycle.publish") }}
+                  </UButton>
 
-                <!-- End version sales -->
-                <UButton
-                  v-if="
-                    section === 'versions' &&
-                    (row as any).publishedAt &&
-                    !(row as any).revokedAt
-                  "
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  icon="i-lucide-calendar-off"
-                  :title="t('admin.lifecycle.endVersion')"
-                  @click="openEndVersionModal(row)"
-                />
+                  <!-- End version sales -->
+                  <UButton
+                    v-if="
+                      section === 'versions' &&
+                      (row as any).publishedAt &&
+                      !(row as any).revokedAt
+                    "
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    icon="i-lucide-calendar-off"
+                    :title="t('admin.lifecycle.endVersion')"
+                    @click="openEndVersionModal(row)"
+                  />
 
-                <!-- Revoke plan version -->
-                <UButton
-                  v-if="section === 'versions' && !(row as any).revokedAt"
-                  color="warning"
-                  variant="ghost"
-                  size="xs"
-                  icon="i-lucide-ban"
-                  :title="t('admin.lifecycle.revokeVersion')"
-                  @click="openRevokeVersionConfirm(row)"
-                />
+                  <!-- Revoke plan version -->
+                  <UButton
+                    v-if="section === 'versions' && !(row as any).revokedAt"
+                    color="warning"
+                    variant="ghost"
+                    size="xs"
+                    icon="i-lucide-ban"
+                    :title="t('admin.lifecycle.revokeVersion')"
+                    @click="openRevokeVersionConfirm(row)"
+                  />
 
-                <!-- Revoke API key -->
-                <UButton
-                  v-if="section === 'keys' && (row as any).status !== 'revoked'"
-                  color="warning"
-                  variant="soft"
-                  size="xs"
-                  icon="i-lucide-shield-off"
-                  :title="t('admin.lifecycle.revokeKey')"
-                  @click="openRevokeKeyConfirm(row)"
-                >
-                  {{ t("admin.lifecycle.revokeKey") }}
-                </UButton>
+                  <!-- Revoke API key -->
+                  <UButton
+                    v-if="
+                      section === 'keys' && (row as any).status !== 'revoked'
+                    "
+                    color="warning"
+                    variant="soft"
+                    size="xs"
+                    icon="i-lucide-shield-off"
+                    :title="t('admin.lifecycle.revokeKey')"
+                    @click="openRevokeKeyConfirm(row)"
+                  >
+                    {{ t("admin.lifecycle.revokeKey") }}
+                  </UButton>
 
-                <!-- Webhook endpoint actions -->
-                <UButton
-                  v-if="section === 'webhookEndpoints'"
-                  color="neutral"
-                  variant="soft"
-                  size="xs"
-                  icon="i-lucide-send"
-                  :title="t('admin.lifecycle.sendTestWebhook')"
-                  :loading="admin.busy"
-                  @click="triggerTestWebhook(row)"
-                >
-                  {{ t("admin.lifecycle.sendTestWebhook") }}
-                </UButton>
-                <UButton
-                  v-if="section === 'webhookEndpoints'"
-                  color="warning"
-                  variant="ghost"
-                  size="xs"
-                  icon="i-lucide-refresh-cw"
-                  :title="t('admin.lifecycle.rotateWebhookSecret')"
-                  @click="openRotateWebhookConfirm(row)"
-                />
+                  <!-- Webhook endpoint actions -->
+                  <UButton
+                    v-if="section === 'webhookEndpoints'"
+                    color="neutral"
+                    variant="soft"
+                    size="xs"
+                    icon="i-lucide-send"
+                    :title="t('admin.lifecycle.sendTestWebhook')"
+                    :loading="admin.busy"
+                    @click="triggerTestWebhook(row)"
+                  >
+                    {{ t("admin.lifecycle.sendTestWebhook") }}
+                  </UButton>
+                  <UButton
+                    v-if="section === 'webhookEndpoints'"
+                    color="warning"
+                    variant="ghost"
+                    size="xs"
+                    icon="i-lucide-refresh-cw"
+                    :title="t('admin.lifecycle.rotateWebhookSecret')"
+                    @click="openRotateWebhookConfirm(row)"
+                  />
 
-                <!-- Resolve / Dismiss AdminTask -->
-                <UButton
-                  v-if="section === 'tasks' && (row as any).status === 'open'"
-                  color="success"
-                  variant="soft"
-                  size="xs"
-                  icon="i-lucide-check"
-                  :loading="admin.busy"
-                  @click="resolveTask(row, 'resolved')"
-                >
-                  {{ t("admin.lifecycle.resolveTask") }}
-                </UButton>
-                <UButton
-                  v-if="section === 'tasks' && (row as any).status === 'open'"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  icon="i-lucide-x"
-                  :title="t('admin.lifecycle.dismissTask')"
-                  :loading="admin.busy"
-                  @click="resolveTask(row, 'dismissed')"
-                />
+                  <!-- Resolve / Dismiss AdminTask -->
+                  <UButton
+                    v-if="section === 'tasks' && (row as any).status === 'open'"
+                    color="success"
+                    variant="soft"
+                    size="xs"
+                    icon="i-lucide-check"
+                    :loading="admin.busy"
+                    @click="resolveTask(row, 'resolved')"
+                  >
+                    {{ t("admin.lifecycle.resolveTask") }}
+                  </UButton>
+                  <UButton
+                    v-if="section === 'tasks' && (row as any).status === 'open'"
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    icon="i-lucide-x"
+                    :title="t('admin.lifecycle.dismissTask')"
+                    :loading="admin.busy"
+                    @click="resolveTask(row, 'dismissed')"
+                  />
+                </template>
 
                 <UButton
                   v-if="getDetailLink(row)"

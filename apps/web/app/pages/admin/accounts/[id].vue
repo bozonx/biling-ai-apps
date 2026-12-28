@@ -9,6 +9,13 @@ const accountId = computed(() => String(route.params.id || ""));
 const account = ref<Record<string, any> | null>(null);
 const loading = ref(false);
 const isGrantModalOpen = ref(false);
+const grantLockedProductId = ref<string | undefined>(undefined);
+const canWriteCustomers = computed(() => admin.can("customers:write"));
+
+function openGrantModal(productId?: string) {
+  grantLockedProductId.value = productId;
+  isGrantModalOpen.value = true;
+}
 
 const isEditModalOpen = ref(false);
 const editSaving = ref(false);
@@ -292,7 +299,7 @@ async function revokeOverride(overrideId: string) {
           </div>
 
           <div
-            v-if="account.status !== 'deleted'"
+            v-if="account.status !== 'deleted' && canWriteCustomers"
             class="flex flex-wrap items-center gap-2"
           >
             <UButton
@@ -308,7 +315,7 @@ async function revokeOverride(overrideId: string) {
               color="primary"
               size="sm"
               icon="i-lucide-coins"
-              @click="isGrantModalOpen = true"
+              @click="openGrantModal()"
             >
               {{ t("admin.accounts.grantCredits") }}
             </UButton>
@@ -369,11 +376,14 @@ async function revokeOverride(overrideId: string) {
               <th class="px-4 py-3">{{ t("admin.accounts.balance") }}</th>
               <th class="px-4 py-3">{{ t("admin.accounts.held") }}</th>
               <th class="px-4 py-3">{{ t("admin.accounts.debt") }}</th>
+              <th class="px-4 py-3 text-right">
+                {{ t("admin.actionsColumn") }}
+              </th>
             </tr>
           </thead>
           <tbody class="divide-y divide-default">
             <tr v-if="!account.wallets?.length">
-              <td colspan="4" class="px-4 py-6 text-center text-muted text-sm">
+              <td colspan="5" class="px-4 py-6 text-center text-muted text-sm">
                 {{ t("common.noData") }}
               </td>
             </tr>
@@ -389,6 +399,29 @@ async function revokeOverride(overrideId: string) {
               </td>
               <td class="px-4 py-2.5 font-mono text-xs">
                 <AppCredits :milli="w.debtMilli" />
+              </td>
+              <td class="px-4 py-2.5 text-right whitespace-nowrap">
+                <div class="inline-flex items-center justify-end gap-1.5">
+                  <UButton
+                    v-if="account.status !== 'deleted' && canWriteCustomers"
+                    size="xs"
+                    color="primary"
+                    variant="soft"
+                    icon="i-lucide-coins"
+                    @click="openGrantModal(String(w.productId))"
+                  >
+                    {{ t("admin.accounts.grantCredits") }}
+                  </UButton>
+                  <UButton
+                    :to="`/admin/products/${w.productId}/accounts/${account.id}`"
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-arrow-up-right"
+                  >
+                    {{ t("admin.accounts.openInProduct") }}
+                  </UButton>
+                </div>
               </td>
             </tr>
           </tbody>
@@ -453,7 +486,7 @@ async function revokeOverride(overrideId: string) {
               {{ t("admin.accounts.planGrants") }}
             </h2>
             <UButton
-              v-if="account.status !== 'deleted'"
+              v-if="account.status !== 'deleted' && canWriteCustomers"
               size="xs"
               color="primary"
               variant="soft"
@@ -506,7 +539,7 @@ async function revokeOverride(overrideId: string) {
               </td>
               <td class="px-4 py-2.5 text-right">
                 <UButton
-                  v-if="g.status === 'active'"
+                  v-if="g.status === 'active' && canWriteCustomers"
                   size="xs"
                   color="error"
                   variant="ghost"
@@ -528,7 +561,7 @@ async function revokeOverride(overrideId: string) {
               {{ t("admin.accounts.entitlementOverrides") }}
             </h2>
             <UButton
-              v-if="account.status !== 'deleted'"
+              v-if="account.status !== 'deleted' && canWriteCustomers"
               size="xs"
               color="primary"
               variant="soft"
@@ -576,7 +609,7 @@ async function revokeOverride(overrideId: string) {
                   {{ t("admin.accounts.revoked") }}
                 </UBadge>
                 <UButton
-                  v-else
+                  v-else-if="canWriteCustomers"
                   size="xs"
                   color="error"
                   variant="ghost"
@@ -640,6 +673,7 @@ async function revokeOverride(overrideId: string) {
         v-model:open="isGrantModalOpen"
         :account-id="account.id"
         :account-label="account.email || account.id"
+        :locked-product-id="grantLockedProductId"
         @success="loadAccount"
       />
 

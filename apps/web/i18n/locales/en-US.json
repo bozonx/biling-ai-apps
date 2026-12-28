@@ -238,7 +238,7 @@
       "overview": "Overview",
       "economy": "Economy",
       "products": "Products",
-      "plans": "Plans & Versions",
+      "plans": "Bundles",
       "pricing": "Features & Pricing",
       "routes": "AI Routes",
       "margins": "Margins & Usage",
@@ -268,8 +268,8 @@
       "product": {
         "summary": "Summary",
         "analytics": "Margins & Usage",
-        "features": "Features & Pricing",
-        "plans": "Plans",
+        "features": "Features",
+        "plans": "Plans & Packs",
         "models": "AI Models & Markups",
         "limits": "Limits & Quotas",
         "accounts": "Customers",
@@ -599,6 +599,9 @@
       "grantCredits": "Grant credits",
       "grantCreditsTitle": "Grant manual credits",
       "backToAccounts": "All accounts",
+      "backToProductAccounts": "Back to product customers",
+      "openInProduct": "Open in product",
+      "globalProfile": "Global customer profile",
       "notFound": "Account not found",
       "notFoundDesc": "No billing account was found with this identifier.",
       "unnamedAccount": "Account without email",
@@ -657,6 +660,7 @@
       "roleNames": {
         "owner": "Owner",
         "admin": "Admin",
+        "analyst": "Analyst",
         "support": "Support",
         "viewer": "Viewer"
       }
@@ -750,6 +754,11 @@
     },
     "plans": {
       "info": "Manage subscription plans and their version lifecycle. Create plans, publish version updates with limits and grants, or sunset deprecated versions.",
+      "bundlesInfo": "Cross-product bundles combining multiple products in one plan. Single-product plans are managed inside each product workspace.",
+      "tabs": {
+        "subscriptions": "Subscriptions",
+        "creditPacks": "Credit packs"
+      },
       "noVersions": "No versions",
       "versionsCount": "total: {count}",
       "filters": {
@@ -925,6 +934,15 @@
     "allProducts": "All products",
     "productDetail": {
       "general": "General",
+      "readiness": {
+        "title": "Configuration readiness",
+        "ready": "Ready",
+        "incomplete": "Action needed",
+        "rate": "Published credit rate",
+        "models": "Active AI model",
+        "plans": "Subscription plans",
+        "apiKey": "Active API key"
+      },
       "backToProducts": "Back to products",
       "switchProduct": "Switch product",
       "settings": "Product settings",

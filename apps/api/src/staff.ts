@@ -9,11 +9,75 @@ import { Database } from "./database.js";
 
 const DEV_STAFF_IDENTITY_ID = "0193a000-0000-7000-8000-000000000004";
 
+export type StaffRole = "owner" | "admin" | "analyst" | "support" | "viewer";
+
+export type StaffPermission =
+  | "analytics:read"
+  | "catalog:read"
+  | "catalog:write"
+  | "customers:read"
+  | "customers:write"
+  | "integrations:read"
+  | "integrations:write"
+  | "audit:read"
+  | "staff:read"
+  | "staff:manage";
+
+const ALL_PERMISSIONS: readonly StaffPermission[] = [
+  "analytics:read",
+  "catalog:read",
+  "catalog:write",
+  "customers:read",
+  "customers:write",
+  "integrations:read",
+  "integrations:write",
+  "audit:read",
+  "staff:read",
+  "staff:manage",
+];
+
+export const ROLE_PERMISSIONS: Record<StaffRole, readonly StaffPermission[]> = {
+  owner: ALL_PERMISSIONS,
+  admin: [
+    "catalog:read",
+    "catalog:write",
+    "customers:read",
+    "customers:write",
+    "integrations:read",
+    "integrations:write",
+    "audit:read",
+    "staff:read",
+  ],
+  analyst: ["analytics:read", "catalog:read", "customers:read"],
+  support: ["catalog:read", "customers:read", "customers:write"],
+  viewer: ["analytics:read", "catalog:read", "customers:read", "audit:read"],
+};
+
+export function permissionsForRoles(
+  roles: readonly string[],
+): StaffPermission[] {
+  const result = new Set<StaffPermission>();
+  for (const role of roles) {
+    const perms = ROLE_PERMISSIONS[role as StaffRole];
+    if (perms) {
+      for (const perm of perms) result.add(perm);
+    }
+  }
+  return [...result];
+}
+
+export interface ResolvedStaff {
+  identityId: string;
+  roles: StaffRole[];
+  permissions: StaffPermission[];
+}
+
 @Injectable()
 export class StaffAccess {
   private jwks?: ReturnType<typeof createRemoteJWKSet>;
   constructor(@Inject(Database) private readonly db: Database) {}
-  async authorize(header: string | undefined, write = false) {
+
+  async resolveStaff(header: string | undefined): Promise<ResolvedStaff> {
     if (
       process.env.NODE_ENV !== "production" &&
       process.env.DEV_ACCOUNT_ENABLED === "true" &&
@@ -26,12 +90,16 @@ export class StaffAccess {
       });
       await this.db.staffRole.upsert({
         where: {
-          identityId_role: { identityId: DEV_STAFF_IDENTITY_ID, role: "admin" },
+          identityId_role: { identityId: DEV_STAFF_IDENTITY_ID, role: "owner" },
         },
-        create: { identityId: DEV_STAFF_IDENTITY_ID, role: "admin" },
+        create: { identityId: DEV_STAFF_IDENTITY_ID, role: "owner" },
         update: {},
       });
-      return DEV_STAFF_IDENTITY_ID;
+      return {
+        identityId: DEV_STAFF_IDENTITY_ID,
+        roles: ["owner"],
+        permissions: permissionsForRoles(["owner"]),
+      };
     }
 
     const issuer = process.env.STAFF_OIDC_ISSUER;
@@ -58,15 +126,38 @@ export class StaffAccess {
     });
     if (!binding || binding.deletedAt || binding.identity.deletedAt)
       throw new ForbiddenException({ code: "STAFF_ACCESS_DENIED" });
-    const roles = await this.db.staffRole.findMany({
+    const roleRows = await this.db.staffRole.findMany({
       where: { identityId: binding.identityId },
     });
-    if (
-      !roles.some(({ role }) =>
-        write ? role === "owner" || role === "admin" : true,
-      )
-    )
+    const roles = roleRows.map(({ role }) => role as StaffRole);
+    if (roles.length === 0)
       throw new ForbiddenException({ code: "STAFF_ACCESS_DENIED" });
-    return binding.identityId;
+    return {
+      identityId: binding.identityId,
+      roles,
+      permissions: permissionsForRoles(roles),
+    };
+  }
+
+  async authorize(
+    header: string | undefined,
+    requirement: boolean | StaffPermission = false,
+  ): Promise<string> {
+    const resolved = await this.resolveStaff(header);
+    if (requirement === false) {
+      return resolved.identityId;
+    }
+    if (requirement === true) {
+      if (
+        !resolved.roles.some((role) => role === "owner" || role === "admin")
+      ) {
+        throw new ForbiddenException({ code: "STAFF_ACCESS_DENIED" });
+      }
+      return resolved.identityId;
+    }
+    if (!resolved.permissions.includes(requirement)) {
+      throw new ForbiddenException({ code: "STAFF_ACCESS_DENIED" });
+    }
+    return resolved.identityId;
   }
 }

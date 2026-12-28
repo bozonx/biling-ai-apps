@@ -13,6 +13,7 @@ const loading = ref(false);
 
 const isGrantModalOpen = ref(false);
 const grantTargetAccount = ref<Record<string, any> | null>(null);
+const canWriteCustomers = computed(() => admin.can("customers:write"));
 
 const isCreateModalOpen = ref(false);
 const createSaving = ref(false);
@@ -142,6 +143,7 @@ async function submitCreateAccount() {
           </UButton>
         </form>
         <UButton
+          v-if="canWriteCustomers"
           color="primary"
           size="sm"
           icon="i-lucide-user-plus"
@@ -290,7 +292,7 @@ async function submitCreateAccount() {
               <td class="px-4 py-2 text-right whitespace-nowrap">
                 <div class="flex items-center justify-end gap-1">
                   <UButton
-                    v-if="acc.status !== 'deleted'"
+                    v-if="acc.status !== 'deleted' && canWriteCustomers"
                     color="primary"
                     variant="soft"
                     size="xs"

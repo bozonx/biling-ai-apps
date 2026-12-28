@@ -32,11 +32,26 @@ export const useAdminStore = defineStore("admin", () => {
   const error = ref("");
   const secret = ref("");
   const catalog = ref<Record<string, unknown[]>>({});
+  const staffMe = ref<{
+    identityId: string;
+    displayName: string | null;
+    roles: string[];
+    permissions: string[];
+  } | null>(null);
   const resolved = ref(false);
 
   const isAuthenticated = computed(
     () => Boolean(token.value) && Object.keys(catalog.value).length > 0,
   );
+
+  function can(permission: string): boolean {
+    if (staffMe.value === null) return true;
+    return staffMe.value.permissions.includes(permission);
+  }
+
+  function hasRole(role: string): boolean {
+    return staffMe.value?.roles.includes(role) ?? false;
+  }
 
   const pending = { fingerprint: "", key: "" };
 
@@ -65,31 +80,45 @@ export const useAdminStore = defineStore("admin", () => {
     try {
       const cat = (await request("catalog")) as Record<string, unknown[]>;
       try {
-        const rows = await $fetch<
-          {
-            productId: string;
-            modelId: string | null;
-            provider: string | null;
-            model: string | null;
-            _sum: {
-              creditsChargedMilli: string | null;
-              costNanos: string | null;
-            };
-            _count: number;
-            valueNanos: string | null;
-            marginNanos: string | null;
-          }[]
-        >("/api/v1/admin/margin", {
+        staffMe.value = await $fetch<{
+          identityId: string;
+          displayName: string | null;
+          roles: string[];
+          permissions: string[];
+        }>("/api/v1/admin/me", {
           headers: { Authorization: `Bearer ${token.value}` },
         });
-        cat.margin = rows.map((row) => ({
-          ...row,
-          creditsChargedMilli: row._sum.creditsChargedMilli ?? "0",
-          costNanos: row._sum.costNanos ?? "0",
-          requests: row._count,
-        }));
       } catch {
-        // margin is optional in some configurations or test environments
+        staffMe.value = null;
+      }
+      if (can("analytics:read")) {
+        try {
+          const rows = await $fetch<
+            {
+              productId: string;
+              modelId: string | null;
+              provider: string | null;
+              model: string | null;
+              _sum: {
+                creditsChargedMilli: string | null;
+                costNanos: string | null;
+              };
+              _count: number;
+              valueNanos: string | null;
+              marginNanos: string | null;
+            }[]
+          >("/api/v1/admin/margin", {
+            headers: { Authorization: `Bearer ${token.value}` },
+          });
+          cat.margin = rows.map((row) => ({
+            ...row,
+            creditsChargedMilli: row._sum.creditsChargedMilli ?? "0",
+            costNanos: row._sum.costNanos ?? "0",
+            requests: row._count,
+          }));
+        } catch {
+          // margin is optional in some configurations or test environments
+        }
       }
       catalog.value = cat;
       writeStoredToken(token.value);
@@ -100,6 +129,7 @@ export const useAdminStore = defineStore("admin", () => {
       writeStoredToken(null);
       token.value = "";
       catalog.value = {};
+      staffMe.value = null;
       return false;
     } finally {
       busy.value = false;
@@ -125,6 +155,7 @@ export const useAdminStore = defineStore("admin", () => {
     tokenInput.value = "";
     secret.value = "";
     catalog.value = {};
+    staffMe.value = null;
     error.value = "";
     writeStoredToken(null);
   }
@@ -668,6 +699,9 @@ export const useAdminStore = defineStore("admin", () => {
     error,
     secret,
     catalog,
+    staffMe,
+    can,
+    hasRole,
     resolved,
     devEnabled,
     isAuthenticated,

@@ -504,6 +504,21 @@ export class AdminController {
     return this.webhooks;
   }
 
+  @Get("me")
+  async me(@Headers("authorization") auth?: string) {
+    const resolved = await this.staff.resolveStaff(auth);
+    const identity = await this.db.identity.findUnique({
+      where: { id: resolved.identityId },
+      select: { displayName: true },
+    });
+    return {
+      identityId: resolved.identityId,
+      displayName: identity?.displayName ?? null,
+      roles: resolved.roles,
+      permissions: resolved.permissions,
+    };
+  }
+
   @Get("webhooks/deliveries")
   async listWebhookDeliveries(
     @Headers("authorization") auth: string | undefined,
@@ -512,7 +527,7 @@ export class AdminController {
     @Query("status") status?: string,
     @Query("limit") limitRaw?: string,
   ) {
-    await this.staff.authorize(auth, false);
+    await this.staff.authorize(auth, "integrations:read");
     const statusParsed = status
       ? z.enum(["pending", "delivered", "failed", "dead"]).safeParse(status)
       : null;
@@ -574,7 +589,10 @@ export class AdminController {
     @Headers("authorization") auth: string | undefined,
     @Param("id") endpointId: string,
   ) {
-    const actorIdentityId = await this.staff.authorize(auth, true);
+    const actorIdentityId = await this.staff.authorize(
+      auth,
+      "integrations:write",
+    );
     if (!id.safeParse(endpointId).success) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
@@ -648,7 +666,10 @@ export class AdminController {
     @Headers("authorization") auth: string | undefined,
     @Param("id") endpointId: string,
   ) {
-    const actorIdentityId = await this.staff.authorize(auth, true);
+    const actorIdentityId = await this.staff.authorize(
+      auth,
+      "integrations:write",
+    );
     if (!id.safeParse(endpointId).success) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
@@ -675,7 +696,10 @@ export class AdminController {
     @Headers("authorization") auth: string | undefined,
     @Param("id") deliveryId: string,
   ) {
-    const actorIdentityId = await this.staff.authorize(auth, true);
+    const actorIdentityId = await this.staff.authorize(
+      auth,
+      "integrations:write",
+    );
     if (!id.safeParse(deliveryId).success) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
@@ -697,7 +721,7 @@ export class AdminController {
     @Headers("authorization") auth: string | undefined,
     @Param("productId") productId: string,
   ) {
-    await this.staff.authorize(auth);
+    await this.staff.authorize(auth, "integrations:read");
     if (!id.safeParse(productId).success) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
@@ -712,7 +736,10 @@ export class AdminController {
     @Param("productId") productId: string,
     @Body() body: unknown,
   ) {
-    const actorIdentityId = await this.staff.authorize(auth, true);
+    const actorIdentityId = await this.staff.authorize(
+      auth,
+      "integrations:write",
+    );
     if (!id.safeParse(productId).success) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
@@ -745,7 +772,10 @@ export class AdminController {
     @Param("credId") credId: string,
     @Body() body: unknown,
   ) {
-    const actorIdentityId = await this.staff.authorize(auth, true);
+    const actorIdentityId = await this.staff.authorize(
+      auth,
+      "integrations:write",
+    );
     if (!id.safeParse(productId).success || !id.safeParse(credId).success) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
@@ -777,7 +807,7 @@ export class AdminController {
     @Param("productId") productId: string,
     @Param("credId") credId: string,
   ) {
-    await this.staff.authorize(auth, true);
+    await this.staff.authorize(auth, "integrations:write");
     if (!id.safeParse(productId).success || !id.safeParse(credId).success) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
@@ -795,7 +825,10 @@ export class AdminController {
     @Param("productId") productId: string,
     @Param("credId") credId: string,
   ) {
-    const actorIdentityId = await this.staff.authorize(auth, true);
+    const actorIdentityId = await this.staff.authorize(
+      auth,
+      "integrations:write",
+    );
     if (!id.safeParse(productId).success || !id.safeParse(credId).success) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
@@ -813,7 +846,7 @@ export class AdminController {
     @Headers("idempotency-key") key: string | undefined,
     @Body() body: unknown,
   ) {
-    const actor = await this.staff.authorize(auth, true);
+    const actor = await this.staff.authorize(auth, "customers:write");
     const input = z
       .object({
         productId: id,
@@ -830,7 +863,7 @@ export class AdminController {
   }
   @Get("margin")
   async margin(@Headers("authorization") auth?: string) {
-    await this.staff.authorize(auth);
+    await this.staff.authorize(auth, "analytics:read");
     const rows = await this.db.usageEvent.groupBy({
       by: ["productId", "modelId", "provider", "model", "creditRateVersionId"],
       _sum: { creditsChargedMilli: true, costNanos: true },
@@ -870,7 +903,7 @@ export class AdminController {
     @Query("status") status?: string,
     @Query("reviewFlag") reviewFlag?: string,
   ) {
-    await this.staff.authorize(auth);
+    await this.staff.authorize(auth, "customers:read");
     const search = q?.trim();
     const isUuid = search ? id.safeParse(search).success : false;
     const validStatus =
@@ -933,7 +966,7 @@ export class AdminController {
     @Headers("authorization") auth: string | undefined,
     @Body() body: unknown,
   ) {
-    const actorIdentityId = await this.staff.authorize(auth, true);
+    const actorIdentityId = await this.staff.authorize(auth, "customers:write");
     const parsed = z
       .object({
         email: z.string().trim().email().max(320).nullable().optional(),
@@ -995,7 +1028,7 @@ export class AdminController {
     @Headers("authorization") auth: string | undefined,
     @Param("id") accountId: string,
   ) {
-    await this.staff.authorize(auth);
+    await this.staff.authorize(auth, "customers:read");
     if (!id.safeParse(accountId).success) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
@@ -1049,7 +1082,7 @@ export class AdminController {
     @Param("id") accountId: string,
     @Body() body: unknown,
   ) {
-    const actorIdentityId = await this.staff.authorize(auth, true);
+    const actorIdentityId = await this.staff.authorize(auth, "customers:write");
     if (!id.safeParse(accountId).success) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
@@ -1136,7 +1169,7 @@ export class AdminController {
     @Headers("authorization") auth: string | undefined,
     @Param("id") accountId: string,
   ) {
-    const actorIdentityId = await this.staff.authorize(auth, true);
+    const actorIdentityId = await this.staff.authorize(auth, "customers:write");
     if (!id.safeParse(accountId).success) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
@@ -1198,7 +1231,7 @@ export class AdminController {
     @Param("id") accountId: string,
     @Body() body: unknown,
   ) {
-    const actorIdentityId = await this.staff.authorize(auth, true);
+    const actorIdentityId = await this.staff.authorize(auth, "customers:write");
     if (!id.safeParse(accountId).success) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
@@ -1321,7 +1354,7 @@ export class AdminController {
     @Param("id") accountId: string,
     @Param("grantId") grantId: string,
   ) {
-    const actorIdentityId = await this.staff.authorize(auth, true);
+    const actorIdentityId = await this.staff.authorize(auth, "customers:write");
     if (!id.safeParse(accountId).success || !id.safeParse(grantId).success) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
@@ -1365,7 +1398,7 @@ export class AdminController {
     @Param("id") accountId: string,
     @Body() body: unknown,
   ) {
-    const actorIdentityId = await this.staff.authorize(auth, true);
+    const actorIdentityId = await this.staff.authorize(auth, "customers:write");
     if (!id.safeParse(accountId).success) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
@@ -1437,7 +1470,7 @@ export class AdminController {
     @Param("id") accountId: string,
     @Param("overrideId") overrideId: string,
   ) {
-    const actorIdentityId = await this.staff.authorize(auth, true);
+    const actorIdentityId = await this.staff.authorize(auth, "customers:write");
     if (!id.safeParse(accountId).success || !id.safeParse(overrideId).success) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
@@ -1483,7 +1516,7 @@ export class AdminController {
     @Param("id") accountId: string,
     @Body() body: unknown,
   ) {
-    const actorIdentityId = await this.staff.authorize(auth, true);
+    const actorIdentityId = await this.staff.authorize(auth, "customers:write");
     if (!id.safeParse(accountId).success) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
@@ -1550,7 +1583,7 @@ export class AdminController {
     @Param("id") accountId: string,
     @Param("overrideId") overrideId: string,
   ) {
-    const actorIdentityId = await this.staff.authorize(auth, true);
+    const actorIdentityId = await this.staff.authorize(auth, "customers:write");
     if (!id.safeParse(accountId).success || !id.safeParse(overrideId).success) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
@@ -1582,7 +1615,7 @@ export class AdminController {
 
   @Get("audit")
   async audit(@Headers("authorization") auth?: string) {
-    await this.staff.authorize(auth);
+    await this.staff.authorize(auth, "audit:read");
     const rows = await this.db.adminAuditLog.findMany({
       take: 200,
       orderBy: { createdAt: "desc" },
@@ -1595,7 +1628,7 @@ export class AdminController {
     @Headers("authorization") auth?: string,
     @Query("q") q?: string,
   ) {
-    await this.staff.authorize(auth);
+    await this.staff.authorize(auth, "staff:read");
     const search = q?.trim() || "";
     const isUuid =
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
@@ -1641,7 +1674,7 @@ export class AdminController {
     @Headers("authorization") auth: string | undefined,
     @Param("id") staffId: string,
   ) {
-    await this.staff.authorize(auth);
+    await this.staff.authorize(auth, "staff:read");
     const parsedId = id.safeParse(staffId);
     if (!parsedId.success) {
       throw new BadRequestException({ code: "INVALID_STAFF_ID" });
@@ -1673,7 +1706,7 @@ export class AdminController {
     @Param("id") staffId: string,
     @Body() body: unknown,
   ) {
-    const actorIdentityId = await this.staff.authorize(auth, true);
+    const actorIdentityId = await this.staff.authorize(auth, "staff:manage");
     const parsedId = id.safeParse(staffId);
     if (!parsedId.success) {
       throw new BadRequestException({ code: "INVALID_STAFF_ID" });
@@ -1682,7 +1715,7 @@ export class AdminController {
       .object({
         displayName: z.string().trim().max(120).nullable().optional(),
         roles: z
-          .array(z.enum(["owner", "admin", "support", "viewer"]))
+          .array(z.enum(["owner", "admin", "analyst", "support", "viewer"]))
           .min(1)
           .optional(),
       })
@@ -1753,7 +1786,7 @@ export class AdminController {
 
   @Get("usage")
   async usage(@Headers("authorization") auth?: string) {
-    await this.staff.authorize(auth);
+    await this.staff.authorize(auth, "analytics:read");
     const rows = await this.db.usageEvent.findMany({
       take: 100,
       orderBy: { occurredAt: "desc" },
@@ -1763,7 +1796,7 @@ export class AdminController {
 
   @Get("catalog")
   async catalog(@Headers("authorization") auth?: string) {
-    await this.staff.authorize(auth);
+    await this.staff.authorize(auth, "catalog:read");
     const [
       products,
       features,

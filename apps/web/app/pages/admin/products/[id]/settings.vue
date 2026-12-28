@@ -3,7 +3,7 @@ definePageMeta({ layout: "admin" });
 
 const { t, te } = useI18n();
 const admin = useAdminStore();
-const { product } = useAdminProduct();
+const { product, productModalScope, productRates } = useAdminProduct();
 
 useHead({
   title: () =>
@@ -467,6 +467,15 @@ async function submitEditDisplay() {
           </span>
         </AppSettingRow>
       </AppSection>
+
+      <AdminDataTable
+        section="rates"
+        :rows="productRates"
+        :hide-columns="['id', 'productId']"
+        :default-values="{ productId: product.id }"
+        :locked-fields="['productId']"
+        :scope="productModalScope"
+      />
 
       <!-- Modals -->
       <UModal

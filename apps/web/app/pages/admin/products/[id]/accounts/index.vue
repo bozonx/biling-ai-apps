@@ -15,6 +15,15 @@ useHead({
 const searchQuery = ref("");
 const accounts = ref<Array<Record<string, any>>>([]);
 const loading = ref(false);
+const canWriteCustomers = computed(() => admin.can("customers:write"));
+
+const isGrantModalOpen = ref(false);
+const grantTargetAccount = ref<Record<string, any> | null>(null);
+
+function openGrantModal(acc: Record<string, any>) {
+  grantTargetAccount.value = acc;
+  isGrantModalOpen.value = true;
+}
 
 async function loadAccounts() {
   if (!admin.isAuthenticated) return;
@@ -92,7 +101,7 @@ function findProductWallet(acc: Record<string, any>) {
       </form>
     </div>
 
-    <UCard :ui="{ body: 'p-0 overflow-x-auto' }">
+    <UCard v-if="product" :ui="{ body: 'p-0 overflow-x-auto' }">
       <template #header>
         <div class="flex items-center justify-between gap-4">
           <div class="flex items-center gap-2">
@@ -138,11 +147,14 @@ function findProductWallet(acc: Record<string, any>) {
               <th class="px-4 py-3 whitespace-nowrap">
                 {{ t("admin.fields.createdAt") }}
               </th>
+              <th class="px-4 py-3 text-right whitespace-nowrap">
+                {{ t("admin.actionsColumn") }}
+              </th>
             </tr>
           </thead>
           <tbody class="divide-y divide-default">
             <tr v-if="productAccounts.length === 0">
-              <td colspan="6" class="px-4 py-8 text-center text-muted text-sm">
+              <td colspan="7" class="px-4 py-8 text-center text-muted text-sm">
                 {{ t("common.noData") }}
               </td>
             </tr>
@@ -154,7 +166,7 @@ function findProductWallet(acc: Record<string, any>) {
             >
               <td class="px-4 py-2.5 font-mono text-xs whitespace-nowrap">
                 <NuxtLink
-                  :to="`/admin/accounts/${acc.id}`"
+                  :to="`/admin/products/${product.id}/accounts/${acc.id}`"
                   class="inline-flex items-center gap-1 text-primary hover:underline font-medium"
                 >
                   <span>{{ String(acc.id).slice(0, 8) }}...</span>
@@ -202,10 +214,41 @@ function findProductWallet(acc: Record<string, any>) {
                   :value="String(acc.createdAt)"
                 />
               </td>
+              <td class="px-4 py-2 text-right whitespace-nowrap">
+                <div class="inline-flex items-center justify-end gap-1">
+                  <UButton
+                    v-if="acc.status !== 'deleted' && canWriteCustomers"
+                    color="primary"
+                    variant="soft"
+                    size="xs"
+                    icon="i-lucide-coins"
+                    @click="openGrantModal(acc)"
+                  >
+                    {{ t("admin.accounts.grantCredits") }}
+                  </UButton>
+                  <UButton
+                    :to="`/admin/products/${product.id}/accounts/${acc.id}`"
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    icon="i-lucide-arrow-right"
+                    :title="t('common.moreInfo')"
+                  />
+                </div>
+              </td>
             </tr>
           </tbody>
         </table>
       </div>
     </UCard>
+
+    <AdminGrantCreditsModal
+      v-if="grantTargetAccount && product"
+      v-model:open="isGrantModalOpen"
+      :account-id="grantTargetAccount.id"
+      :account-label="grantTargetAccount.email || grantTargetAccount.id"
+      :locked-product-id="String(product.id)"
+      @success="loadAccounts"
+    />
   </div>
 </template>

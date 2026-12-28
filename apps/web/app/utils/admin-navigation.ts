@@ -4,6 +4,7 @@ export interface AdminNavItem {
   icon: string;
   sectionKey?: string;
   exact?: boolean;
+  permission?: string;
 }
 
 export interface AdminNavGroup {
@@ -17,6 +18,7 @@ export interface ProductNavItem {
   segment: string;
   icon: string;
   exact?: boolean;
+  permission?: string;
 }
 
 export interface ProductNavGroup {
@@ -41,6 +43,7 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
         to: "/admin/margins",
         icon: "i-lucide-trending-up",
         sectionKey: "margin",
+        permission: "analytics:read",
       },
     ],
   },
@@ -51,14 +54,15 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
       {
         labelKey: "admin.nav.plans",
         to: "/admin/plans",
-        icon: "i-lucide-layers",
-        sectionKey: "plans",
+        icon: "i-lucide-boxes",
+        permission: "catalog:read",
       },
       {
         labelKey: "admin.nav.models",
         to: "/admin/models",
         icon: "i-lucide-cpu",
         sectionKey: "aiModels",
+        permission: "catalog:read",
       },
     ],
   },
@@ -70,6 +74,7 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
         labelKey: "admin.nav.accounts",
         to: "/admin/accounts",
         icon: "i-lucide-user",
+        permission: "customers:read",
       },
     ],
   },
@@ -82,16 +87,19 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
         to: "/admin/tasks",
         icon: "i-lucide-check-square",
         sectionKey: "tasks",
+        permission: "customers:write",
       },
       {
         labelKey: "admin.nav.staff",
         to: "/admin/staff",
         icon: "i-lucide-shield-check",
+        permission: "staff:read",
       },
       {
         labelKey: "admin.nav.audit",
         to: "/admin/audit",
         icon: "i-lucide-scroll-text",
+        permission: "audit:read",
       },
     ],
   },
@@ -107,11 +115,13 @@ export const ADMIN_PRODUCT_NAVIGATION: ProductNavGroup[] = [
         segment: "",
         icon: "i-lucide-layout-dashboard",
         exact: true,
+        permission: "catalog:read",
       },
       {
         labelKey: "admin.nav.product.analytics",
         segment: "analytics",
         icon: "i-lucide-trending-up",
+        permission: "analytics:read",
       },
     ],
   },
@@ -123,16 +133,19 @@ export const ADMIN_PRODUCT_NAVIGATION: ProductNavGroup[] = [
         labelKey: "admin.nav.product.features",
         segment: "features",
         icon: "i-lucide-tags",
+        permission: "catalog:read",
       },
       {
         labelKey: "admin.nav.product.plans",
         segment: "plans",
         icon: "i-lucide-layers",
+        permission: "catalog:read",
       },
       {
         labelKey: "admin.nav.product.models",
         segment: "models",
         icon: "i-lucide-cpu",
+        permission: "catalog:read",
       },
     ],
   },
@@ -144,11 +157,13 @@ export const ADMIN_PRODUCT_NAVIGATION: ProductNavGroup[] = [
         labelKey: "admin.nav.product.limits",
         segment: "limits",
         icon: "i-lucide-gauge",
+        permission: "catalog:read",
       },
       {
         labelKey: "admin.nav.product.accounts",
         segment: "accounts",
         icon: "i-lucide-users",
+        permission: "customers:read",
       },
     ],
   },
@@ -160,15 +175,31 @@ export const ADMIN_PRODUCT_NAVIGATION: ProductNavGroup[] = [
         labelKey: "admin.nav.product.integrations",
         segment: "integrations",
         icon: "i-lucide-key-round",
+        permission: "integrations:read",
       },
       {
         labelKey: "admin.nav.product.settings",
         segment: "settings",
         icon: "i-lucide-settings",
+        permission: "catalog:write",
       },
     ],
   },
 ];
+
+export function filterNavGroups(
+  groups: AdminNavGroup[],
+  can: (permission: string) => boolean,
+): AdminNavGroup[] {
+  return groups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter(
+        (item) => !item.permission || can(item.permission),
+      ),
+    }))
+    .filter((group) => group.items.length > 0);
+}
 
 export function extractProductIdFromPath(path: string): string | null {
   const match = path.match(/^\/admin\/products\/([^/]+)/);
@@ -189,6 +220,7 @@ export function getProductNavigation(productId: string): AdminNavGroup[] {
       to: productNavPath(productId, item.segment),
       icon: item.icon,
       exact: item.exact,
+      permission: item.permission,
     })),
   }));
 }
@@ -244,13 +276,7 @@ export function findAdminNavItem(path: string): {
     return findProductNavItem(path, productId);
   }
 
-  if (
-    path === "/admin/products" ||
-    path === "/admin/products/" ||
-    path.startsWith("/admin/pricing") ||
-    path.startsWith("/admin/keys") ||
-    path.startsWith("/admin/economy")
-  ) {
+  if (path === "/admin/products" || path === "/admin/products/") {
     return {
       group: {
         labelKey: "admin.nav.groups.products",
@@ -293,11 +319,7 @@ export function isAdminNavActive(
     return normalizedCurrent === normalizedTarget;
   }
   if (normalizedTarget === "/admin/products") {
-    return (
-      normalizedCurrent === "/admin/products" ||
-      normalizedCurrent.startsWith("/admin/pricing") ||
-      normalizedCurrent.startsWith("/admin/keys")
-    );
+    return normalizedCurrent === "/admin/products";
   }
   return (
     normalizedCurrent === normalizedTarget ||
