@@ -40,6 +40,10 @@ const props = withDefaults(
   },
 );
 
+const emit = defineEmits<{
+  "webhook-tested": [];
+}>();
+
 const { t, te, locale } = useI18n();
 const admin = useAdminStore();
 
@@ -321,6 +325,7 @@ async function triggerTestWebhook(row: unknown) {
       description: result.lastError ?? undefined,
     };
   }
+  emit("webhook-tested");
 }
 
 async function confirmRevokeKey() {
@@ -988,6 +993,7 @@ async function confirmDelete() {
                     size="xs"
                     icon="i-lucide-send"
                     :title="t('admin.lifecycle.sendTestWebhook')"
+                    :disabled="(row as Record<string, any>)?.status !== 'active'"
                     :loading="admin.busy"
                     @click="triggerTestWebhook(row)"
                   >

@@ -178,6 +178,7 @@
     "WEBHOOK_DESTINATION_BLOCKED": "Webhook destination is blocked by security policy.",
     "WEBHOOK_ENDPOINT_HAS_DELIVERIES": "Cannot delete a webhook endpoint that has delivery history. Disable it instead.",
     "WEBHOOK_ENDPOINT_NOT_FOUND": "Webhook endpoint not found.",
+    "WEBHOOK_ENDPOINT_DISABLED": "Cannot send a test webhook to a disabled endpoint.",
     "WEBHOOK_DELIVERY_NOT_FOUND": "Webhook delivery record not found.",
     "WEBHOOK_DELIVERY_NOT_RETRYABLE": "Only failed or dead deliveries can be retried.",
     "WEBHOOKS_SERVICE_UNAVAILABLE": "Webhook delivery service is unavailable.",
@@ -601,7 +602,14 @@
       "deliveryStatus": "Status",
       "attempts": "Attempts",
       "lastError": "Last error",
-      "retryDelivery": "Retry"
+      "retryDelivery": "Retry",
+      "endpointDisabled": "Endpoint disabled",
+      "statuses": {
+        "pending": "Pending",
+        "delivered": "Delivered",
+        "failed": "Failed",
+        "dead": "Dead"
+      }
     },
     "accounts": {
       "info": "Customer billing accounts: inspect product wallets, credit operation history, and grant manual credits.",

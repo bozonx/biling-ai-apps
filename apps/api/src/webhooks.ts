@@ -156,12 +156,16 @@ export class WebhookOutboxService {
   }> {
     const endpoint = await this.db.productWebhookEndpoint.findUnique({
       where: { id: endpointId },
-      select: { id: true, productId: true },
+      select: { id: true, productId: true, status: true },
     });
     if (!endpoint) {
       throw new NotFoundException({ code: "WEBHOOK_ENDPOINT_NOT_FOUND" });
     }
+    if (endpoint.status !== "active") {
+      throw new ConflictException({ code: "WEBHOOK_ENDPOINT_DISABLED" });
+    }
 
+    const now = deps?.now?.() ?? new Date();
     const { event, delivery } = await this.db.$transaction(async (tx) => {
       const createdEvent = await tx.outboxEvent.create({
         data: {
@@ -176,6 +180,7 @@ export class WebhookOutboxService {
           eventId: createdEvent.id,
           endpointId: endpoint.id,
           status: "pending",
+          nextAttemptAt: new Date(now.getTime() + WEBHOOK_CLAIM_LEASE_MS),
         },
         select: { id: true },
       });

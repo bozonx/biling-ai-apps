@@ -1572,6 +1572,15 @@ export class AdminController {
             },
           },
         });
+        await this.webhooks?.enqueueEvent(tx, {
+          productId: override.productId,
+          type: "entitlements.changed",
+          data: {
+            accountId,
+            source: "limitOverride.create",
+            overrideId: override.id,
+          },
+        });
         return override;
       }),
     );
@@ -1606,6 +1615,15 @@ export class AdminController {
             targetId: overrideId,
             before: { revokedAt: existing.revokedAt },
             after: { revokedAt: updated.revokedAt },
+          },
+        });
+        await this.webhooks?.enqueueEvent(tx, {
+          productId: existing.productId,
+          type: "entitlements.changed",
+          data: {
+            accountId,
+            source: "limitOverride.revoke",
+            overrideId,
           },
         });
         return updated;

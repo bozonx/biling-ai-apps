@@ -591,4 +591,70 @@ describe("WebhookOutboxService", () => {
       },
     });
   });
+
+  test("enqueueAndDeliverTest rejects disabled endpoints", async () => {
+    const db = {
+      productWebhookEndpoint: {
+        findUnique: async () => ({
+          id: endpointId,
+          productId,
+          status: "disabled",
+        }),
+      },
+    } as unknown as Database;
+
+    const service = new WebhookOutboxService(db);
+    await expect(
+      service.enqueueAndDeliverTest(endpointId),
+    ).rejects.toMatchObject({
+      response: { code: "WEBHOOK_ENDPOINT_DISABLED" },
+    });
+  });
+
+  test("enqueueAndDeliverTest sets claim lease on created delivery", async () => {
+    const now = new Date("2026-12-28T12:00:00.000Z");
+    let createdDeliveryData: Record<string, unknown> | undefined;
+    const db = {
+      productWebhookEndpoint: {
+        findUnique: async () => ({
+          id: endpointId,
+          productId,
+          status: "active",
+        }),
+      },
+      $transaction: async (
+        fn: (tx: Record<string, unknown>) => Promise<unknown>,
+      ) =>
+        fn({
+          outboxEvent: {
+            create: async () => ({ id: eventId }),
+          },
+          outboxDelivery: {
+            create: async (args: { data: Record<string, unknown> }) => {
+              createdDeliveryData = args.data;
+              return { id: deliveryId };
+            },
+          },
+        }),
+      outboxDelivery: {
+        findUnique: async () => ({ status: "delivered", lastError: null }),
+      },
+    } as unknown as Database;
+
+    const service = new WebhookOutboxService(db);
+    service.deliverOne = async () => {};
+    const result = await service.enqueueAndDeliverTest(endpointId, {
+      now: () => now,
+    });
+    expect(result).toEqual({
+      eventId,
+      deliveryId,
+      status: "delivered",
+      lastError: null,
+    });
+    expect(createdDeliveryData?.nextAttemptAt).toBeInstanceOf(Date);
+    expect(
+      (createdDeliveryData?.nextAttemptAt as Date).getTime(),
+    ).toBeGreaterThan(now.getTime());
+  });
 });

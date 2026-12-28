@@ -178,6 +178,7 @@
     "WEBHOOK_DESTINATION_BLOCKED": "Назначение вебхука заблокировано политикой безопасности.",
     "WEBHOOK_ENDPOINT_HAS_DELIVERIES": "Нельзя удалить вебхук с историей доставок. Отключите его вместо удаления.",
     "WEBHOOK_ENDPOINT_NOT_FOUND": "Вебхук-эндпоинт не найден.",
+    "WEBHOOK_ENDPOINT_DISABLED": "Нельзя отправить тест на отключённый вебхук-эндпоинт.",
     "WEBHOOK_DELIVERY_NOT_FOUND": "Запись о доставке вебхука не найдена.",
     "WEBHOOK_DELIVERY_NOT_RETRYABLE": "Повторить можно только доставку со статусом failed или dead.",
     "WEBHOOKS_SERVICE_UNAVAILABLE": "Сервис доставки вебхуков недоступен.",
@@ -601,7 +602,14 @@
       "deliveryStatus": "Статус",
       "attempts": "Попытки",
       "lastError": "Последняя ошибка",
-      "retryDelivery": "Повторить"
+      "retryDelivery": "Повторить",
+      "endpointDisabled": "Эндпоинт отключён",
+      "statuses": {
+        "pending": "В очереди",
+        "delivered": "Доставлен",
+        "failed": "Ошибка",
+        "dead": "Отклонён"
+      }
     },
     "accounts": {
       "info": "Список биллинг-аккаунтов клиентов: просмотр кошельков по продуктам, история кредитных операций и ручное начисление кредитов.",

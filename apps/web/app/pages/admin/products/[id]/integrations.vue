@@ -1,7 +1,7 @@
 <script setup lang="ts">
 definePageMeta({ layout: "admin" });
 
-const { t, locale } = useI18n();
+const { t, te, locale } = useI18n();
 const admin = useAdminStore();
 const {
   product,
@@ -56,6 +56,21 @@ function formatDate(value: unknown): string {
   return new Date(String(value)).toLocaleString(locale.value);
 }
 
+function formatDeliveryStatus(status: unknown): string {
+  const key = `admin.webhooks.statuses.${String(status)}`;
+  return te(key) ? t(key) : String(status ?? "—");
+}
+
+function formatDeliveryError(error: unknown): string {
+  if (!error) return "—";
+  const text = String(error);
+  if (text === "Endpoint disabled") {
+    return t("admin.webhooks.endpointDisabled");
+  }
+  const errorKey = `errors.${text}`;
+  return te(errorKey) ? t(errorKey) : text;
+}
+
 watch(
   () => [admin.isAuthenticated, product.value?.id],
   () => {
@@ -86,6 +101,7 @@ watch(
         :default-values="{ productId: product.id }"
         :locked-fields="['productId']"
         :scope="productModalScope"
+        @webhook-tested="loadDeliveries"
       />
 
       <UCard :ui="{ body: 'p-0 overflow-x-auto' }">
@@ -160,14 +176,14 @@ watch(
                     variant="subtle"
                     size="xs"
                   >
-                    {{ d.status }}
+                    {{ formatDeliveryStatus(d.status) }}
                   </UBadge>
                 </td>
                 <td class="px-4 py-2.5 text-xs font-mono">
                   {{ d.attempts ?? 0 }}
                 </td>
                 <td class="px-4 py-2.5 text-xs text-muted max-w-xs truncate">
-                  {{ d.lastError || "—" }}
+                  {{ formatDeliveryError(d.lastError) }}
                 </td>
                 <td class="px-4 py-2.5 text-xs whitespace-nowrap">
                   {{ formatDate(d.createdAt) }}
