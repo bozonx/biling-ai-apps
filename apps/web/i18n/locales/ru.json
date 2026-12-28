@@ -248,13 +248,33 @@
       "staff": "Сотрудники",
       "audit": "Журнал аудита",
       "settings": "Настройки",
+      "backToGlobal": "Общая админка",
+      "allProducts": "Все продукты",
       "groups": {
         "analytics": "Аналитика",
-        "catalog": "Каталог и тарифы",
+        "products": "Продукты",
+        "catalog": "Общий каталог",
         "ai": "Модели ИИ",
         "customers": "Клиенты",
         "operations": "Управление",
         "system": "Система"
+      },
+      "productGroups": {
+        "overview": "Обзор",
+        "economy": "Экономика и тарифы",
+        "access": "Доступ и клиенты",
+        "integration": "Интеграция"
+      },
+      "product": {
+        "summary": "Сводка",
+        "analytics": "Маржа и расход",
+        "features": "Фичи и цены",
+        "plans": "Тарифы",
+        "models": "Модели ИИ и наценки",
+        "limits": "Лимиты и квоты",
+        "accounts": "Клиенты",
+        "integrations": "Ключи и вебхуки",
+        "settings": "Настройки продукта"
       },
       "models": "Модели ИИ"
     },
@@ -904,6 +924,7 @@
     "filterByProduct": "Фильтр по продукту",
     "allProducts": "Все продукты",
     "productDetail": {
+      "general": "Основные",
       "backToProducts": "К списку продуктов",
       "switchProduct": "Выбрать другой продукт",
       "settings": "Параметры продукта",

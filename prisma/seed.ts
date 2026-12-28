@@ -1237,32 +1237,62 @@ async function seedDemoUsageEvents(
     },
   ];
 
-  for (const s of samples) {
-    if (!s.route) continue;
-    await db.usageEvent.upsert({
-      where: { id: s.id },
-      create: {
-        id: s.id,
-        accountId: s.accountId,
+  const dayMs = 86_400_000;
+  const todayUtc = Math.floor(now / dayMs) * dayMs;
+  const dailyRequests = [2, 3, 4, 3, 3, 1, 1];
+  const history = [];
+  for (let daysAgo = 0; daysAgo < 30; daysAgo++) {
+    const dayStart = todayUtc - daysAgo * dayMs;
+    const requestCount = dailyRequests[daysAgo % dailyRequests.length]!;
+    for (let request = 0; request < requestCount; request++) {
+      const sample = samples[(daysAgo + request) % samples.length]!;
+      const size = BigInt(1 + ((daysAgo * 7 + request * 3) % 10));
+      const costNanos = sample.costNanos * size;
+      const multiplierBps = costNanos >= 100_000_000n ? 13_500n : 15_000n;
+      const nanoBpsPerMilliCredit = 10_000n * 10_000n;
+      const sequence = daysAgo * dailyRequests.length + request;
+      const idSuffix = sequence.toString(16).padStart(12, "0");
+      const timestamp = dayStart + (request + 1) * 3_600_000;
+      history.push({
+        ...sample,
+        id: `0193a000-0001-7000-8000-${idSuffix}`,
+        inputTokens: sample.inputTokens * size,
+        outputTokens: sample.outputTokens * size,
+        costNanos,
+        creditsChargedMilli:
+          (costNanos * multiplierBps + nanoBpsPerMilliCredit - 1n) /
+          nanoBpsPerMilliCredit,
+        offsetMs: now - Math.min(now, timestamp),
+      });
+    }
+  }
+
+  const events = [...samples, ...history].flatMap((sample) => {
+    if (!sample.route) return [];
+    return [
+      {
+        id: sample.id,
+        accountId: sample.accountId,
         productId,
-        featureId: s.featureId,
-        modelId: s.route.id,
-        provider: s.route.provider,
-        model: s.route.model,
-        inputTokens: s.inputTokens,
-        outputTokens: s.outputTokens,
-        costNanos: s.costNanos,
+        featureId: sample.featureId,
+        modelId: sample.route.id,
+        provider: sample.route.provider,
+        model: sample.route.model,
+        inputTokens: sample.inputTokens,
+        outputTokens: sample.outputTokens,
+        costNanos: sample.costNanos,
         costSource: "route_price",
         creditRateVersionId,
         markupPolicyVersionId: DEMO_MARKUP_ID,
-        creditsChargedMilli: s.creditsChargedMilli,
-        status: "ok",
-        idempotencyKey: `seed:demo:usage:${s.id}`,
-        occurredAt: new Date(now - s.offsetMs),
+        creditsChargedMilli: sample.creditsChargedMilli,
+        status: "ok" as const,
+        idempotencyKey: `seed:demo:usage:${sample.id}`,
+        occurredAt: new Date(now - sample.offsetMs),
       },
-      update: {},
-    });
-  }
+    ];
+  });
+
+  await db.usageEvent.createMany({ data: events, skipDuplicates: true });
 }
 
 async function grantOnce(

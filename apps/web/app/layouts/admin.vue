@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import {
   ADMIN_NAVIGATION,
+  extractProductIdFromPath,
   findAdminNavItem,
+  getProductNavigation,
   isAdminNavActive,
+  productNavPath,
+  switchProductPath,
 } from "~/utils/admin-navigation";
 
 const { t } = useI18n();
 const route = useRoute();
+const router = useRouter();
 const admin = useAdminStore();
 
 const mobileMenuOpen = ref(false);
@@ -21,6 +26,45 @@ watch(
 onMounted(() => {
   void admin.resolve();
 });
+
+const products = computed(
+  () =>
+    (admin.catalog.products as Array<Record<string, any>> | undefined) ?? [],
+);
+
+const activeProductId = computed(() => extractProductIdFromPath(route.path));
+
+const activeProduct = computed(() => {
+  if (!activeProductId.value) return null;
+  return (
+    products.value.find(
+      (p) => p.id === activeProductId.value || p.code === activeProductId.value,
+    ) ?? null
+  );
+});
+
+const productSelectOptions = computed(() =>
+  products.value.map((p) => ({
+    label: `${p.name} (${p.code})`,
+    value: String(p.id),
+  })),
+);
+
+const selectedProductModel = computed({
+  get: () => String(activeProduct.value?.id ?? activeProductId.value ?? ""),
+  set: (newId: string) => {
+    if (newId && newId !== activeProduct.value?.id) {
+      void router.push(switchProductPath(route.path, newId));
+    }
+  },
+});
+
+const productNavigation = computed(() =>
+  activeProductId.value ? getProductNavigation(activeProductId.value) : [],
+);
+
+const analyticsGroup = computed(() => ADMIN_NAVIGATION[0]);
+const restGlobalGroups = computed(() => ADMIN_NAVIGATION.slice(1));
 
 const current = computed(() => findAdminNavItem(route.path));
 
@@ -133,7 +177,7 @@ const userMenuItems = computed(() => [
       </div>
     </div>
 
-    <!-- Authenticated Admin Interface with Left Sidebar (like Blogger Dog) -->
+    <!-- Authenticated Admin Interface with Left Sidebar -->
     <div v-else class="min-h-screen bg-default">
       <!-- Fixed Header -->
       <header
@@ -158,8 +202,14 @@ const userMenuItems = computed(() => [
           </NuxtLink>
 
           <span
-            v-if="current"
-            class="text-xs text-muted hidden sm:inline border-l border-default pl-3 ml-1"
+            v-if="activeProduct && current"
+            class="text-xs text-muted hidden sm:inline border-l border-default pl-3 ml-1 truncate"
+          >
+            {{ activeProduct.name }} · {{ t(current.item.labelKey) }}
+          </span>
+          <span
+            v-else-if="current"
+            class="text-xs text-muted hidden sm:inline border-l border-default pl-3 ml-1 truncate"
           >
             {{ t(current.group.labelKey) }} · {{ t(current.item.labelKey) }}
           </span>
@@ -204,7 +254,7 @@ const userMenuItems = computed(() => [
         @click="mobileMenuOpen = false"
       />
 
-      <!-- Left Sidebar (Fixed rail like Blogger Dog) -->
+      <!-- Left Sidebar -->
       <aside
         class="fixed inset-y-0 left-0 z-10 w-60 pt-14 border-r border-default bg-default overflow-y-auto transition-transform duration-200 md:translate-x-0"
         :class="
@@ -213,8 +263,28 @@ const userMenuItems = computed(() => [
             : '-translate-x-full md:translate-x-0'
         "
       >
-        <nav class="p-3 space-y-5">
-          <div v-for="group in ADMIN_NAVIGATION" :key="group.labelKey">
+        <!-- Product Workspace Navigation -->
+        <nav v-if="activeProductId" class="p-3 space-y-5">
+          <div class="space-y-2 pb-3 border-b border-default">
+            <NuxtLink
+              to="/admin"
+              class="flex items-center gap-2 px-2 py-1.5 text-xs font-medium text-muted hover:text-default rounded-md hover:bg-muted/50 transition-colors"
+            >
+              <UIcon name="i-lucide-arrow-left" class="size-3.5 shrink-0" />
+              <span class="truncate">{{ t("admin.nav.backToGlobal") }}</span>
+            </NuxtLink>
+
+            <USelect
+              v-if="productSelectOptions.length > 0"
+              v-model="selectedProductModel"
+              :items="productSelectOptions"
+              size="sm"
+              class="w-full"
+              :aria-label="t('admin.productDetail.switchProduct')"
+            />
+          </div>
+
+          <div v-for="group in productNavigation" :key="group.labelKey">
             <div
               class="flex items-center gap-2 px-2 pb-1.5 text-xs font-semibold uppercase tracking-wider text-muted"
             >
@@ -229,7 +299,125 @@ const userMenuItems = computed(() => [
                 :to="item.to"
                 class="flex items-center gap-2 px-2.5 py-1.5 text-sm rounded-md transition-colors"
                 :class="
-                  isAdminNavActive(route.path, item.to)
+                  isAdminNavActive(route.path, item.to, item.exact)
+                    ? 'bg-muted text-default font-medium'
+                    : 'text-muted hover:bg-muted/50 hover:text-default'
+                "
+              >
+                <UIcon :name="item.icon" class="size-4 shrink-0" />
+                <span class="truncate">{{ t(item.labelKey) }}</span>
+              </NuxtLink>
+            </div>
+          </div>
+        </nav>
+
+        <!-- Global Platform Navigation -->
+        <nav v-else class="p-3 space-y-5">
+          <!-- Analytics group -->
+          <div v-if="analyticsGroup">
+            <div
+              class="flex items-center gap-2 px-2 pb-1.5 text-xs font-semibold uppercase tracking-wider text-muted"
+            >
+              <UIcon :name="analyticsGroup.icon" class="size-3.5" />
+              <span>{{ t(analyticsGroup.labelKey) }}</span>
+            </div>
+
+            <div class="space-y-0.5">
+              <NuxtLink
+                v-for="item in analyticsGroup.items"
+                :key="item.to"
+                :to="item.to"
+                class="flex items-center gap-2 px-2.5 py-1.5 text-sm rounded-md transition-colors"
+                :class="
+                  isAdminNavActive(route.path, item.to, item.exact)
+                    ? 'bg-muted text-default font-medium'
+                    : 'text-muted hover:bg-muted/50 hover:text-default'
+                "
+              >
+                <UIcon :name="item.icon" class="size-4 shrink-0" />
+                <span class="truncate">{{ t(item.labelKey) }}</span>
+
+                <UBadge
+                  v-if="sectionCount(item.sectionKey) !== null"
+                  color="neutral"
+                  variant="subtle"
+                  size="xs"
+                  class="ml-auto"
+                >
+                  {{ sectionCount(item.sectionKey) }}
+                </UBadge>
+              </NuxtLink>
+            </div>
+          </div>
+
+          <!-- Products list directly in global menu -->
+          <div>
+            <div
+              class="flex items-center gap-2 px-2 pb-1.5 text-xs font-semibold uppercase tracking-wider text-muted"
+            >
+              <UIcon name="i-lucide-package" class="size-3.5" />
+              <span>{{ t("admin.nav.groups.products") }}</span>
+            </div>
+
+            <div class="space-y-0.5">
+              <NuxtLink
+                v-for="prod in products"
+                :key="prod.id"
+                :to="productNavPath(String(prod.id), '')"
+                class="flex items-center gap-2 px-2.5 py-1.5 text-sm rounded-md transition-colors text-muted hover:bg-muted/50 hover:text-default"
+              >
+                <span
+                  class="size-2 rounded-full shrink-0"
+                  :class="
+                    prod.status === 'active'
+                      ? 'bg-emerald-500'
+                      : 'bg-neutral-400'
+                  "
+                />
+                <span class="truncate">{{ prod.name }}</span>
+              </NuxtLink>
+
+              <NuxtLink
+                to="/admin/products"
+                class="flex items-center gap-2 px-2.5 py-1.5 text-sm rounded-md transition-colors"
+                :class="
+                  isAdminNavActive(route.path, '/admin/products')
+                    ? 'bg-muted text-default font-medium'
+                    : 'text-muted hover:bg-muted/50 hover:text-default'
+                "
+              >
+                <UIcon name="i-lucide-boxes" class="size-4 shrink-0" />
+                <span class="truncate">{{ t("admin.nav.allProducts") }}</span>
+                <UBadge
+                  v-if="sectionCount('products') !== null"
+                  color="neutral"
+                  variant="subtle"
+                  size="xs"
+                  class="ml-auto"
+                >
+                  {{ sectionCount("products") }}
+                </UBadge>
+              </NuxtLink>
+            </div>
+          </div>
+
+          <!-- Remaining global groups -->
+          <div v-for="group in restGlobalGroups" :key="group.labelKey">
+            <div
+              class="flex items-center gap-2 px-2 pb-1.5 text-xs font-semibold uppercase tracking-wider text-muted"
+            >
+              <UIcon :name="group.icon" class="size-3.5" />
+              <span>{{ t(group.labelKey) }}</span>
+            </div>
+
+            <div class="space-y-0.5">
+              <NuxtLink
+                v-for="item in group.items"
+                :key="item.to"
+                :to="item.to"
+                class="flex items-center gap-2 px-2.5 py-1.5 text-sm rounded-md transition-colors"
+                :class="
+                  isAdminNavActive(route.path, item.to, item.exact)
                     ? 'bg-muted text-default font-medium'
                     : 'text-muted hover:bg-muted/50 hover:text-default'
                 "

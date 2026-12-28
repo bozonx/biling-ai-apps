@@ -70,8 +70,10 @@ describe("admin navigation", () => {
   test("evaluates active state correctly", () => {
     expect(isAdminNavActive("/admin", "/admin")).toBe(true);
     expect(isAdminNavActive("/admin/products", "/admin")).toBe(false);
+    expect(isAdminNavActive("/admin/products", "/admin/products")).toBe(true);
     expect(isAdminNavActive("/admin/products/item-1", "/admin/products")).toBe(
-      true,
+      false,
     );
+    expect(isAdminNavActive("/admin/plans/item-1", "/admin/plans")).toBe(true);
   });
 });

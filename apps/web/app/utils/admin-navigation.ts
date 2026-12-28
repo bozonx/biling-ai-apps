@@ -3,12 +3,26 @@ export interface AdminNavItem {
   to: string;
   icon: string;
   sectionKey?: string;
+  exact?: boolean;
 }
 
 export interface AdminNavGroup {
   labelKey: string;
   icon: string;
   items: AdminNavItem[];
+}
+
+export interface ProductNavItem {
+  labelKey: string;
+  segment: string;
+  icon: string;
+  exact?: boolean;
+}
+
+export interface ProductNavGroup {
+  labelKey: string;
+  icon: string;
+  items: ProductNavItem[];
 }
 
 export const ADMIN_NAVIGATION: AdminNavGroup[] = [
@@ -20,6 +34,7 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
         labelKey: "admin.nav.overview",
         to: "/admin",
         icon: "i-lucide-layout-dashboard",
+        exact: true,
       },
       {
         labelKey: "admin.nav.margins",
@@ -34,28 +49,11 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
     icon: "i-lucide-folder",
     items: [
       {
-        labelKey: "admin.nav.economy",
-        to: "/admin/economy",
-        icon: "i-lucide-coins",
-      },
-      {
-        labelKey: "admin.nav.products",
-        to: "/admin/products",
-        icon: "i-lucide-package",
-        sectionKey: "products",
-      },
-      {
         labelKey: "admin.nav.plans",
         to: "/admin/plans",
         icon: "i-lucide-layers",
         sectionKey: "plans",
       },
-    ],
-  },
-  {
-    labelKey: "admin.nav.groups.ai",
-    icon: "i-lucide-cpu",
-    items: [
       {
         labelKey: "admin.nav.models",
         to: "/admin/models",
@@ -99,6 +97,129 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
   },
 ];
 
+export const ADMIN_PRODUCT_NAVIGATION: ProductNavGroup[] = [
+  {
+    labelKey: "admin.nav.productGroups.overview",
+    icon: "i-lucide-layout-dashboard",
+    items: [
+      {
+        labelKey: "admin.nav.product.summary",
+        segment: "",
+        icon: "i-lucide-layout-dashboard",
+        exact: true,
+      },
+      {
+        labelKey: "admin.nav.product.analytics",
+        segment: "analytics",
+        icon: "i-lucide-trending-up",
+      },
+    ],
+  },
+  {
+    labelKey: "admin.nav.productGroups.economy",
+    icon: "i-lucide-coins",
+    items: [
+      {
+        labelKey: "admin.nav.product.features",
+        segment: "features",
+        icon: "i-lucide-tags",
+      },
+      {
+        labelKey: "admin.nav.product.plans",
+        segment: "plans",
+        icon: "i-lucide-layers",
+      },
+      {
+        labelKey: "admin.nav.product.models",
+        segment: "models",
+        icon: "i-lucide-cpu",
+      },
+    ],
+  },
+  {
+    labelKey: "admin.nav.productGroups.access",
+    icon: "i-lucide-shield",
+    items: [
+      {
+        labelKey: "admin.nav.product.limits",
+        segment: "limits",
+        icon: "i-lucide-gauge",
+      },
+      {
+        labelKey: "admin.nav.product.accounts",
+        segment: "accounts",
+        icon: "i-lucide-users",
+      },
+    ],
+  },
+  {
+    labelKey: "admin.nav.productGroups.integration",
+    icon: "i-lucide-plug",
+    items: [
+      {
+        labelKey: "admin.nav.product.integrations",
+        segment: "integrations",
+        icon: "i-lucide-key-round",
+      },
+      {
+        labelKey: "admin.nav.product.settings",
+        segment: "settings",
+        icon: "i-lucide-settings",
+      },
+    ],
+  },
+];
+
+export function extractProductIdFromPath(path: string): string | null {
+  const match = path.match(/^\/admin\/products\/([^/]+)/);
+  return match?.[1] ? decodeURIComponent(match[1]) : null;
+}
+
+export function productNavPath(productId: string, segment: string): string {
+  const base = `/admin/products/${encodeURIComponent(productId)}`;
+  return segment ? `${base}/${segment}` : base;
+}
+
+export function getProductNavigation(productId: string): AdminNavGroup[] {
+  return ADMIN_PRODUCT_NAVIGATION.map((group) => ({
+    labelKey: group.labelKey,
+    icon: group.icon,
+    items: group.items.map((item) => ({
+      labelKey: item.labelKey,
+      to: productNavPath(productId, item.segment),
+      icon: item.icon,
+      exact: item.exact,
+    })),
+  }));
+}
+
+export function switchProductPath(
+  currentPath: string,
+  newProductId: string,
+): string {
+  const match = currentPath.match(/^\/admin\/products\/[^/]+(?:\/([^/]+))?/);
+  const subSection = match?.[1] ?? "";
+  return productNavPath(newProductId, subSection);
+}
+
+export function findProductNavItem(
+  path: string,
+  productId: string,
+): {
+  group: AdminNavGroup;
+  item: AdminNavItem;
+} | null {
+  const groups = getProductNavigation(productId);
+  for (const group of groups) {
+    for (const item of group.items) {
+      if (isAdminNavActive(path, item.to, item.exact)) {
+        return { group, item };
+      }
+    }
+  }
+  return null;
+}
+
 export function findAdminNavItem(path: string): {
   group: AdminNavGroup;
   item: AdminNavItem;
@@ -118,22 +239,35 @@ export function findAdminNavItem(path: string): {
     };
   }
 
-  // Scoped subpages map to Products group item
-  if (path.startsWith("/admin/pricing") || path.startsWith("/admin/keys")) {
-    const catalogGroup = ADMIN_NAVIGATION.find(
-      (g) => g.labelKey === "admin.nav.groups.catalog",
-    );
-    const productsItem = catalogGroup?.items.find(
-      (i) => i.to === "/admin/products",
-    );
-    if (catalogGroup && productsItem) {
-      return { group: catalogGroup, item: productsItem };
-    }
+  const productId = extractProductIdFromPath(path);
+  if (productId) {
+    return findProductNavItem(path, productId);
+  }
+
+  if (
+    path === "/admin/products" ||
+    path === "/admin/products/" ||
+    path.startsWith("/admin/pricing") ||
+    path.startsWith("/admin/keys") ||
+    path.startsWith("/admin/economy")
+  ) {
+    return {
+      group: {
+        labelKey: "admin.nav.groups.products",
+        icon: "i-lucide-package",
+        items: [],
+      },
+      item: {
+        labelKey: "admin.nav.products",
+        to: "/admin/products",
+        icon: "i-lucide-package",
+      },
+    };
   }
 
   for (const group of ADMIN_NAVIGATION) {
     for (const item of group.items) {
-      if (item.to === "/admin" ? path === "/admin" : path.startsWith(item.to)) {
+      if (isAdminNavActive(path, item.to, item.exact)) {
         return { group, item };
       }
     }
@@ -144,17 +278,29 @@ export function findAdminNavItem(path: string): {
 export function isAdminNavActive(
   currentPath: string,
   targetPath: string,
+  exact = false,
 ): boolean {
-  if (targetPath === "/admin") {
-    return currentPath === "/admin" || currentPath === "/admin/";
+  const normalizedCurrent =
+    currentPath.length > 1 && currentPath.endsWith("/")
+      ? currentPath.slice(0, -1)
+      : currentPath;
+  const normalizedTarget =
+    targetPath.length > 1 && targetPath.endsWith("/")
+      ? targetPath.slice(0, -1)
+      : targetPath;
+
+  if (exact || normalizedTarget === "/admin") {
+    return normalizedCurrent === normalizedTarget;
   }
-  if (targetPath === "/admin/products") {
+  if (normalizedTarget === "/admin/products") {
     return (
-      currentPath === "/admin/products" ||
-      currentPath.startsWith("/admin/products/") ||
-      currentPath.startsWith("/admin/pricing") ||
-      currentPath.startsWith("/admin/keys")
+      normalizedCurrent === "/admin/products" ||
+      normalizedCurrent.startsWith("/admin/pricing") ||
+      normalizedCurrent.startsWith("/admin/keys")
     );
   }
-  return currentPath === targetPath || currentPath.startsWith(`${targetPath}/`);
+  return (
+    normalizedCurrent === normalizedTarget ||
+    normalizedCurrent.startsWith(`${normalizedTarget}/`)
+  );
 }

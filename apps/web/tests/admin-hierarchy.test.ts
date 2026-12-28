@@ -1,16 +1,34 @@
 import { describe, expect, test } from "vitest";
 import {
+  extractProductIdFromPath,
   findAdminNavItem,
   isAdminNavActive,
+  switchProductPath,
 } from "../app/utils/admin-navigation";
 import ruLocale from "../i18n/locales/ru.json";
 import enLocale from "../i18n/locales/en-US.json";
 
 describe("admin hierarchy navigation", () => {
-  test("resolves parent items for nested detail routes", () => {
-    expect(findAdminNavItem("/admin/products/prod-123")?.item.labelKey).toBe(
+  test("resolves global and product workspace items for nested routes", () => {
+    expect(findAdminNavItem("/admin/products")?.item.labelKey).toBe(
       "admin.nav.products",
     );
+    expect(findAdminNavItem("/admin/products/prod-123")?.item.labelKey).toBe(
+      "admin.nav.product.summary",
+    );
+    expect(
+      findAdminNavItem("/admin/products/prod-123/analytics")?.item.labelKey,
+    ).toBe("admin.nav.product.analytics");
+    expect(
+      findAdminNavItem("/admin/products/prod-123/features/feat-1")?.item
+        .labelKey,
+    ).toBe("admin.nav.product.features");
+    expect(
+      findAdminNavItem("/admin/products/prod-123/plans")?.item.labelKey,
+    ).toBe("admin.nav.product.plans");
+    expect(
+      findAdminNavItem("/admin/products/prod-123/integrations")?.item.labelKey,
+    ).toBe("admin.nav.product.integrations");
     expect(findAdminNavItem("/admin/plans/plan-456")?.item.labelKey).toBe(
       "admin.nav.plans",
     );
@@ -28,37 +46,81 @@ describe("admin hierarchy navigation", () => {
     );
   });
 
-  test("marks parent sidebar link as active for detail subpaths", () => {
+  test("extracts product id and switches product while keeping subsection", () => {
+    expect(extractProductIdFromPath("/admin/products")).toBeNull();
+    expect(extractProductIdFromPath("/admin/products/prod-123")).toBe(
+      "prod-123",
+    );
+    expect(extractProductIdFromPath("/admin/products/prod-123/plans")).toBe(
+      "prod-123",
+    );
+
+    expect(switchProductPath("/admin/products/prod-1", "prod-2")).toBe(
+      "/admin/products/prod-2",
+    );
+    expect(switchProductPath("/admin/products/prod-1/plans", "prod-2")).toBe(
+      "/admin/products/prod-2/plans",
+    );
+    expect(
+      switchProductPath("/admin/products/prod-1/features/feat-9", "prod-2"),
+    ).toBe("/admin/products/prod-2/features");
+  });
+
+  test("marks sidebar links active accurately", () => {
+    expect(isAdminNavActive("/admin/products", "/admin/products")).toBe(true);
     expect(
       isAdminNavActive("/admin/products/01931a2b", "/admin/products"),
+    ).toBe(false);
+    expect(
+      isAdminNavActive(
+        "/admin/products/01931a2b",
+        "/admin/products/01931a2b",
+        true,
+      ),
     ).toBe(true);
+    expect(
+      isAdminNavActive(
+        "/admin/products/01931a2b/plans",
+        "/admin/products/01931a2b",
+        true,
+      ),
+    ).toBe(false);
     expect(isAdminNavActive("/admin/plans/01931a2c", "/admin/plans")).toBe(
       true,
     );
     expect(isAdminNavActive("/admin/models/01931a2d", "/admin/models")).toBe(
       true,
     );
-    expect(isAdminNavActive("/admin/products/01931a2b", "/admin/pricing")).toBe(
-      false,
-    );
   });
 
-  test("has matching i18n keys for product, plan, and route hierarchy", () => {
+  test("has matching i18n keys for global and product workspace navigation", () => {
     const checkKeys = [
       "filterByProduct",
       "allProducts",
+      "nav.backToGlobal",
+      "nav.allProducts",
+      "nav.groups.analytics",
+      "nav.groups.products",
+      "nav.groups.catalog",
+      "nav.productGroups.overview",
+      "nav.productGroups.economy",
+      "nav.productGroups.access",
+      "nav.productGroups.integration",
+      "nav.product.summary",
+      "nav.product.analytics",
+      "nav.product.features",
+      "nav.product.plans",
+      "nav.product.models",
+      "nav.product.limits",
+      "nav.product.accounts",
+      "nav.product.integrations",
+      "nav.product.settings",
+      "productDetail.general",
       "productDetail.backToProducts",
       "productDetail.switchProduct",
       "productDetail.settings",
       "productDetail.lateCommitWindow",
       "productDetail.customSettings",
-      "productDetail.tabs.overview",
-      "productDetail.tabs.economy",
-      "productDetail.tabs.limits",
-      "productDetail.tabs.settings",
-      "productDetail.aiEconomy.title",
-      "productDetail.aiEconomy.assignRoute",
-      "productDetail.aiEconomy.addMarkup",
       "productDetail.notFound",
       "planDetail.backToPlans",
       "planDetail.versions",

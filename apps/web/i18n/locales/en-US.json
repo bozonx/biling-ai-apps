@@ -248,13 +248,33 @@
       "staff": "Staff",
       "audit": "Audit Log",
       "settings": "Settings",
+      "backToGlobal": "Global Admin",
+      "allProducts": "All Products",
       "groups": {
         "analytics": "Analytics",
-        "catalog": "Catalog & Pricing",
+        "products": "Products",
+        "catalog": "Shared Catalog",
         "ai": "AI Models",
         "customers": "Customers",
         "operations": "Operations",
         "system": "System"
+      },
+      "productGroups": {
+        "overview": "Overview",
+        "economy": "Economy & Plans",
+        "access": "Access & Customers",
+        "integration": "Integration"
+      },
+      "product": {
+        "summary": "Summary",
+        "analytics": "Margins & Usage",
+        "features": "Features & Pricing",
+        "plans": "Plans",
+        "models": "AI Models & Markups",
+        "limits": "Limits & Quotas",
+        "accounts": "Customers",
+        "integrations": "Keys & Webhooks",
+        "settings": "Product Settings"
       },
       "models": "AI Models"
     },
@@ -904,6 +924,7 @@
     "filterByProduct": "Filter by product",
     "allProducts": "All products",
     "productDetail": {
+      "general": "General",
       "backToProducts": "Back to products",
       "switchProduct": "Switch product",
       "settings": "Product settings",
