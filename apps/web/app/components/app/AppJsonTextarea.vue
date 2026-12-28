@@ -55,11 +55,8 @@ const jsonError = computed<string | null>(() => {
   try {
     JSON.parse(trimmed);
     return null;
-  } catch (err: unknown) {
-    if (err instanceof Error) {
-      return err.message;
-    }
-    return "Invalid JSON";
+  } catch {
+    return t("common.invalidJson");
   }
 });
 

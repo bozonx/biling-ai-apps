@@ -267,7 +267,7 @@ async function onSubmit() {
     isOpen.value = false;
     emit("success");
   } catch (err: unknown) {
-    formError.value = err instanceof Error ? err.message : t("admin.failed");
+    formError.value = t(errorMessageKey(err));
   } finally {
     isSubmitting.value = false;
   }

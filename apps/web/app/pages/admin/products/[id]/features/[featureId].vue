@@ -1,7 +1,7 @@
 <script setup lang="ts">
 definePageMeta({ layout: "admin" });
 
-const { t, te } = useI18n();
+const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const admin = useAdminStore();
@@ -45,8 +45,7 @@ useHead({
 function formatEnum(value: unknown): string {
   const str = String(value ?? "");
   if (!str) return "";
-  const key = `admin.enums.${str}`;
-  return te(key) ? t(key) : str;
+  return t(localeKeyFor(adminValues, str));
 }
 
 function hasJsonContent(value: unknown): boolean {

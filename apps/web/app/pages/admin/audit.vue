@@ -39,15 +39,11 @@ watch(
 );
 
 function actionLabel(action: string): string {
-  const key = `admin.audit.actions.${action}`;
-  const translated = t(key);
-  return translated === key ? action : translated;
+  return t(localeKeyFor(auditActions, action));
 }
 
 function targetTypeLabel(type: string): string {
-  const key = `admin.audit.targetTypes.${type}`;
-  const translated = t(key);
-  return translated === key ? type : translated;
+  return t(localeKeyFor(auditTargets, type));
 }
 
 function summarizeAfter(row: Record<string, any>): string {

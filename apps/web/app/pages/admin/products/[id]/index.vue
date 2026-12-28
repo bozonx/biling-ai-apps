@@ -3,7 +3,7 @@ import { productNavPath } from "~/utils/admin-navigation";
 
 definePageMeta({ layout: "admin" });
 
-const { t, te } = useI18n();
+const { t } = useI18n();
 const admin = useAdminStore();
 const {
   product,
@@ -34,8 +34,7 @@ useHead({
 function formatEnum(value: unknown): string {
   const str = String(value ?? "");
   if (!str) return "";
-  const key = `admin.enums.${str}`;
-  return te(key) ? t(key) : str;
+  return t(localeKeyFor(adminValues, str));
 }
 
 const iconUrl = computed(() => {

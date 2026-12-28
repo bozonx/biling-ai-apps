@@ -18,12 +18,14 @@
     "actions": "Actions",
     "close": "Close",
     "search": "Search",
-    "loadMore": "Load more"
+    "loadMore": "Load more",
+    "unknown": "Unknown",
+    "loading": "Loading…",
+    "open": "Open",
+    "invalidJson": "Invalid JSON format"
   },
   "nav": {
     "menu": "Menu",
-    "openMenu": "Open menu",
-    "toggleSidebar": "Collapse or expand menu",
     "dashboard": "Overview",
     "operations": "Operations",
     "settings": "Settings"
@@ -59,7 +61,6 @@
     "expiresAt": "expires",
     "permanentBucket": "no expiry",
     "planAndEntitlements": "Plan & entitlements",
-    "noEntitlements": "No active entitlements for this product.",
     "spentInPeriod": "Spent in {count}d",
     "nextExpiry": "Next expiration",
     "noExpiringBuckets": "No expiring credits",
@@ -78,9 +79,6 @@
     "available": "Available",
     "availableWithHeld": "Balance {balance} · held {held}",
     "balance": "Balance",
-    "held": "Held",
-    "heldHint": "Reserved for requests in progress",
-    "debt": "Debt",
     "bucketKinds": {
       "plan": "Plan",
       "pack": "Pack",
@@ -115,13 +113,10 @@
     "title": "Settings",
     "description": "Appearance and account details",
     "appearance": {
-      "title": "Appearance",
-      "description": "Theme and interface language"
+      "title": "Appearance"
     },
     "account": {
       "title": "Account",
-      "description": "Current sign-in details",
-      "details": "Details",
       "signInMethod": "Sign-in method",
       "status": "Status",
       "accountId": "Account ID",
@@ -218,11 +213,6 @@
     "signInDev": "Sign in as developer",
     "load": "Load",
     "disconnect": "Disconnect",
-    "action": "Action",
-    "save": "Submit",
-    "create": "Create",
-    "edit": "Edit",
-    "delete": "Delete",
     "actionsColumn": "Actions",
     "deleteConfirmTitle": "Confirm Deletion",
     "deleteConfirmDesc": "Are you sure you want to delete this record? This action cannot be undone.",
@@ -230,20 +220,15 @@
       "createTitle": "Create: {entity}",
       "editTitle": "Edit: {name}",
       "entityId": "Entity ID",
-      "codeImmutable": "Code is immutable after creation",
       "keySecretNotice": "Save the generated API key right now. It will not be shown again!"
     },
     "failed": "Request failed. Check permissions and form fields.",
     "secret": "Save this key: it is shown only once",
     "nav": {
       "overview": "Overview",
-      "economy": "Economy",
       "products": "Products",
       "plans": "Bundles",
-      "pricing": "Features & Pricing",
-      "routes": "AI Routes",
       "margins": "Margins & Usage",
-      "keys": "API Keys",
       "accounts": "Accounts",
       "tasks": "Reconciliation Tasks",
       "staff": "Staff",
@@ -255,7 +240,6 @@
         "analytics": "Analytics",
         "products": "Products",
         "catalog": "Shared Catalog",
-        "ai": "AI Models",
         "customers": "Customers",
         "operations": "Operations",
         "system": "System"
@@ -281,29 +265,6 @@
       },
       "models": "AI Models"
     },
-    "economy": {
-      "title": "Economy Overview",
-      "info": "Unified view of plans, credit packs, credit rates, markups, and margins. Follow links to edit individual entities.",
-      "openProduct": "Open product",
-      "storefrontTitle": "Storefront (paid offerings)",
-      "storefrontInfo": "Subscription plans and credit packs sold to customers via Merchant of Record.",
-      "internalTitle": "Internal economy (credits & usage)",
-      "internalInfo": "Credit rates, markup policies, and fixed feature prices.",
-      "managePlans": "Manage plans",
-      "manageInProducts": "Manage in product",
-      "managePricing": "Manage pricing & rates",
-      "manageMargins": "Manage markups",
-      "stats": {
-        "plans": "Plans",
-        "creditPacks": "Credit packs",
-        "features": "Features",
-        "featuresBreakdown": "Fixed: {fixed}, metered: {metered}",
-        "creditRate": "Credit rate",
-        "creditRateHint": "Active version (USD)",
-        "margin": "Margin",
-        "cost": "Cost: {cost}"
-      }
-    },
     "analytics": {
       "days": "{count}d",
       "revenue": "Estimated revenue",
@@ -323,14 +284,8 @@
     },
     "overview": {
       "title": "Administrator Dashboard",
-      "description": "Catalog summary, plan management, and quick operations",
-      "quickActions": "Quick Actions",
       "stats": {
         "products": "Total products",
-        "plans": "Pricing plans",
-        "routes": "Model routes",
-        "keys": "Active keys",
-        "margin": "Total revenue",
         "models": "AI Models"
       },
       "info": "Billing system overview dashboard: key entity counts, catalog cache status, and fast access to administrative actions.",
@@ -338,7 +293,6 @@
     },
     "settings": {
       "title": "Admin Settings",
-      "description": "Appearance and administrator session preferences",
       "session": "Administrator Session",
       "sessionDescription": "Details about current token and environment parameters",
       "tokenActive": "Active token",
@@ -362,16 +316,12 @@
       "revokeKey": "Revoke API key",
       "credits": "Grant credits",
       "price": "Feature price",
-      "routePrice": "Create route prices",
       "publish": "Publish version",
       "revokeVersion": "Revoke plan version",
       "endVersion": "End version",
       "limitPolicy": "Product limit policy",
       "entitlementKey": "Product entitlement key",
-      "route": "Create model route",
-      "productRoute": "Enable product route",
       "markup": "Create markup policy",
-      "info": "Interactive administrative operation runner: create products, issue keys, grant credits, and publish pricing versions.",
       "creditPack": "Credit pack",
       "quotaKey": "Quota key",
       "webhookEndpoint": "Webhook endpoint",
@@ -403,8 +353,6 @@
       "inactive": "Inactive",
       "disabled": "Disabled",
       "revoked": "Revoked",
-      "published": "Published",
-      "draft": "Draft",
       "resolved": "Resolved",
       "dismissed": "Dismissed",
       "open": "Open",
@@ -413,19 +361,13 @@
       "base": "Base",
       "addon": "Add-on",
       "bundle": "Bundle",
-      "public": "Public",
-      "private": "Private",
-      "hidden": "Hidden",
       "true": "Yes",
       "false": "No",
       "bool": "Boolean",
       "int": "Integer",
       "enum": "Enum",
-      "string": "String",
       "max": "Max",
-      "min": "Min",
       "or": "OR",
-      "and": "AND",
       "minute": "Minute",
       "hour": "Hour",
       "day": "Day",
@@ -457,7 +399,41 @@
         "reasoning": "Reasoning",
         "batch": "Batch",
         "flex": "Flex"
-      }
+      },
+      "week": "Week",
+      "year": "Year",
+      "ok": "Success",
+      "error": "Error",
+      "partial": "Partial",
+      "archived": "Archived",
+      "metering_discrepancy": "Metering discrepancy",
+      "limitMeter": {
+        "requests": "Requests",
+        "credits": "Credits",
+        "cost_nanos": "Cost"
+      },
+      "webhookEvents": {
+        "entitlementsChanged": "Entitlements changed",
+        "balanceLow": "Low balance",
+        "subscriptionCreated": "Subscription created",
+        "subscriptionUpdated": "Subscription updated",
+        "subscriptionCanceled": "Subscription canceled",
+        "quotaOverLimit": "Quota limit exceeded",
+        "quotaRetentionDue": "Quota retention due"
+      },
+      "keyScopes": {
+        "readCatalog": "Read catalog",
+        "readWallets": "Read wallets",
+        "readEntitlements": "Read entitlements",
+        "readSubscriptions": "Read subscriptions",
+        "readUsage": "Read usage",
+        "writeHolds": "Manage holds",
+        "grantCredits": "Grant credits",
+        "writeAccounts": "Manage accounts",
+        "readCredentials": "Read credentials",
+        "writeByok": "Manage customer keys"
+      },
+      "gateway_reconciliation": "Gateway reconciliation"
     },
     "fields": {
       "code": "Code",
@@ -488,14 +464,12 @@
       "per": "Units per price",
       "status": "Status",
       "prefix": "Prefix",
-      "routeId": "Model route",
       "effectiveFrom": "Effective from",
       "items": "Pricing items (JSON)",
       "publishedAt": "Published at",
       "target": "Target type",
       "effectiveTo": "Effective until",
       "limits": "Limits (JSON)",
-      "revokedAt": "Revoked at",
       "window": "Window",
       "meter": "Meter",
       "max": "Maximum threshold",
@@ -518,7 +492,6 @@
       "valueNanos": "Credit value, USD",
       "createdAt": "Created",
       "lastUsedAt": "Last used",
-      "updatedAt": "Updated",
       "overPolicy": "Over-limit policy",
       "validityDays": "Validity (days)",
       "visibility": "Visibility",
@@ -541,7 +514,6 @@
       "targetId": "Target ID",
       "after": "Result",
       "occurredAt": "Occurred at",
-      "defaultRouteId": "Default route",
       "defaultHoldTtlSec": "Default hold TTL (sec)",
       "modelId": "AI Model",
       "defaultModelId": "Default Model"
@@ -555,13 +527,8 @@
       "features": "Features",
       "rates": "Rates",
       "plans": "Plans",
-      "versions": "Versions",
       "keys": "Keys",
       "prices": "Feature prices",
-      "routes": "Routes",
-      "routePrices": "Route prices",
-      "markups": "Markup policies",
-      "productRoutes": "Product routes",
       "margin": "Revenue and cost",
       "tasks": "Reconciliation tasks",
       "limitPolicies": "Limit policies",
@@ -569,11 +536,8 @@
       "quotaKeys": "Quota registry",
       "creditPacks": "Credit packs",
       "webhookEndpoints": "Webhooks",
-      "audit": "Audit log",
       "usage": "Recent AI usage",
-      "aiModels": "AI Models",
-      "modelPrices": "Model Prices",
-      "productAiModels": "Product Models"
+      "aiModels": "AI Models"
     },
     "lifecycle": {
       "publish": "Publish",
@@ -599,20 +563,17 @@
     },
     "webhooks": {
       "deliveriesTitle": "Webhook deliveries",
-      "refresh": "Refresh",
-      "noDeliveries": "No webhook deliveries yet.",
       "eventType": "Event",
-      "deliveryStatus": "Status",
       "attempts": "Attempts",
       "lastError": "Last error",
-      "retryDelivery": "Retry",
       "endpointDisabled": "Endpoint disabled",
       "statuses": {
         "pending": "Pending",
         "delivered": "Delivered",
         "failed": "Failed",
         "dead": "Dead"
-      }
+      },
+      "httpError": "Delivery failed with HTTP status {status}"
     },
     "accounts": {
       "info": "Customer billing accounts: inspect product wallets, credit operation history, and grant manual credits.",
@@ -723,7 +684,12 @@
         "account": "Account",
         "creditOperation": "Credits",
         "CreditOperation": "Credits",
-        "catalog": "Catalog"
+        "catalog": "Catalog",
+        "BillingAccount": "Account",
+        "PlanGrant": "Plan grant",
+        "EntitlementOverride": "Entitlement override",
+        "LimitOverride": "Limit override",
+        "webhookDelivery": "Webhook delivery"
       },
       "actions": {
         "product": "Created product",
@@ -762,17 +728,29 @@
         "updateQuotaKey": "Updated quota",
         "webhookEndpoint": "Created webhook",
         "updateWebhookEndpoint": "Updated webhook",
-        "productProviderCredential.create": "Added AI provider key",
-        "productProviderCredential.rotate": "Rotated AI provider key",
-        "productProviderCredential.update": "Updated AI provider key",
-        "productProviderCredential.delete": "Deleted AI provider key",
         "key": "Created API key",
         "updateKey": "Updated API key",
         "revokeKey": "Revoked API key",
         "resolveTask": "Resolved reconciliation task",
         "updateStaff": "Updated staff member",
-        "credits.grant": "Granted credits",
-        "delete": "Deleted entity"
+        "delete": "Deleted entity",
+        "webhookEndpointRotateSecret": "Rotated webhook secret",
+        "webhookEndpointTest": "Sent a webhook test",
+        "webhookDeliveryRetry": "Retried webhook delivery",
+        "accountCreate": "Created account",
+        "accountUpdate": "Updated account",
+        "accountDelete": "Deleted account",
+        "planGrantCreate": "Granted plan access",
+        "planGrantRevoke": "Revoked plan access",
+        "entitlementOverrideCreate": "Added entitlement override",
+        "entitlementOverrideRevoke": "Revoked entitlement override",
+        "limitOverrideCreate": "Added limit override",
+        "limitOverrideRevoke": "Revoked limit override",
+        "productProviderCredentialCreate": "Added AI provider key",
+        "productProviderCredentialRotate": "Rotated AI provider key",
+        "productProviderCredentialUpdate": "Updated AI provider key",
+        "productProviderCredentialDelete": "Deleted AI provider key",
+        "creditsGrant": "Granted credits"
       }
     },
     "products": {
@@ -781,56 +759,37 @@
     "plans": {
       "info": "Manage subscription plans and their version lifecycle. Create plans, publish version updates with limits and grants, or sunset deprecated versions.",
       "bundlesInfo": "Cross-product bundles combining multiple products in one plan. Single-product plans are managed inside each product workspace.",
-      "tabs": {
-        "subscriptions": "Subscriptions",
-        "creditPacks": "Credit packs"
-      },
       "noVersions": "No versions",
-      "versionsCount": "total: {count}",
       "bundleMinProducts": "A bundle plan must include at least 2 products.",
       "singleProductRequired": "A base or add-on plan must belong to exactly 1 product.",
       "filters": {
-        "allKinds": "All kinds",
-        "allProducts": "All products",
-        "reset": "Reset"
+        "allKinds": "All kinds"
       }
     },
     "limits": {
       "tabs": {
-        "entitlements": "Entitlements",
         "quotas": "Quotas",
         "policies": "Limit policies"
       }
     },
-    "pricing": {
-      "info": "Pricing matrix: define billed features, base execution costs in credits, per-unit multipliers, and one-off credit packages."
-    },
     "margins": {
       "info": "Read-only analytics report on actual margin, provider costs, and credit usage across products and models. Markup rules are configured under Features & Pricing."
-    },
-    "keys": {
-      "info": "Manage system and customer API keys. Issue scoped access tokens bound to products with instant revocation capability."
     },
     "routes": {
       "info": "AI provider model catalog: manage availability, cost tables, and product access requirements.",
       "createRoute": "Add Model",
-      "statsTotal": "Total models",
-      "statsProviders": "AI providers",
-      "statsPriced": "With cost rates",
       "allKinds": "All kinds",
       "allProviders": "All providers",
       "searchPlaceholder": "Search by model, provider...",
       "colModel": "Model / Provider",
       "colCostRate": "Cost rate",
       "colProducts": "Products",
-      "openDetails": "Open model details",
       "costRateSectionDesc": "Versioned provider cost rates. The latest published version with an effective date takes effect.",
       "addPriceVersion": "New version",
       "activeRate": "Active rate",
       "effectiveFrom": "Effective from",
       "rateItems": "Rate items",
       "noPricesConfigured": "Cost rate not configured yet. Add the first price version.",
-      "published": "Published",
       "draft": "Draft",
       "publishNow": "Publish",
       "notConfigured": "Not configured",
@@ -885,7 +844,8 @@
       "priceSource": {
         "manual": "Manual",
         "pricing_sync": "Pricing sync",
-        "seed": "Seed"
+        "seed": "Seed",
+        "provider_api": "Provider API"
       },
       "meters": {
         "input_tokens": "Input tokens",
@@ -895,7 +855,8 @@
         "reasoning_tokens": "Reasoning tokens",
         "audio_seconds": "Audio",
         "images": "Images",
-        "video_seconds": "Video"
+        "video_seconds": "Video",
+        "cache_write_tokens": "Cache write tokens"
       },
       "metersShort": {
         "input_tokens": "In",
@@ -905,7 +866,8 @@
         "reasoning_tokens": "Reason",
         "audio_seconds": "Audio",
         "images": "Img",
-        "video_seconds": "Video"
+        "video_seconds": "Video",
+        "cache_write_tokens": "Cache write"
       },
       "errors": {
         "atLeastOnePriceRequired": "Specify at least one pricing position",
@@ -913,16 +875,13 @@
         "invalidRequiresJson": "Requirements must be a valid JSON object"
       },
       "cacheWritePer1M": "Cache Write ($ / 1M tokens)",
-      "reasoningPer1M": "Reasoning ($ / 1M tokens)"
+      "reasoningPer1M": "Reasoning ($ / 1M tokens)",
+      "customMeter": "Custom meter ({meter})"
     },
     "tasks": {
       "info": "Log of background billing and reconciliation tasks: recurring accruals, balance reconciliations, and payment gateway syncs."
     },
-    "hints": {
-      "actionHeader": "Form for creating and updating entities. Select an action type and fill in the required parameters."
-    },
     "fieldHints": {
-      "actionSelect": "Select the administrative action type to create an entity or modify billing parameters.",
       "adminToken": "Secret staff token for authentication against the billing admin API.",
       "code": "Unique alphanumeric slug in lowercase without spaces (e.g. ai-chat, pro-monthly).",
       "name": "Human-readable display name shown in the catalog and user receipts (e.g. Pro Monthly).",
@@ -930,7 +889,6 @@
       "planId": "Parent pricing plan identifier (UUID) for which this version is being created.",
       "modelId": "AI model identifier (UUID) specifying the target provider, model, and variant.",
       "defaultModelId": "Default AI model for this feature (must be assigned and active for the product).",
-      "routeId": "AI model identifier (UUID) specifying the target provider, model, and variant.",
       "featureId": "Feature or action identifier (UUID) for which the price is being defined.",
       "accountId": "Customer account or organization identifier (UUID) being targeted.",
       "creditRateVersionId": "Published credit rate version identifier (UUID) used for currency conversion.",
@@ -966,7 +924,6 @@
       "meter": "Meter counter identifier: requests, credits, or cost_nanos.",
       "max": "Maximum allowed meter threshold within the window."
     },
-    "filterByProduct": "Filter by product",
     "allProducts": "All products",
     "productDetail": {
       "general": "General",
@@ -986,15 +943,9 @@
       "lateCommitWindowHint": "Time window in seconds for finalized capture after hold placement.",
       "customSettings": "Custom configuration (JSON)",
       "noCustomSettings": "No custom configuration specified",
-      "displaySettings": "Display settings (JSON)",
-      "displaySettingsHint": "Display and localization settings for this product in the personal portal.",
-      "noDisplaySettings": "No display settings specified",
       "display": {
         "sectionTitle": "Personal Portal Display",
-        "noIcon": "Product icon is not set",
         "notSet": "Not set",
-        "localeRu": "Русский (RU)",
-        "localeEn": "English (EN)",
         "iconUrl": "Icon URL",
         "iconUrlHint": "Direct image URL for the product icon (file upload will be added later).",
         "publicTitle": "Public title",
@@ -1010,19 +961,12 @@
       "activateTitle": "Activate product",
       "deactivateConfirm": "Are you sure you want to disable product \"{name}\"?",
       "activateConfirm": "Are you sure you want to activate product \"{name}\"?",
-      "editName": "Edit name",
       "editNameTitle": "Edit product name",
       "duration": {
         "days": "d",
         "hours": "h",
         "min": "m",
         "sec": "s"
-      },
-      "tabs": {
-        "overview": "Overview",
-        "economy": "Economy",
-        "limits": "Limits & Entitlements",
-        "settings": "Integration & Settings"
       },
       "aiEconomy": {
         "title": "AI models, markup & margin",
@@ -1036,12 +980,6 @@
         "unassigned": "Unassigned",
         "emptyRoutes": "No AI models assigned to this product yet."
       },
-      "stats": {
-        "features": "Features",
-        "plans": "Plans",
-        "routes": "Assigned AI models",
-        "keys": "API & Webhooks"
-      },
       "notFound": "Product not found",
       "notFoundDesc": "Product with the specified ID or code does not exist in the catalog."
     },
@@ -1049,7 +987,6 @@
       "backToProduct": "Back to product features",
       "switchFeature": "Switch feature",
       "settings": "Feature settings",
-      "noDefaultRoute": "Not set",
       "noRequires": "No entitlement requirements specified",
       "meteredPricesHintTitle": "Metered pricing feature",
       "meteredPricesHint": "Metered features are billed based on AI model pricing and product markup rather than fixed feature prices.",
@@ -1068,7 +1005,6 @@
     "planDetail": {
       "backToPlans": "Back to plans",
       "switchPlan": "Switch plan",
-      "versions": "Plan versions",
       "product": "Product",
       "productScope": "Product scope",
       "trialCredits": "Trial credits",
@@ -1128,8 +1064,6 @@
         "revoked": "Revoked",
         "archived": "Archived"
       },
-      "visibility": "Visibility",
-      "kind": "Plan kind",
       "notFound": "Plan not found",
       "notFoundDesc": "Plan with the specified ID does not exist in the catalog.",
       "deleteTitle": "Delete plan",
@@ -1140,16 +1074,6 @@
       "switchRoute": "Switch model",
       "prices": "Cost rate history",
       "products": "Assigned products",
-      "provider": "Provider",
-      "model": "Model",
-      "variant": "Variant",
-      "displayName": "Display name",
-      "contextWindowTokens": "Context window (tokens)",
-      "maxOutputTokens": "Max output (tokens)",
-      "canUseImages": "Supports images",
-      "canUseTools": "Supports tools",
-      "supportsReasoning": "Supports reasoning",
-      "kind": "Model kind",
       "notFound": "Model not found",
       "notFoundDesc": "The requested AI model does not exist in the catalog."
     },

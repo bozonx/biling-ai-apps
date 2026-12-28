@@ -34,7 +34,7 @@ const emit = defineEmits<{
 }>();
 
 const isOpen = defineModel<boolean>("open", { default: false });
-const { t, te } = useI18n();
+const { t } = useI18n();
 const admin = useAdminStore();
 
 const isSubmitting = ref(false);
@@ -68,9 +68,7 @@ const basePlanOptions = computed(() => {
 const intervalOptions = computed(() =>
   (["day", "week", "month", "year"] as const).map((val) => ({
     value: val,
-    label: te(`admin.enums.grantInterval.${val}`)
-      ? t(`admin.enums.grantInterval.${val}`)
-      : val,
+    label: t(localeKeyFor(adminValues, val)),
   })),
 );
 
@@ -82,25 +80,21 @@ const scopeOptions = computed(() => [
 const windowOptions = computed(() =>
   (["minute", "hour", "day", "month"] as const).map((val) => ({
     value: val,
-    label: te(`admin.enums.limitWindow.${val}`)
-      ? t(`admin.enums.limitWindow.${val}`)
-      : val,
+    label: t(localeKeyFor(adminValues, val)),
   })),
 );
 
 const meterOptions = computed(() =>
   (["requests", "credits", "cost_nanos"] as const).map((val) => ({
     value: val,
-    label: te(`admin.enums.limitMeter.${val}`)
-      ? t(`admin.enums.limitMeter.${val}`)
-      : val,
+    label: t(localeKeyFor(limitMeters, val)),
   })),
 );
 
 const boolOptions = computed(() => [
   { value: "__unset__", label: t("admin.planDetail.entitlementUnset") },
-  { value: "true", label: t("admin.enums.yes") },
-  { value: "false", label: t("admin.enums.no") },
+  { value: "true", label: t("admin.enums.true") },
+  { value: "false", label: t("admin.enums.false") },
 ]);
 
 function findProductByCode(code: string): Record<string, any> | null {
@@ -455,7 +449,7 @@ async function onSubmit() {
     isOpen.value = false;
     emit("success");
   } catch (err: unknown) {
-    formError.value = err instanceof Error ? err.message : t("admin.failed");
+    formError.value = t(errorMessageKey(err));
   } finally {
     isSubmitting.value = false;
   }
@@ -473,7 +467,7 @@ async function onSubmit() {
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <UFormField
           :label="t('admin.fields.creditGrantInterval')"
-          :help="t('admin.fieldHelp.creditGrantInterval')"
+          :help="t('admin.fieldHints.creditGrantInterval')"
         >
           <USelect
             v-model="creditGrantInterval"
@@ -486,7 +480,7 @@ async function onSubmit() {
 
         <UFormField
           :label="t('admin.fields.creditGrantIntervalCount')"
-          :help="t('admin.fieldHelp.creditGrantIntervalCount')"
+          :help="t('admin.fieldHints.creditGrantIntervalCount')"
         >
           <AppNumberInput
             v-model="creditGrantIntervalCount"

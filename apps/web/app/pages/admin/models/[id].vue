@@ -16,7 +16,7 @@ import type { EditableModelPriceVersion } from "~/components/admin/AdminModelPri
 
 definePageMeta({ layout: "admin" });
 
-const { t, te } = useI18n();
+const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const admin = useAdminStore();
@@ -171,16 +171,15 @@ function getApprovedByTooltip(approvedBy?: unknown): string | undefined {
 }
 
 function getMeterLabel(meter: string, short = false): string {
-  const key = short
-    ? `admin.routes.metersShort.${meter}`
-    : `admin.routes.meters.${meter}`;
-  return te(key) ? t(key) : meter;
+  const meters = short ? shortPriceMeters : priceMeters;
+  return Object.hasOwn(meters, meter)
+    ? t(localeKeyFor(meters, meter))
+    : t("admin.routes.customMeter", { meter });
 }
 
 function getSourceLabel(source?: string): string {
   if (!source) return "—";
-  const key = `admin.routes.priceSource.${source}`;
-  return te(key) ? t(key) : source;
+  return t(localeKeyFor(priceSources, source));
 }
 
 function getStatusBadgeColor(
@@ -302,7 +301,7 @@ async function onDeleteModel() {
                 variant="subtle"
                 size="sm"
               >
-                {{ t(`admin.enums.aiModelStatus.${aiModel.status}`) }}
+                {{ t(localeKeyFor(aiModelStatuses, aiModel.status)) }}
               </UBadge>
             </div>
 
@@ -682,7 +681,10 @@ async function onDeleteModel() {
                   >
                     {{
                       t(
-                        `admin.routes.priceStatus.${getPriceVersionStatus(pv, activePriceVersion?.id)}`,
+                        localeKeyFor(
+                          priceStatuses,
+                          getPriceVersionStatus(pv, activePriceVersion?.id),
+                        ),
                       )
                     }}
                   </UBadge>

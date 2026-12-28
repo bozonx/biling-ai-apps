@@ -489,7 +489,7 @@ async function confirmDeleteMarkup() {
                   variant="subtle"
                   size="xs"
                 >
-                  {{ t(`admin.enums.aiModelStatus.${row.globalStatus}`) }}
+                  {{ t(localeKeyFor(aiModelStatuses, row.globalStatus)) }}
                 </UBadge>
               </div>
             </td>
@@ -566,11 +566,11 @@ async function confirmDeleteMarkup() {
   <!-- Delete Product AI Model Confirmation -->
   <UModal
     v-model:open="isDeleteModelOpen"
-    :title="t('admin.modal.deleteTitle')"
+    :title="t('admin.deleteConfirmTitle')"
   >
     <template #body>
       <p class="text-sm text-muted">
-        {{ t("admin.modal.deleteConfirm") }}
+        {{ t("admin.deleteConfirmDesc") }}
       </p>
     </template>
     <template #footer>
@@ -596,11 +596,11 @@ async function confirmDeleteMarkup() {
   <!-- Delete Markup Confirmation -->
   <UModal
     v-model:open="isDeleteMarkupOpen"
-    :title="t('admin.modal.deleteTitle')"
+    :title="t('admin.deleteConfirmTitle')"
   >
     <template #body>
       <p class="text-sm text-muted">
-        {{ t("admin.modal.deleteConfirm") }}
+        {{ t("admin.deleteConfirmDesc") }}
       </p>
     </template>
     <template #footer>

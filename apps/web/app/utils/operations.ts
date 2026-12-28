@@ -1,33 +1,31 @@
-const KNOWN_KINDS = new Set([
-  "accrual",
-  "purchase",
-  "grant",
-  "commit",
-  "expiry",
-  "refund",
-  "revoke",
-  "adjustment",
-]);
+import { defineLocaleKeys, localeKeyFor } from "./locale-keys";
 
-const KNOWN_BUCKET_KINDS = new Set([
-  "plan",
-  "pack",
-  "promo",
-  "referral",
-  "compensation",
-  "trial",
-]);
+const operationKinds = defineLocaleKeys({
+  accrual: "operations.kinds.accrual",
+  purchase: "operations.kinds.purchase",
+  grant: "operations.kinds.grant",
+  commit: "operations.kinds.commit",
+  expiry: "operations.kinds.expiry",
+  refund: "operations.kinds.refund",
+  revoke: "operations.kinds.revoke",
+  adjustment: "operations.kinds.adjustment",
+});
 
-/** Localized label for an operation kind; unknown kinds fall back to the raw code. */
+const bucketKinds = defineLocaleKeys({
+  plan: "wallet.bucketKinds.plan",
+  pack: "wallet.bucketKinds.pack",
+  promo: "wallet.bucketKinds.promo",
+  referral: "wallet.bucketKinds.referral",
+  compensation: "wallet.bucketKinds.compensation",
+  trial: "wallet.bucketKinds.trial",
+});
+
 export function operationKindLabel(kind: string): string {
   const { $i18n } = useNuxtApp();
-  return KNOWN_KINDS.has(kind) ? $i18n.t(`operations.kinds.${kind}`) : kind;
+  return $i18n.t(localeKeyFor(operationKinds, kind));
 }
 
-/** Localized label for a credit bucket kind; unknown kinds fall back to the raw code. */
 export function bucketKindLabel(kind: string): string {
   const { $i18n } = useNuxtApp();
-  return KNOWN_BUCKET_KINDS.has(kind)
-    ? $i18n.t(`wallet.bucketKinds.${kind}`)
-    : kind;
+  return $i18n.t(localeKeyFor(bucketKinds, kind));
 }

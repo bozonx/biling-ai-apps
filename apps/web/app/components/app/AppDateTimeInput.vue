@@ -84,7 +84,7 @@ function clear() {
       size="sm"
       icon="i-lucide-clock"
       :disabled="disabled"
-      :title="t('common.now') || 'Now'"
+      :title="t('common.now')"
       @click="setNow"
     >
       {{ t("common.now") }}

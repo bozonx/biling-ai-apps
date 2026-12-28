@@ -103,7 +103,9 @@ describe("admin modals and entity mappings", () => {
   test("returns provider-dependent model variants", () => {
     const config = getFieldConfig("aiModel", "variant");
     expect(config.control).toBe("select");
-    expect(config.enumKey).toBe("aiModelVariant");
+    expect(config.optionLabels?.standard).toBe(
+      "admin.enums.aiModelVariant.standard",
+    );
     expect(config.getCatalogOptions).toBeDefined();
 
     const openaiOpts = config.getCatalogOptions!(
@@ -111,6 +113,9 @@ describe("admin modals and entity mappings", () => {
       { provider: "openai" },
     ).map((o) => o.value);
     expect(openaiOpts).toEqual(["standard", "reasoning", "batch", "flex"]);
+    expect(openaiOpts.every((option) => config.optionLabels?.[option])).toBe(
+      true,
+    );
 
     const anthropicOpts = config.getCatalogOptions!(
       {},

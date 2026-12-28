@@ -1,7 +1,7 @@
 <script setup lang="ts">
 definePageMeta({ layout: "admin" });
 
-const { t, te, locale } = useI18n();
+const { t, locale } = useI18n();
 const admin = useAdminStore();
 const {
   product,
@@ -57,8 +57,7 @@ function formatDate(value: unknown): string {
 }
 
 function formatDeliveryStatus(status: unknown): string {
-  const key = `admin.webhooks.statuses.${String(status)}`;
-  return te(key) ? t(key) : String(status ?? "—");
+  return t(localeKeyFor(deliveryStatuses, status));
 }
 
 function formatDeliveryError(error: unknown): string {
@@ -67,8 +66,11 @@ function formatDeliveryError(error: unknown): string {
   if (text === "Endpoint disabled") {
     return t("admin.webhooks.endpointDisabled");
   }
-  const errorKey = `errors.${text}`;
-  return te(errorKey) ? t(errorKey) : text;
+  const httpStatus = /^HTTP (\d{3})$/.exec(text)?.[1];
+  if (httpStatus) {
+    return t("admin.webhooks.httpError", { status: httpStatus });
+  }
+  return t(errorMessageKey(new ApiError(text)));
 }
 
 watch(

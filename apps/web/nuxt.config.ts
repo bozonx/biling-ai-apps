@@ -25,7 +25,6 @@ export default defineNuxtConfig({
     detectBrowserLanguage: {
       useCookie: true,
       cookieKey: "billing_locale",
-      fallbackLocale: "ru",
     },
     locales: [
       { code: "ru", language: "ru", name: "Русский", file: "ru.json" },

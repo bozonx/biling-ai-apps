@@ -239,7 +239,7 @@ async function confirmDelete() {
               variant="subtle"
               size="xs"
             >
-              {{ t(`admin.enums.${row.status}`) }}
+              {{ t(localeKeyFor(adminValues, row.status)) }}
             </UBadge>
             <UBadge color="neutral" variant="outline" size="xs">
               v{{ row.keyVersion }}

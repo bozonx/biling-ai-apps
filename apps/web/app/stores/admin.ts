@@ -124,7 +124,7 @@ export const useAdminStore = defineStore("admin", () => {
       writeStoredToken(token.value);
       return true;
     } catch {
-      error.value = "admin.failed";
+      error.value = localeKey("admin.failed");
       // Clear token on authorization failure
       writeStoredToken(null);
       token.value = "";
@@ -235,7 +235,7 @@ export const useAdminStore = defineStore("admin", () => {
       await load();
       return true;
     } catch {
-      error.value = "admin.failed";
+      error.value = localeKey("admin.failed");
       return false;
     } finally {
       busy.value = false;
@@ -325,7 +325,7 @@ export const useAdminStore = defineStore("admin", () => {
       await load();
       return true;
     } catch {
-      error.value = "admin.failed";
+      error.value = localeKey("admin.failed");
       return false;
     } finally {
       busy.value = false;
@@ -350,7 +350,7 @@ export const useAdminStore = defineStore("admin", () => {
       await load();
       return true;
     } catch {
-      error.value = "admin.failed";
+      error.value = localeKey("admin.failed");
       return false;
     } finally {
       busy.value = false;

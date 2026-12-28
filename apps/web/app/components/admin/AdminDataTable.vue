@@ -44,7 +44,7 @@ const emit = defineEmits<{
   "webhook-tested": [];
 }>();
 
-const { t, te, locale } = useI18n();
+const { t, locale } = useI18n();
 const admin = useAdminStore();
 
 const CREDIT_MILLI_COLUMNS = new Set([
@@ -87,8 +87,7 @@ function getMarginColorClass(col: string, value: unknown): string {
 function formatEnum(value: unknown): string {
   const str = String(value ?? "");
   if (!str) return "";
-  const key = `admin.enums.${str}`;
-  return te(key) ? t(key) : str;
+  return t(localeKeyFor(adminValues, str));
 }
 
 const effectiveRows = computed(() => {
@@ -108,7 +107,7 @@ const effectiveColumns = computed(() => {
 
 const sectionTitle = computed(() => {
   if (props.title) return props.title;
-  return t(`admin.sections.${props.section}`);
+  return t(localeKeyFor(sectionTitles, props.section));
 });
 
 const effectiveAction = computed(() => {
@@ -532,7 +531,7 @@ async function confirmDelete() {
                 isNumericColumn(col) ? 'text-right' : '',
               ]"
             >
-              {{ t(`admin.fields.${col}`) }}
+              {{ t(localeKeyFor(fieldLabels, col)) }}
             </th>
             <th
               v-if="hasRowActions"

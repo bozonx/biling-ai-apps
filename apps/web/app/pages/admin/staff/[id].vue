@@ -88,9 +88,7 @@ function roleColor(role: string) {
 }
 
 function actionLabel(action: string): string {
-  const key = `admin.audit.actions.${action}`;
-  const translated = t(key);
-  return translated === key ? action : translated;
+  return t(localeKeyFor(auditActions, action));
 }
 </script>
 
@@ -137,7 +135,7 @@ function actionLabel(action: string): string {
                   variant="subtle"
                   size="sm"
                 >
-                  {{ t(`admin.staff.roleNames.${r.role}`) }}
+                  {{ t(localeKeyFor(staffRoles, r.role)) }}
                 </UBadge>
               </div>
               <div class="flex items-center gap-3 text-xs text-muted pt-1">
@@ -188,7 +186,7 @@ function actionLabel(action: string): string {
                   :variant="selectedRoles.includes(role) ? 'solid' : 'outline'"
                   @click="toggleRole(role)"
                 >
-                  {{ t(`admin.staff.roleNames.${role}`) }}
+                  {{ t(localeKeyFor(staffRoles, role)) }}
                 </UButton>
               </div>
               <p class="text-xs text-muted mt-1.5">

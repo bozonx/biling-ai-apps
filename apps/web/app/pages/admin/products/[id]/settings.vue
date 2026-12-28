@@ -1,7 +1,7 @@
 <script setup lang="ts">
 definePageMeta({ layout: "admin" });
 
-const { t, te } = useI18n();
+const { t } = useI18n();
 const admin = useAdminStore();
 const { product, productModalScope, productRates } = useAdminProduct();
 
@@ -15,8 +15,7 @@ useHead({
 function formatEnum(value: unknown): string {
   const str = String(value ?? "");
   if (!str) return "";
-  const key = `admin.enums.${str}`;
-  return te(key) ? t(key) : str;
+  return t(localeKeyFor(adminValues, str));
 }
 
 function formatDuration(secondsRaw: unknown): string {
@@ -174,13 +173,13 @@ async function submitEditSettings() {
     if (trimmed) {
       const parsed = JSON.parse(trimmed);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        settingsError.value = t("admin.productDetail.invalidJson");
+        settingsError.value = t("admin.invalidJson");
         return;
       }
       parsedSettings = parsed as Record<string, unknown>;
     }
   } catch {
-    settingsError.value = t("admin.productDetail.invalidJson");
+    settingsError.value = t("admin.invalidJson");
     return;
   }
   isSavingSettings.value = true;

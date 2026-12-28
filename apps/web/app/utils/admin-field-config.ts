@@ -1,4 +1,15 @@
 import {
+  adminValues,
+  aiModelKinds,
+  aiModelStatuses,
+  aiModelVariants,
+  keyScopes,
+  limitMeters,
+  publishTargets,
+  visibility,
+  webhookEvents,
+} from "./admin-locale-keys";
+import {
   AI_MODEL_KINDS,
   AI_MODEL_STATUSES,
   AI_MODEL_VARIANTS,
@@ -31,7 +42,7 @@ export interface AdminFieldConfig {
   scale?: number;
   placeholder?: string;
   defaultValue?: string | number;
-  enumKey?: string;
+  optionLabels?: Record<string, string>;
   options?: string[];
   catalogKey?: string;
   getCatalogOptions?: (
@@ -201,14 +212,14 @@ export function getFieldConfig(
   if (field === "visibility") {
     return {
       control: "select",
-      enumKey: "visibility",
+      optionLabels: visibility,
       options: ADMIN_ENUM_OPTIONS.visibility,
     };
   }
   if (action === "webhookEndpoint" && field === "events") {
     return {
       control: "multiselect",
-      enumKey: "webhookEvents",
+      optionLabels: webhookEvents,
       options: ADMIN_ENUM_OPTIONS.webhookEvents,
     };
   }
@@ -467,7 +478,7 @@ export function getFieldConfig(
   if (field === "status") {
     return {
       control: "select",
-      enumKey: "status",
+      optionLabels: adminValues,
       options: ADMIN_ENUM_OPTIONS.status,
     };
   }
@@ -483,7 +494,7 @@ export function getFieldConfig(
   ) {
     return {
       control: "select",
-      enumKey: "boolean",
+      optionLabels: adminValues,
       options: [
         "keepOnReadOnly",
         "canUseImages",
@@ -498,7 +509,7 @@ export function getFieldConfig(
   if (action === "entitlementKey" && field === "type") {
     return {
       control: "select",
-      enumKey: "entitlementType",
+      optionLabels: adminValues,
       options: ADMIN_ENUM_OPTIONS.entitlementType,
     };
   }
@@ -506,7 +517,7 @@ export function getFieldConfig(
   if (action === "entitlementKey" && field === "merge") {
     return {
       control: "select",
-      enumKey: "entitlementMerge",
+      optionLabels: adminValues,
       options: ADMIN_ENUM_OPTIONS.entitlementMerge,
     };
   }
@@ -522,7 +533,7 @@ export function getFieldConfig(
   if (action === "aiModel" && field === "kind") {
     return {
       control: "select",
-      enumKey: "aiModelKind",
+      optionLabels: aiModelKinds,
       options: ADMIN_ENUM_OPTIONS.aiModelKind,
     };
   }
@@ -530,7 +541,7 @@ export function getFieldConfig(
   if (action === "aiModel" && field === "status") {
     return {
       control: "select",
-      enumKey: "aiModelStatus",
+      optionLabels: aiModelStatuses,
       options: ADMIN_ENUM_OPTIONS.aiModelStatus,
       defaultValue: "active",
     };
@@ -539,7 +550,7 @@ export function getFieldConfig(
   if (action === "aiModel" && field === "variant") {
     return {
       control: "select",
-      enumKey: "aiModelVariant",
+      optionLabels: aiModelVariants,
       getCatalogOptions: (_catalog, values) => {
         const provider = String(values?.provider || "");
         const variants = (provider && MODEL_VARIANTS_BY_PROVIDER[provider]) || [
@@ -571,7 +582,7 @@ export function getFieldConfig(
   if (action === "feature" && field === "pricing") {
     return {
       control: "select",
-      enumKey: "featurePricing",
+      optionLabels: adminValues,
       options: ADMIN_ENUM_OPTIONS.featurePricing,
     };
   }
@@ -579,7 +590,7 @@ export function getFieldConfig(
   if (action === "plan" && field === "kind") {
     return {
       control: "select",
-      enumKey: "planKind",
+      optionLabels: adminValues,
       options: ADMIN_ENUM_OPTIONS.planKind,
     };
   }
@@ -587,7 +598,7 @@ export function getFieldConfig(
   if (action === "limitPolicy" && field === "window") {
     return {
       control: "select",
-      enumKey: "limitWindow",
+      optionLabels: adminValues,
       options: ADMIN_ENUM_OPTIONS.limitWindow,
     };
   }
@@ -595,7 +606,7 @@ export function getFieldConfig(
   if (action === "limitPolicy" && field === "meter") {
     return {
       control: "select",
-      enumKey: "limitMeter",
+      optionLabels: limitMeters,
       options: ADMIN_ENUM_OPTIONS.limitMeter,
     };
   }
@@ -603,7 +614,7 @@ export function getFieldConfig(
   if (action === "version" && field === "creditGrantInterval") {
     return {
       control: "select",
-      enumKey: "grantInterval",
+      optionLabels: adminValues,
       options: ADMIN_ENUM_OPTIONS.grantInterval,
     };
   }
@@ -611,7 +622,7 @@ export function getFieldConfig(
   if (action === "publish" && field === "target") {
     return {
       control: "select",
-      enumKey: "publishTarget",
+      optionLabels: publishTargets,
       options: ADMIN_ENUM_OPTIONS.publishTarget,
     };
   }
@@ -620,7 +631,7 @@ export function getFieldConfig(
   if (action === "key" && field === "scopes") {
     return {
       control: "multiselect",
-      enumKey: "keyScopes",
+      optionLabels: keyScopes,
       options: ADMIN_ENUM_OPTIONS.keyScopes,
     };
   }

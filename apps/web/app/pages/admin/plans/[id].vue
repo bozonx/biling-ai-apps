@@ -4,7 +4,7 @@ definePageMeta({ layout: "admin" });
 type PlanVersionStatus =
   "active" | "scheduled" | "draft" | "revoked" | "archived";
 
-const { t, te } = useI18n();
+const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const admin = useAdminStore();
@@ -156,8 +156,7 @@ function formatLimitsCount(limits: unknown): number {
 
 function formatInterval(interval?: string, count?: number): string {
   if (!interval) return "—";
-  const key = `admin.enums.grantInterval.${interval}`;
-  const label = te(key) ? t(key) : interval;
+  const label = t(localeKeyFor(adminValues, interval));
   const n = Number(count) || 1;
   return n > 1 ? `${n} × ${label}` : label;
 }
@@ -170,8 +169,7 @@ function getPlanKindColor(kind?: string): "primary" | "info" | "warning" {
 
 function formatPlanKind(kind?: string): string {
   if (!kind) return "—";
-  const key = `admin.enums.${kind}`;
-  return te(key) ? t(key) : kind;
+  return t(localeKeyFor(adminValues, kind));
 }
 
 function findProductByCode(code: string): Record<string, any> | null {
@@ -226,7 +224,7 @@ const offerVersionOptions = computed(() =>
     .filter((v) => !v.revokedAt)
     .map((v) => ({
       value: String(v.id),
-      label: `v${v.version} (${t(`admin.planDetail.versionStatus.${getVersionStatus(v)}`)})`,
+      label: `v${v.version} (${t(localeKeyFor(planVersionStatuses, getVersionStatus(v)))})`,
     })),
 );
 
@@ -240,9 +238,7 @@ const paymentSourceOptions = computed(() =>
 const offerIntervalOptions = computed(() =>
   (["day", "week", "month", "year"] as const).map((val) => ({
     value: val,
-    label: te(`admin.enums.grantInterval.${val}`)
-      ? t(`admin.enums.grantInterval.${val}`)
-      : val,
+    label: t(localeKeyFor(adminValues, val)),
   })),
 );
 
@@ -473,11 +469,7 @@ async function confirmDelete() {
                   variant="subtle"
                   size="sm"
                 >
-                  {{
-                    te(`admin.enums.${plan.visibility}`)
-                      ? t(`admin.enums.${plan.visibility}`)
-                      : plan.visibility
-                  }}
+                  {{ t(localeKeyFor(visibility, plan.visibility)) }}
                 </UBadge>
               </div>
               <div class="flex items-center gap-3 text-xs text-muted pt-1">
@@ -850,9 +842,7 @@ async function confirmDelete() {
                     size="xs"
                   >
                     {{
-                      t(
-                        `admin.planDetail.versionStatus.${getVersionStatus(pv)}`,
-                      )
+                      t(localeKeyFor(planVersionStatuses, getVersionStatus(pv)))
                     }}
                   </UBadge>
                 </td>

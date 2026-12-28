@@ -35,7 +35,7 @@ const emit = defineEmits<{
 
 const isOpen = defineModel<boolean>("open", { default: false });
 
-const { t, te } = useI18n();
+const { t } = useI18n();
 const admin = useAdminStore();
 
 const createdSecret = ref("");
@@ -54,9 +54,7 @@ const fields = computed(() => {
 });
 
 const modalTitle = computed(() => {
-  const entityLabel = te(`admin.actions.${props.action}`)
-    ? t(`admin.actions.${props.action}`)
-    : props.action;
+  const entityLabel = t(localeKeyFor(actionTitles, props.action));
   if (props.mode === "edit") {
     const identifier =
       props.initialData?.name ||
@@ -223,26 +221,21 @@ watch(
 
 function getSelectOptions(field: string): SelectOption[] {
   const config = getFieldConfig(props.action, field);
+  const labels = config.optionLabels;
   if (config.getCatalogOptions) {
     const opts = config.getCatalogOptions(admin.catalog, values, props.scope);
-    if (config.enumKey) {
+    if (labels) {
       return opts.map((opt) => ({
         value: opt.value,
-        label: te(`admin.enums.${config.enumKey}.${opt.value}`)
-          ? t(`admin.enums.${config.enumKey}.${opt.value}`)
-          : opt.label,
+        label: t(localeKeyFor(labels, opt.value)),
       }));
     }
     return opts;
   }
-  if (config.options && config.enumKey) {
+  if (config.options && labels) {
     return config.options.map((opt) => ({
       value: opt,
-      label: te(`admin.enums.${config.enumKey}.${opt}`)
-        ? t(`admin.enums.${config.enumKey}.${opt}`)
-        : te(`admin.enums.${opt}`)
-          ? t(`admin.enums.${opt}`)
-          : opt,
+      label: t(localeKeyFor(labels, opt)),
     }));
   }
   if (config.options) {
@@ -256,17 +249,14 @@ function getSelectOptions(field: string): SelectOption[] {
 
 function getMultiselectOptions(field: string): SelectOption[] {
   const config = getFieldConfig(props.action, field);
+  const labels = config.optionLabels;
   if (config.getCatalogOptions) {
     return config.getCatalogOptions(admin.catalog, values, props.scope);
   }
-  if (config.options && config.enumKey) {
+  if (config.options && labels) {
     return config.options.map((opt) => ({
       value: opt,
-      label: te(`admin.enums.${config.enumKey}.${opt}`)
-        ? t(`admin.enums.${config.enumKey}.${opt}`)
-        : te(`admin.enums.${opt}`)
-          ? t(`admin.enums.${opt}`)
-          : opt,
+      label: t(localeKeyFor(labels, opt)),
     }));
   }
   return [];
@@ -358,10 +348,6 @@ function isOptionalField(field: string): boolean {
 
 function isFieldDisabled(field: string): boolean {
   return props.disabledFields.includes(field);
-}
-
-function hasFieldHint(field: string): boolean {
-  return te(`admin.fieldHints.${field}`);
 }
 
 async function onSubmit() {
@@ -508,10 +494,10 @@ function handleClose() {
         >
           <template #label>
             <span class="inline-flex items-center gap-1.5">
-              <span>{{ t(`admin.fields.${field}`) }}</span>
+              <span>{{ t(localeKeyFor(fieldLabels, field)) }}</span>
               <CommonInfoTooltip
-                v-if="hasFieldHint(field)"
-                :text="t(`admin.fieldHints.${field}`)"
+                v-if="lookupLocaleKey(fieldHints, field)"
+                :text="t(localeKeyFor(fieldHints, field))"
                 wide
               />
             </span>
@@ -607,7 +593,7 @@ function handleClose() {
               :min="getFieldConfig(action, field).min"
               :max="getFieldConfig(action, field).max"
               :step="getFieldConfig(action, field).step"
-              :placeholder="t(`admin.fields.${field}`)"
+              :placeholder="t(localeKeyFor(fieldLabels, field))"
               required
             />
           </template>
@@ -618,7 +604,7 @@ function handleClose() {
           >
             <AppDateTimeInput
               v-model="values[field]"
-              :placeholder="t(`admin.fields.${field}`)"
+              :placeholder="t(localeKeyFor(fieldLabels, field))"
               required
             />
           </template>

@@ -158,7 +158,7 @@ function roleColor(role: string) {
                     variant="subtle"
                     size="xs"
                   >
-                    {{ t(`admin.staff.roleNames.${r.role}`) }}
+                    {{ t(localeKeyFor(staffRoles, r.role)) }}
                   </UBadge>
                 </div>
               </td>

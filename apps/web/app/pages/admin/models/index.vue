@@ -7,7 +7,7 @@ import { AI_MODEL_KINDS, isGatewayModelExecutable } from "@billing/contracts";
 
 definePageMeta({ layout: "admin" });
 
-const { t, te } = useI18n();
+const { t } = useI18n();
 useHead({ title: () => t("admin.nav.models") });
 
 const admin = useAdminStore();
@@ -38,9 +38,7 @@ const allProducts = computed(() => {
 const kindOptions = computed(() => [
   { label: t("admin.routes.allKinds"), value: "all" },
   ...AI_MODEL_KINDS.map((k) => ({
-    label: te(`admin.enums.aiModelKind.${k}`)
-      ? t(`admin.enums.aiModelKind.${k}`)
-      : k,
+    label: t(localeKeyFor(aiModelKinds, k)),
     value: k,
   })),
 ]);
@@ -209,7 +207,7 @@ function isModelGatewayExecutable(m: Record<string, any>): boolean {
                       variant="subtle"
                       size="xs"
                     >
-                      {{ t(`admin.enums.aiModelStatus.${aiModel.status}`) }}
+                      {{ t(localeKeyFor(aiModelStatuses, aiModel.status)) }}
                     </UBadge>
                   </div>
                   <div

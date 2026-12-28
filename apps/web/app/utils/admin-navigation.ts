@@ -1,3 +1,5 @@
+import { localeKey } from "./locale-keys";
+
 export interface AdminNavItem {
   labelKey: string;
   to: string;
@@ -29,17 +31,17 @@ export interface ProductNavGroup {
 
 export const ADMIN_NAVIGATION: AdminNavGroup[] = [
   {
-    labelKey: "admin.nav.groups.analytics",
+    labelKey: localeKey("admin.nav.groups.analytics"),
     icon: "i-lucide-bar-chart-3",
     items: [
       {
-        labelKey: "admin.nav.overview",
+        labelKey: localeKey("admin.nav.overview"),
         to: "/admin",
         icon: "i-lucide-layout-dashboard",
         exact: true,
       },
       {
-        labelKey: "admin.nav.margins",
+        labelKey: localeKey("admin.nav.margins"),
         to: "/admin/margins",
         icon: "i-lucide-trending-up",
         sectionKey: "margin",
@@ -48,17 +50,17 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
     ],
   },
   {
-    labelKey: "admin.nav.groups.catalog",
+    labelKey: localeKey("admin.nav.groups.catalog"),
     icon: "i-lucide-folder",
     items: [
       {
-        labelKey: "admin.nav.plans",
+        labelKey: localeKey("admin.nav.plans"),
         to: "/admin/plans",
         icon: "i-lucide-boxes",
         permission: "catalog:read",
       },
       {
-        labelKey: "admin.nav.models",
+        labelKey: localeKey("admin.nav.models"),
         to: "/admin/models",
         icon: "i-lucide-cpu",
         sectionKey: "aiModels",
@@ -67,11 +69,11 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
     ],
   },
   {
-    labelKey: "admin.nav.groups.customers",
+    labelKey: localeKey("admin.nav.groups.customers"),
     icon: "i-lucide-users",
     items: [
       {
-        labelKey: "admin.nav.accounts",
+        labelKey: localeKey("admin.nav.accounts"),
         to: "/admin/accounts",
         icon: "i-lucide-user",
         permission: "customers:read",
@@ -79,24 +81,24 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
     ],
   },
   {
-    labelKey: "admin.nav.groups.operations",
+    labelKey: localeKey("admin.nav.groups.operations"),
     icon: "i-lucide-wrench",
     items: [
       {
-        labelKey: "admin.nav.tasks",
+        labelKey: localeKey("admin.nav.tasks"),
         to: "/admin/tasks",
         icon: "i-lucide-check-square",
         sectionKey: "tasks",
         permission: "customers:write",
       },
       {
-        labelKey: "admin.nav.staff",
+        labelKey: localeKey("admin.nav.staff"),
         to: "/admin/staff",
         icon: "i-lucide-shield-check",
         permission: "staff:read",
       },
       {
-        labelKey: "admin.nav.audit",
+        labelKey: localeKey("admin.nav.audit"),
         to: "/admin/audit",
         icon: "i-lucide-scroll-text",
         permission: "audit:read",
@@ -107,18 +109,18 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
 
 export const ADMIN_PRODUCT_NAVIGATION: ProductNavGroup[] = [
   {
-    labelKey: "admin.nav.productGroups.overview",
+    labelKey: localeKey("admin.nav.productGroups.overview"),
     icon: "i-lucide-layout-dashboard",
     items: [
       {
-        labelKey: "admin.nav.product.summary",
+        labelKey: localeKey("admin.nav.product.summary"),
         segment: "",
         icon: "i-lucide-layout-dashboard",
         exact: true,
         permission: "catalog:read",
       },
       {
-        labelKey: "admin.nav.product.analytics",
+        labelKey: localeKey("admin.nav.product.analytics"),
         segment: "analytics",
         icon: "i-lucide-trending-up",
         permission: "analytics:read",
@@ -126,29 +128,29 @@ export const ADMIN_PRODUCT_NAVIGATION: ProductNavGroup[] = [
     ],
   },
   {
-    labelKey: "admin.nav.productGroups.economy",
+    labelKey: localeKey("admin.nav.productGroups.economy"),
     icon: "i-lucide-coins",
     items: [
       {
-        labelKey: "admin.nav.product.features",
+        labelKey: localeKey("admin.nav.product.features"),
         segment: "features",
         icon: "i-lucide-tags",
         permission: "catalog:read",
       },
       {
-        labelKey: "admin.nav.product.plans",
+        labelKey: localeKey("admin.nav.product.plans"),
         segment: "plans",
         icon: "i-lucide-layers",
         permission: "catalog:read",
       },
       {
-        labelKey: "admin.nav.product.creditPacks",
+        labelKey: localeKey("admin.nav.product.creditPacks"),
         segment: "credit-packs",
         icon: "i-lucide-package",
         permission: "catalog:read",
       },
       {
-        labelKey: "admin.nav.product.models",
+        labelKey: localeKey("admin.nav.product.models"),
         segment: "models",
         icon: "i-lucide-cpu",
         permission: "catalog:read",
@@ -156,23 +158,23 @@ export const ADMIN_PRODUCT_NAVIGATION: ProductNavGroup[] = [
     ],
   },
   {
-    labelKey: "admin.nav.productGroups.access",
+    labelKey: localeKey("admin.nav.productGroups.access"),
     icon: "i-lucide-shield",
     items: [
       {
-        labelKey: "admin.nav.product.entitlements",
+        labelKey: localeKey("admin.nav.product.entitlements"),
         segment: "entitlements",
         icon: "i-lucide-key-round",
         permission: "catalog:read",
       },
       {
-        labelKey: "admin.nav.product.limits",
+        labelKey: localeKey("admin.nav.product.limits"),
         segment: "limits",
         icon: "i-lucide-gauge",
         permission: "catalog:read",
       },
       {
-        labelKey: "admin.nav.product.accounts",
+        labelKey: localeKey("admin.nav.product.accounts"),
         segment: "accounts",
         icon: "i-lucide-users",
         permission: "customers:read",
@@ -180,17 +182,17 @@ export const ADMIN_PRODUCT_NAVIGATION: ProductNavGroup[] = [
     ],
   },
   {
-    labelKey: "admin.nav.productGroups.integration",
+    labelKey: localeKey("admin.nav.productGroups.integration"),
     icon: "i-lucide-plug",
     items: [
       {
-        labelKey: "admin.nav.product.integrations",
+        labelKey: localeKey("admin.nav.product.integrations"),
         segment: "integrations",
         icon: "i-lucide-key-round",
         permission: "integrations:read",
       },
       {
-        labelKey: "admin.nav.product.settings",
+        labelKey: localeKey("admin.nav.product.settings"),
         segment: "settings",
         icon: "i-lucide-settings",
         permission: "catalog:write",
@@ -271,12 +273,12 @@ export function findAdminNavItem(path: string): {
   if (path === "/admin/settings" || path.startsWith("/admin/settings/")) {
     return {
       group: {
-        labelKey: "admin.nav.groups.system",
+        labelKey: localeKey("admin.nav.groups.system"),
         icon: "i-lucide-settings",
         items: [],
       },
       item: {
-        labelKey: "admin.nav.settings",
+        labelKey: localeKey("admin.nav.settings"),
         to: "/admin/settings",
         icon: "i-lucide-settings",
       },
@@ -291,12 +293,12 @@ export function findAdminNavItem(path: string): {
   if (path === "/admin/products" || path === "/admin/products/") {
     return {
       group: {
-        labelKey: "admin.nav.groups.products",
+        labelKey: localeKey("admin.nav.groups.products"),
         icon: "i-lucide-package",
         items: [],
       },
       item: {
-        labelKey: "admin.nav.products",
+        labelKey: localeKey("admin.nav.products"),
         to: "/admin/products",
         icon: "i-lucide-package",
       },
