@@ -27,7 +27,14 @@ export function useAdminProduct() {
   });
 
   const productModalScope = computed(() =>
-    product.value?.id ? { productId: String(product.value.id) } : undefined,
+    product.value?.id
+      ? {
+          productId: String(product.value.id),
+          productCode: product.value.code
+            ? String(product.value.code)
+            : undefined,
+        }
+      : undefined,
   );
 
   const productFeatures = computed(() => {
