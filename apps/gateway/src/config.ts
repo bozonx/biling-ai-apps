@@ -21,8 +21,6 @@ export const gatewayConfigSchema = z.object({
   GROQ_API_KEY: optionalApiKey,
   GATEWAY_CORS_ORIGIN: optionalApiKey,
   BILLING_API_URL: z.url().default("http://localhost:3010"),
-  BILLING_API_KEY: optionalApiKey,
-  GATEWAY_API_KEY: optionalApiKey,
   DATABASE_URL: z.url(),
   REDIS_HOST: z.string().min(1),
   REDIS_PORT: z.coerce.number().int().positive().max(65535),

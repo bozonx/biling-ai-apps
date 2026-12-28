@@ -1,9 +1,14 @@
+import { createHash } from "node:crypto";
 import { Redis } from "ioredis";
 import { BillingClient } from "@billing/client";
 import type {
   ProviderCredentialConfig,
   ResolvedProviderCredential,
 } from "@billing/contracts";
+
+function hashApiKey(apiKey: string): string {
+  return createHash("sha256").update(apiKey).digest("hex");
+}
 
 export const CREDENTIALS_INVALIDATION_CHANNEL =
   "billing:credentials:invalidate";
@@ -26,10 +31,14 @@ export interface PlatformCredentialsSnapshot {
 
 export class CredentialCache {
   private subscriber?: Redis;
-  private productCache?: {
-    credentials: Map<string, ResolvedProviderCredential>;
-    expiresAt: number;
-  };
+  private productCache = new Map<
+    string,
+    {
+      productId: string;
+      credentials: Map<string, ResolvedProviderCredential>;
+      expiresAt: number;
+    }
+  >();
   private accountCache = new Map<
     string,
     { credential: ResolvedProviderCredential | null; expiresAt: number }
@@ -37,7 +46,6 @@ export class CredentialCache {
 
   constructor(
     private readonly billing: BillingClient,
-    private readonly apiKey: string,
     private readonly redisConfig?: { host: string; port: number },
     private readonly ttlMs: number = DEFAULT_TTL_MS,
   ) {}
@@ -88,17 +96,26 @@ export class CredentialCache {
 
   invalidate(message: InvalidationMessage) {
     if (message.scope === "product") {
-      this.productCache = undefined;
+      for (const [keyHash, entry] of this.productCache.entries()) {
+        if (entry.productId === message.productId) {
+          this.productCache.delete(keyHash);
+        }
+      }
       return;
     }
     if (message.scope === "account") {
       if (message.provider) {
-        this.accountCache.delete(`${message.accountId}:${message.provider}`);
+        const suffix = `:${message.accountId}:${message.provider}`;
+        for (const key of this.accountCache.keys()) {
+          if (key.endsWith(suffix)) {
+            this.accountCache.delete(key);
+          }
+        }
         return;
       }
-      const prefix = `${message.accountId}:`;
+      const segment = `:${message.accountId}:`;
       for (const key of this.accountCache.keys()) {
-        if (key.startsWith(prefix)) {
+        if (key.includes(segment)) {
           this.accountCache.delete(key);
         }
       }
@@ -106,24 +123,32 @@ export class CredentialCache {
   }
 
   async getPlatformCredentials(
+    apiKey: string,
     envKeys: Record<string, string | undefined>,
   ): Promise<PlatformCredentialsSnapshot> {
     const mergedKeys: Record<string, string | undefined> = { ...envKeys };
     const configs: Record<string, ProviderCredentialConfig | null | undefined> =
       {};
-    if (!this.apiKey) {
+    if (!apiKey) {
       return { keys: mergedKeys, configs };
     }
 
+    const keyHash = hashApiKey(apiKey);
     const now = Date.now();
-    if (!this.productCache || this.productCache.expiresAt <= now) {
+    let cached = this.productCache.get(keyHash);
+    if (!cached || cached.expiresAt <= now) {
       try {
-        const result = await this.billing.productCredentials(this.apiKey);
+        const result = await this.billing.productCredentials(apiKey);
         const map = new Map<string, ResolvedProviderCredential>();
         for (const cred of result.credentials) {
           map.set(cred.provider, cred);
         }
-        this.productCache = { credentials: map, expiresAt: now + this.ttlMs };
+        cached = {
+          productId: result.productId,
+          credentials: map,
+          expiresAt: now + this.ttlMs,
+        };
+        this.productCache.set(keyHash, cached);
       } catch {
         // Gracefully fall back to .env defaults if billing credentials endpoint
         // is unavailable or API key does not have credentials:read scope.
@@ -131,7 +156,7 @@ export class CredentialCache {
       }
     }
 
-    for (const [provider, cred] of this.productCache.credentials.entries()) {
+    for (const [provider, cred] of cached.credentials.entries()) {
       mergedKeys[provider] = cred.apiKey;
       if (cred.config) {
         configs[provider] = cred.config;
@@ -141,11 +166,12 @@ export class CredentialCache {
   }
 
   async getAccountCredential(
+    apiKey: string,
     accountId: string,
     provider: string,
   ): Promise<ResolvedProviderCredential | null> {
-    if (!this.apiKey) return null;
-    const cacheKey = `${accountId}:${provider}`;
+    if (!apiKey) return null;
+    const cacheKey = `${hashApiKey(apiKey)}:${accountId}:${provider}`;
     const now = Date.now();
     const cached = this.accountCache.get(cacheKey);
     if (cached && cached.expiresAt > now) {
@@ -154,7 +180,7 @@ export class CredentialCache {
     const result = await this.billing.accountCredential(
       accountId,
       provider,
-      this.apiKey,
+      apiKey,
     );
     this.accountCache.set(cacheKey, {
       credential: result.credential,

@@ -206,14 +206,14 @@ E2E запускаются против отдельной production-сборк
 действие `publish` с типом `modelPrice` или `markup`.
 
 Gateway принимает серверные запросы `POST /api/v1/generate` с
-`Authorization: Bearer <GATEWAY_API_KEY>` и `Idempotency-Key`.
-Ключ gateway предназначен только для доверенного сервера продукта: сервер
-проверяет токен пользователя и подставляет его `accountId`.
+`Authorization: Bearer <PRODUCT_API_KEY>` и `Idempotency-Key`.
+Каждый продукт передаёт свой `ProductApiKey` из админки биллинга со scope
+`holds:write` (и `catalog:read` / `credentials:read` при необходимости);
+статические `BILLING_API_KEY` и `GATEWAY_API_KEY` в окружении не используются.
 Тело: `accountId`, `featureId`, `modelId`, `messages` (массив сообщений
 `role=user|assistant`, `content`) и `maxOutputTokens`.
 Текущий endpoint выполняет текстовую генерацию LLM на поддерживаемых в gateway моделях (`standard`, `reasoning`).
-Для связи с биллингом задайте `BILLING_API_URL` и `BILLING_API_KEY` — ключ
-продукта со scope `holds:write`. Без ключей генерация недоступна.
+Для связи с биллингом достаточно задать `BILLING_API_URL`.
 
 Биллинг сохраняет в резерве версии цены модели, курса и наценки.
 Commit использует фактические счётчики провайдера, для OpenRouter —
@@ -244,5 +244,5 @@ outbox; операции биллинга выполняет через HTTP SDK
 Быстрый запуск для `../tyco` локально:
 
 1. Выполните `pnpm db:deploy && pnpm db:seed` — вне production seed автоматически создаёт dev-аккаунт (1000 кредитов), `ProductApiKey` (`tyco_dev_billing_key_local`), наценку v1, фичу `llm.chat` и базовые модели ИИ с ценами (`google/gemini-2.5-flash`, `openrouter/openai/gpt-4o-mini`, `deepseek/deepseek-chat`, `deepseek/deepseek-reasoner`, `openai/gpt-4o-mini`, `anthropic/claude-sonnet-4-20250514`).
-2. Пропишите в корневом `.env`: `DEV_ACCOUNT_ENABLED=true`, `DEV_ACCOUNT_ID`, `DEV_PRODUCT_ID`, `BILLING_API_KEY=tyco_dev_billing_key_local`, произвольный локальный `GATEWAY_API_KEY` и нужные ключи провайдеров (например, `GEMINI_API_KEY` или `OPENROUTER_API_KEY`).
-3. Запустите `pnpm dev`. В `../tyco` добавьте провайдер `openaiCompatible` с `baseUrl: http://localhost:3011/api/v1`, ключом `GATEWAY_API_KEY` и моделью из `GET /api/v1/models` (например, `google/gemini-2.5-flash`). Вне production при отсутствии заголовка `X-Billing-Account-Id` шлюз автоматически использует `DEV_ACCOUNT_ID` и фичу `llm.chat`.
+2. Пропишите в корневом `.env`: `DEV_ACCOUNT_ENABLED=true`, `DEV_ACCOUNT_ID`, `DEV_PRODUCT_ID` и нужные ключи провайдеров (например, `GEMINI_API_KEY` или `OPENROUTER_API_KEY`).
+3. Запустите `pnpm db:deploy && pnpm dev`. В `../tyco` добавьте провайдер `openaiCompatible` с `baseUrl: http://localhost:3011/api/v1`, продуктовым ключом биллинга (`tyco_dev_billing_key_local` или ключом, созданным для продукта в админке) и моделью из `GET /api/v1/models` (например, `google/gemini-2.5-flash`). Вне production при отсутствии заголовка `X-Billing-Account-Id` шлюз автоматически использует `DEV_ACCOUNT_ID` и фичу `llm.chat`.

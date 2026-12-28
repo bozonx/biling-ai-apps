@@ -27,8 +27,6 @@ test("gateway reserves, records provider usage durably and retries commit across
   process.env.REDIS_HOST = "localhost";
   process.env.REDIS_PORT = "6379";
   process.env.GATEWAY_PORT = "3011";
-  process.env.BILLING_API_KEY = "test-product-key";
-  process.env.GATEWAY_API_KEY = "test-gateway-key";
   process.env.GEMINI_API_KEY = "test-google-key";
   let api: NestFastifyApplication | undefined;
   let gateway: NestFastifyApplication | undefined;
@@ -154,7 +152,7 @@ test("gateway reserves, records provider usage durably and retries commit across
     const response = await fetch(`${await gateway.getUrl()}/api/v1/generate`, {
       method: "POST",
       headers: {
-        authorization: "Bearer test-gateway-key",
+        authorization: "Bearer test-product-key",
         "idempotency-key": "request-1",
         "content-type": "application/json",
       },
@@ -199,8 +197,9 @@ test("gateway reserves, records provider usage durably and retries commit across
       heldMilli: 0n,
     });
     const repeated = await restarted.call(
+      "test-product-key",
       "request-1",
-      input as Parameters<typeof restarted.call>[1],
+      input as Parameters<typeof restarted.call>[2],
     );
     expect(repeated).toEqual({ text: "Hello" });
     expect(await db.usageEvent.count()).toBe(1);
@@ -215,8 +214,9 @@ test("gateway reserves, records provider usage durably and retries commit across
       });
     await expect(
       restarted.call(
+        "test-product-key",
         "provider-rejected",
-        input as Parameters<typeof restarted.call>[1],
+        input as Parameters<typeof restarted.call>[2],
       ),
     ).rejects.toThrow();
     await restarted.outbox.flush();
@@ -400,8 +400,6 @@ test("gateway OpenAI-compatible /models and /chat/completions (JSON + SSE) bill 
   process.env.GATEWAY_PORT = "3011";
   process.env.NODE_ENV = "development";
   process.env.DEV_ACCOUNT_ENABLED = "true";
-  process.env.BILLING_API_KEY = "test-product-key";
-  process.env.GATEWAY_API_KEY = "test-gateway-key";
   process.env.GEMINI_API_KEY = "test-google-key";
   process.env.OPENROUTER_API_KEY = "test-openrouter-key";
   let api: NestFastifyApplication | undefined;
@@ -511,9 +509,15 @@ test("gateway OpenAI-compatible /models and /chat/completions (JSON + SSE) bill 
     await gateway.listen(0, "127.0.0.1");
     const gatewayUrl = await gateway.getUrl();
 
+    // 0. Invalid product API key returns 401
+    const unauthorizedRes = await fetch(`${gatewayUrl}/api/v1/models`, {
+      headers: { Authorization: "Bearer invalid-key" },
+    });
+    expect(unauthorizedRes.status).toBe(401);
+
     // 1. List models
     const modelsRes = await fetch(`${gatewayUrl}/api/v1/models`, {
-      headers: { Authorization: "Bearer test-gateway-key" },
+      headers: { Authorization: "Bearer test-product-key" },
     });
     expect(modelsRes.status).toBe(200);
     const modelsBody = (await modelsRes.json()) as {
@@ -547,7 +551,7 @@ test("gateway OpenAI-compatible /models and /chat/completions (JSON + SSE) bill 
     const chatRes = await fetch(`${gatewayUrl}/api/v1/chat/completions`, {
       method: "POST",
       headers: {
-        Authorization: "Bearer test-gateway-key",
+        Authorization: "Bearer test-product-key",
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
@@ -587,7 +591,7 @@ test("gateway OpenAI-compatible /models and /chat/completions (JSON + SSE) bill 
     const streamRes = await fetch(`${gatewayUrl}/api/v1/chat/completions`, {
       method: "POST",
       headers: {
-        Authorization: "Bearer test-gateway-key",
+        Authorization: "Bearer test-product-key",
         "Content-Type": "application/json",
       },
       body: JSON.stringify({

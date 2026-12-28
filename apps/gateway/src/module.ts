@@ -20,7 +20,7 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { timingSafeEqual, createHash, randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { z } from "zod";
 import { BillingClient, BillingHttpError } from "@billing/client";
@@ -59,9 +59,17 @@ const DEFAULT_CHAT_MAX_OUTPUT_TOKENS = 4096;
 
 const CATALOG_CACHE_TTL_MS = 30_000;
 
+function hashApiKey(apiKey: string): string {
+  return createHash("sha256").update(apiKey).digest("hex");
+}
+
 function rethrowBillingError(error: unknown): never {
   if (error instanceof HttpException) throw error;
   if (error instanceof BillingHttpError) {
+    if (error.status === 401)
+      throw new UnauthorizedException({
+        code: error.code ?? "INVALID_API_KEY",
+      });
     if (error.status === 402)
       throw new HttpException(
         { code: error.code ?? "INSUFFICIENT_CREDITS" },
@@ -84,6 +92,8 @@ function rethrowBillingError(error: unknown): never {
     const match = /^Billing HTTP (\d{3})$/.exec(error.message);
     if (match) {
       const status = Number(match[1]);
+      if (status === 401)
+        throw new UnauthorizedException({ code: "INVALID_API_KEY" });
       if (status === 402)
         throw new HttpException({ code: "INSUFFICIENT_CREDITS" }, 402);
       if (status === 403)
@@ -102,30 +112,31 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
   readonly cfg = getGatewayConfig();
   readonly billing = new BillingClient(this.cfg.BILLING_API_URL);
   readonly pool = new Pool({ connectionString: this.cfg.DATABASE_URL });
-  readonly outbox = new CommitOutbox(
-    this.pool,
-    this.billing,
-    this.cfg.BILLING_API_KEY ?? "",
-  );
-  readonly credentialCache = new CredentialCache(
-    this.billing,
-    this.cfg.BILLING_API_KEY ?? "",
-    { host: this.cfg.REDIS_HOST, port: this.cfg.REDIS_PORT },
-  );
+  readonly outbox = new CommitOutbox(this.pool, this.billing);
+  readonly credentialCache = new CredentialCache(this.billing, {
+    host: this.cfg.REDIS_HOST,
+    port: this.cfg.REDIS_PORT,
+  });
   timer?: ReturnType<typeof setInterval>;
-  private catalogCache?: { data: GatewayCatalog; expiresAt: number };
+  private catalogCache = new Map<
+    string,
+    { data: GatewayCatalog; expiresAt: number }
+  >();
 
-  private async getCatalog(): Promise<GatewayCatalog> {
-    if (!this.cfg.BILLING_API_KEY)
-      throw new ServiceUnavailableException({ code: "GATEWAY_NOT_CONFIGURED" });
+  private async getCatalog(apiKey: string): Promise<GatewayCatalog> {
+    const keyHash = hashApiKey(apiKey);
     const now = Date.now();
-    if (this.catalogCache && this.catalogCache.expiresAt > now) {
-      return this.catalogCache.data;
+    const cached = this.catalogCache.get(keyHash);
+    if (cached && cached.expiresAt > now) {
+      return cached.data;
     }
     const data = await this.billing
-      .catalogModels(this.cfg.BILLING_API_KEY)
+      .catalogModels(apiKey)
       .catch(rethrowBillingError);
-    this.catalogCache = { data, expiresAt: now + CATALOG_CACHE_TTL_MS };
+    this.catalogCache.set(keyHash, {
+      data,
+      expiresAt: now + CATALOG_CACHE_TTL_MS,
+    });
     return data;
   }
 
@@ -155,6 +166,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async resolveExecutionContext(
+    apiKey: string,
     accountId: string,
     provider: string,
     byokMode?: ByokMode,
@@ -170,7 +182,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
 
     if (effectiveMode === "byok" || effectiveMode === "auto") {
       const { entitlements } = await this.billing
-        .entitlements(accountId, this.cfg.BILLING_API_KEY!)
+        .entitlements(accountId, apiKey)
         .catch(rethrowBillingError);
       const allowed = entitlements["byok.allowed"] === true;
       if (!allowed) {
@@ -186,7 +198,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
           };
         }
         const stored = await this.credentialCache
-          .getAccountCredential(accountId, provider)
+          .getAccountCredential(apiKey, accountId, provider)
           .catch(rethrowBillingError);
         if (stored) {
           const safeConfig = stored.config
@@ -215,6 +227,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     }
 
     const platform = await this.credentialCache.getPlatformCredentials(
+      apiKey,
       this.envProviderKeys(),
     );
     if (!platform.keys[provider]) {
@@ -245,12 +258,13 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async recordByokUsageDurable(
+    apiKey: string,
     key: string,
     payload: Parameters<BillingClient["recordByokUsage"]>[0],
   ) {
     const outboxKey = `byok:${key}`;
     const fingerprint = createHash("sha256")
-      .update(JSON.stringify(payload))
+      .update(JSON.stringify({ keyHash: hashApiKey(apiKey), payload }))
       .digest("hex");
     try {
       await this.outbox.enqueueStandalone(
@@ -258,18 +272,20 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
         fingerprint,
         { action: "byok_usage", idempotencyKey: key, payload },
         { recorded: true },
+        apiKey,
       );
       void this.outbox.flush().catch(() => undefined);
     } catch {
       await this.billing
-        .recordByokUsage(payload, this.cfg.BILLING_API_KEY!, key)
+        .recordByokUsage(payload, apiKey, key)
         .catch(() => undefined);
     }
   }
 
-  async listModels() {
-    const catalog = await this.getCatalog();
+  async listModels(apiKey: string) {
+    const catalog = await this.getCatalog(apiKey);
     const { keys } = await this.credentialCache.getPlatformCredentials(
+      apiKey,
       this.envProviderKeys(),
     );
     const created = Math.floor(Date.now() / 1000);
@@ -304,13 +320,11 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async resolveChatTarget(
+    apiKey: string,
     requestedModel: string,
     headerAccountId?: string,
     headerFeatureId?: string,
   ) {
-    if (!this.cfg.BILLING_API_KEY)
-      throw new ServiceUnavailableException({ code: "GATEWAY_NOT_CONFIGURED" });
-
     let accountId: string | undefined;
     if (headerAccountId) {
       const parsed = z.uuid().safeParse(headerAccountId);
@@ -332,7 +346,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException({ code: "ACCOUNT_REQUIRED" });
     }
 
-    const catalog = await this.getCatalog();
+    const catalog = await this.getCatalog(apiKey);
     const llmModels = catalog.models.filter(
       (m) => m.hasActivePrice && isGatewayModelExecutable(m),
     );
@@ -384,6 +398,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
   }
 
   async call(
+    apiKey: string,
     key: string,
     input: {
       accountId: string;
@@ -395,8 +410,8 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     },
     headers?: { byokMode?: ByokMode; byokApiKey?: string },
   ) {
-    if (!this.cfg.BILLING_API_KEY)
-      throw new ServiceUnavailableException({ code: "GATEWAY_NOT_CONFIGURED" });
+    const keyHash = hashApiKey(apiKey);
+    const catalog = await this.getCatalog(apiKey);
 
     const requestedByokMode = input.byokMode ?? headers?.byokMode;
     const requestedByokKey = headers?.byokApiKey;
@@ -406,7 +421,6 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       requestedByokMode === "auto" ||
       requestedByokKey
     ) {
-      const catalog = await this.getCatalog();
       const targetModel = input.modelId
         ? catalog.models.find((m) => m.id === input.modelId)
         : (() => {
@@ -421,6 +435,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
         throw new BadRequestException({ code: "MODEL_NOT_FOUND" });
       }
       const execCtx = await this.resolveExecutionContext(
+        apiKey,
         input.accountId,
         targetModel.provider,
         requestedByokMode,
@@ -434,7 +449,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
               featureId: input.featureId,
               modelId: targetModel.id,
             },
-            this.cfg.BILLING_API_KEY,
+            apiKey,
           )
           .catch(rethrowBillingError);
         let result;
@@ -449,7 +464,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
             execCtx.configs,
           );
         } catch (error) {
-          await this.recordByokUsageDurable(key, {
+          await this.recordByokUsageDurable(apiKey, key, {
             accountId: input.accountId,
             featureId: input.featureId,
             modelId: targetModel.id,
@@ -459,7 +474,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
           const mapped = this.mapByokProviderError(error);
           throw new HttpException({ code: mapped.code }, mapped.status);
         }
-        await this.recordByokUsageDurable(key, {
+        await this.recordByokUsageDurable(apiKey, key, {
           accountId: input.accountId,
           featureId: input.featureId,
           modelId: targetModel.id,
@@ -472,7 +487,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     }
 
     const fingerprint = createHash("sha256")
-      .update(JSON.stringify(input))
+      .update(JSON.stringify({ keyHash, input }))
       .digest("hex");
     const existing = await this.pool.query(
       `SELECT fingerprint,response FROM gateway.commit_outbox WHERE request_key=$1`,
@@ -502,14 +517,15 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
             output_tokens: String(input.maxOutputTokens),
           },
         },
-        this.cfg.BILLING_API_KEY,
+        apiKey,
         key,
       )
       .catch(rethrowBillingError);
     const platform = await this.credentialCache.getPlatformCredentials(
+      apiKey,
       this.envProviderKeys(),
     );
-    const prior = await this.outbox.begin(key, fingerprint, hold.id);
+    const prior = await this.outbox.begin(key, fingerprint, hold.id, apiKey);
     if (!prior.created) {
       if (prior.response) {
         if ((prior.response as { error?: unknown }).error)
@@ -572,11 +588,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
         );
       else if (!captured)
         await this.billing
-          .reportDiscrepancy(
-            hold.id,
-            this.cfg.BILLING_API_KEY,
-            "provider_outcome_unknown",
-          )
+          .reportDiscrepancy(hold.id, apiKey, "provider_outcome_unknown")
           .catch(() => undefined);
       throw new ServiceUnavailableException({ code: "PROVIDER_FAILED" });
     }
@@ -590,6 +602,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
   }
 
   async chatCompletion(
+    apiKey: string,
     key: string,
     input: OpenAiChatRequest,
     headers: {
@@ -599,17 +612,20 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       byokApiKey?: string;
     },
   ) {
+    const keyHash = hashApiKey(apiKey);
     const {
       accountId,
       featureId,
       modelId,
       model: targetModel,
     } = await this.resolveChatTarget(
+      apiKey,
       input.model,
       headers.accountId,
       headers.featureId,
     );
     const execCtx = await this.resolveExecutionContext(
+      apiKey,
       accountId,
       targetModel.provider,
       headers.byokMode,
@@ -627,7 +643,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       await this.billing
         .authorizeByok(
           { accountId, featureId, modelId: targetModel.id },
-          this.cfg.BILLING_API_KEY!,
+          apiKey,
         )
         .catch(rethrowBillingError);
       let result;
@@ -655,7 +671,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
           execCtx.configs,
         );
       } catch (error) {
-        await this.recordByokUsageDurable(key, {
+        await this.recordByokUsageDurable(apiKey, key, {
           accountId,
           featureId,
           modelId,
@@ -699,7 +715,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
         usage: formatOpenAiUsage(result.usage.meters),
       };
 
-      await this.recordByokUsageDurable(key, {
+      await this.recordByokUsageDurable(apiKey, key, {
         accountId,
         featureId,
         modelId,
@@ -711,7 +727,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     }
 
     const fingerprint = createHash("sha256")
-      .update(JSON.stringify({ accountId, featureId, modelId, input }))
+      .update(JSON.stringify({ keyHash, accountId, featureId, modelId, input }))
       .digest("hex");
     const existing = await this.pool.query(
       `SELECT fingerprint,response FROM gateway.commit_outbox WHERE request_key=$1`,
@@ -743,12 +759,12 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
             output_tokens: String(reserveOutputTokens),
           },
         },
-        this.cfg.BILLING_API_KEY!,
+        apiKey,
         key,
       )
       .catch(rethrowBillingError);
 
-    const prior = await this.outbox.begin(key, fingerprint, hold.id);
+    const prior = await this.outbox.begin(key, fingerprint, hold.id, apiKey);
     if (!prior.created) {
       if (prior.response) {
         if ((prior.response as { error?: unknown }).error)
@@ -821,11 +837,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
         );
       } else if (!captured) {
         await this.billing
-          .reportDiscrepancy(
-            hold.id,
-            this.cfg.BILLING_API_KEY!,
-            "provider_outcome_unknown",
-          )
+          .reportDiscrepancy(hold.id, apiKey, "provider_outcome_unknown")
           .catch(() => undefined);
       }
       void this.outbox.flush().catch(() => undefined);
@@ -875,6 +887,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
   }
 
   async streamChatCompletion(
+    apiKey: string,
     key: string,
     input: OpenAiChatRequest,
     headers: {
@@ -886,17 +899,20 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     req: FastifyRequest,
     reply: FastifyReply,
   ) {
+    const keyHash = hashApiKey(apiKey);
     const {
       accountId,
       featureId,
       modelId,
       model: targetModel,
     } = await this.resolveChatTarget(
+      apiKey,
       input.model,
       headers.accountId,
       headers.featureId,
     );
     const execCtx = await this.resolveExecutionContext(
+      apiKey,
       accountId,
       targetModel.provider,
       headers.byokMode,
@@ -904,7 +920,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     );
     const isByok = execCtx.mode === "byok";
     const fingerprint = createHash("sha256")
-      .update(JSON.stringify({ accountId, featureId, modelId, input }))
+      .update(JSON.stringify({ keyHash, accountId, featureId, modelId, input }))
       .digest("hex");
 
     const maxOutputTokens =
@@ -925,7 +941,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       await this.billing
         .authorizeByok(
           { accountId, featureId, modelId: targetModel.id },
-          this.cfg.BILLING_API_KEY!,
+          apiKey,
         )
         .catch(rethrowBillingError);
     } else {
@@ -940,14 +956,14 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
               output_tokens: String(reserveOutputTokens),
             },
           },
-          this.cfg.BILLING_API_KEY!,
+          apiKey,
           key,
         )
         .catch(rethrowBillingError);
       hold = reserved.hold;
       model = reserved.model;
 
-      const prior = await this.outbox.begin(key, fingerprint, hold.id);
+      const prior = await this.outbox.begin(key, fingerprint, hold.id, apiKey);
       if (!prior.created) {
         throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
       }
@@ -1135,7 +1151,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
 
       if (finalUsage) {
         if (isByok) {
-          await this.recordByokUsageDurable(key, {
+          await this.recordByokUsageDurable(apiKey, key, {
             accountId,
             featureId,
             modelId,
@@ -1167,7 +1183,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       }
     } catch (error) {
       if (isByok) {
-        await this.recordByokUsageDurable(key, {
+        await this.recordByokUsageDurable(apiKey, key, {
           accountId,
           featureId,
           modelId,
@@ -1216,11 +1232,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
           );
         } else if (!captured) {
           await this.billing
-            .reportDiscrepancy(
-              hold.id,
-              this.cfg.BILLING_API_KEY!,
-              "provider_outcome_unknown",
-            )
+            .reportDiscrepancy(hold.id, apiKey, "provider_outcome_unknown")
             .catch(() => undefined);
         }
         if (!streamStarted) {
@@ -1261,15 +1273,15 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
 export class GatewayController {
   constructor(@Inject(GatewayService) readonly service: GatewayService) {}
 
-  private authorize(auth: string | undefined) {
-    const supplied = Buffer.from(auth?.replace(/^Bearer /, "") ?? "");
-    const expected = Buffer.from(this.service.cfg.GATEWAY_API_KEY ?? "");
-    if (
-      !expected.length ||
-      supplied.length !== expected.length ||
-      !timingSafeEqual(supplied, expected)
-    )
+  private extractApiKey(auth: string | undefined): string {
+    if (!auth?.startsWith("Bearer ")) {
       throw new UnauthorizedException({ code: "INVALID_API_KEY" });
+    }
+    const apiKey = auth.slice(7).trim();
+    if (!apiKey) {
+      throw new UnauthorizedException({ code: "INVALID_API_KEY" });
+    }
+    return apiKey;
   }
 
   @Get("health")
@@ -1279,8 +1291,8 @@ export class GatewayController {
 
   @Get("models")
   models(@Headers("authorization") auth: string | undefined) {
-    this.authorize(auth);
-    return this.service.listModels();
+    const apiKey = this.extractApiKey(auth);
+    return this.service.listModels(apiKey);
   }
 
   private parseByokMode(raw: string | undefined): ByokMode | undefined {
@@ -1305,7 +1317,7 @@ export class GatewayController {
     @Req() req: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
-    this.authorize(auth);
+    const apiKey = this.extractApiKey(auth);
     const parsed = openAiChatRequestSchema.safeParse(body);
     if (!parsed.success)
       throw new BadRequestException({ code: "INVALID_REQUEST" });
@@ -1318,6 +1330,7 @@ export class GatewayController {
     const key = idempotencyKey ?? `chat_${randomUUID().replace(/-/g, "")}`;
     if (parsed.data.stream) {
       await this.service.streamChatCompletion(
+        apiKey,
         key,
         parsed.data,
         { accountId, featureId, byokMode, byokApiKey },
@@ -1326,7 +1339,7 @@ export class GatewayController {
       );
       return;
     }
-    return this.service.chatCompletion(key, parsed.data, {
+    return this.service.chatCompletion(apiKey, key, parsed.data, {
       accountId,
       featureId,
       byokMode,
@@ -1342,7 +1355,7 @@ export class GatewayController {
     @Headers("x-byok-api-key") byokApiKey: string | undefined,
     @Body() body: unknown,
   ) {
-    this.authorize(auth);
+    const apiKey = this.extractApiKey(auth);
     const parsed = z
       .object({
         accountId: z.uuid(),
@@ -1367,7 +1380,10 @@ export class GatewayController {
     if (!parsed.success || !key || !/^[a-zA-Z0-9_-]{1,120}$/.test(key))
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     const byokMode = this.parseByokMode(byokModeRaw);
-    return this.service.call(key, parsed.data, { byokMode, byokApiKey });
+    return this.service.call(apiKey, key, parsed.data, {
+      byokMode,
+      byokApiKey,
+    });
   }
 }
 
