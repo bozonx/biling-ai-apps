@@ -142,6 +142,12 @@ export const ADMIN_PRODUCT_NAVIGATION: ProductNavGroup[] = [
         permission: "catalog:read",
       },
       {
+        labelKey: "admin.nav.product.creditPacks",
+        segment: "credit-packs",
+        icon: "i-lucide-package",
+        permission: "catalog:read",
+      },
+      {
         labelKey: "admin.nav.product.models",
         segment: "models",
         icon: "i-lucide-cpu",
@@ -153,6 +159,12 @@ export const ADMIN_PRODUCT_NAVIGATION: ProductNavGroup[] = [
     labelKey: "admin.nav.productGroups.access",
     icon: "i-lucide-shield",
     items: [
+      {
+        labelKey: "admin.nav.product.entitlements",
+        segment: "entitlements",
+        icon: "i-lucide-key-round",
+        permission: "catalog:read",
+      },
       {
         labelKey: "admin.nav.product.limits",
         segment: "limits",

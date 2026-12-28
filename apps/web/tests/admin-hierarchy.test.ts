@@ -34,6 +34,15 @@ describe("admin hierarchy navigation", () => {
       findAdminNavItem("/admin/products/prod-123/plans")?.item.labelKey,
     ).toBe("admin.nav.product.plans");
     expect(
+      findAdminNavItem("/admin/products/prod-123/credit-packs")?.item.labelKey,
+    ).toBe("admin.nav.product.creditPacks");
+    expect(
+      findAdminNavItem("/admin/products/prod-123/entitlements")?.item.labelKey,
+    ).toBe("admin.nav.product.entitlements");
+    expect(
+      findAdminNavItem("/admin/products/prod-123/limits")?.item.labelKey,
+    ).toBe("admin.nav.product.limits");
+    expect(
       findAdminNavItem("/admin/products/prod-123/integrations")?.item.labelKey,
     ).toBe("admin.nav.product.integrations");
     expect(findAdminNavItem("/admin/plans/plan-456")?.item.labelKey).toBe(

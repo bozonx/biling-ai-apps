@@ -1,16 +1,11 @@
 <script setup lang="ts">
 definePageMeta({ layout: "admin" });
 
-type LimitsTab = "entitlements" | "quotas" | "policies";
+type LimitsTab = "quotas" | "policies";
 
 const { t } = useI18n();
-const {
-  product,
-  productModalScope,
-  productLimitPolicies,
-  productQuotaKeys,
-  productEntitlementKeys,
-} = useAdminProduct();
+const { product, productModalScope, productLimitPolicies, productQuotaKeys } =
+  useAdminProduct();
 
 useHead({
   title: () =>
@@ -19,14 +14,9 @@ useHead({
       : t("admin.nav.product.limits"),
 });
 
-const activeTab = ref<LimitsTab>("entitlements");
+const activeTab = ref<LimitsTab>("quotas");
 
 const tabItems = computed(() => [
-  {
-    label: `${t("admin.limits.tabs.entitlements")} (${productEntitlementKeys.value.length})`,
-    value: "entitlements",
-    icon: "i-lucide-key-round",
-  },
   {
     label: `${t("admin.limits.tabs.quotas")} (${productQuotaKeys.value.length})`,
     value: "quotas",
@@ -48,17 +38,7 @@ const tabItems = computed(() => [
       <UTabs v-model="activeTab" :items="tabItems" :content="false" />
 
       <AdminDataTable
-        v-if="activeTab === 'entitlements'"
-        section="entitlementKeys"
-        :rows="productEntitlementKeys"
-        :hide-columns="['id', 'productId']"
-        :default-values="{ productId: product.id }"
-        :locked-fields="['productId']"
-        :scope="productModalScope"
-      />
-
-      <AdminDataTable
-        v-else-if="activeTab === 'quotas'"
+        v-if="activeTab === 'quotas'"
         section="quotaKeys"
         :rows="productQuotaKeys"
         :hide-columns="['id', 'productId']"

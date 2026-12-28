@@ -270,9 +270,11 @@
         "summary": "Summary",
         "analytics": "Margins & Usage",
         "features": "Features",
-        "plans": "Plans & Packs",
+        "plans": "Plans",
+        "creditPacks": "Credit Packs",
         "models": "AI Models & Markups",
-        "limits": "Features & Limits",
+        "entitlements": "Entitlements",
+        "limits": "Limits",
         "accounts": "Customers",
         "integrations": "Keys & Webhooks",
         "settings": "Product Settings"

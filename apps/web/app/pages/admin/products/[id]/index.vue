@@ -10,6 +10,7 @@ const {
   productFeatures,
   productRates,
   productPlans,
+  productCreditPacks,
   productAiModels,
   productMargins,
   productKeys,
@@ -155,19 +156,28 @@ const quickLinks = computed(() => {
       count: productPlans.value.length,
     },
     {
+      title: t("admin.nav.product.creditPacks"),
+      to: productNavPath(id, "credit-packs"),
+      icon: "i-lucide-package",
+      count: productCreditPacks.value.length,
+    },
+    {
       title: t("admin.nav.product.models"),
       to: productNavPath(id, "models"),
       icon: "i-lucide-cpu",
       count: productAiModels.value.length,
     },
     {
+      title: t("admin.nav.product.entitlements"),
+      to: productNavPath(id, "entitlements"),
+      icon: "i-lucide-key-round",
+      count: productEntitlementKeys.value.length,
+    },
+    {
       title: t("admin.nav.product.limits"),
       to: productNavPath(id, "limits"),
       icon: "i-lucide-gauge",
-      count:
-        productLimitPolicies.value.length +
-        productQuotaKeys.value.length +
-        productEntitlementKeys.value.length,
+      count: productLimitPolicies.value.length + productQuotaKeys.value.length,
     },
     ...(canViewIntegrations.value
       ? [
