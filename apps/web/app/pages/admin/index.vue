@@ -1,12 +1,116 @@
 <script setup lang="ts">
 definePageMeta({ layout: "admin" });
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const admin = useAdminStore();
 
 useHead({ title: () => t("admin.overview.title") });
 
-const productsCount = computed(() => admin.catalog.products?.length ?? 0);
+const ALL_PRODUCTS_VALUE = "__all__";
+const selectedProductId = ref<string>(ALL_PRODUCTS_VALUE);
+const selectedDays = ref<number>(30);
+
+const isAllProducts = computed(
+  () =>
+    !selectedProductId.value || selectedProductId.value === ALL_PRODUCTS_VALUE,
+);
+
+const products = computed(
+  () =>
+    (admin.catalog.products as Array<Record<string, any>> | undefined) ?? [],
+);
+
+const productOptions = computed(() => [
+  { label: t("admin.allProducts"), value: ALL_PRODUCTS_VALUE },
+  ...products.value.map((p) => ({
+    label: `${p.name} (${p.code})`,
+    value: p.id,
+  })),
+]);
+
+const filteredMargins = computed(() => {
+  const list =
+    (admin.catalog.margin as Array<Record<string, any>> | undefined) ?? [];
+  if (isAllProducts.value) return list;
+  return list.filter((m) => m.productId === selectedProductId.value);
+});
+
+const usageRows = ref<Array<Record<string, any>>>([]);
+const usageLoading = ref(false);
+
+async function loadUsage() {
+  usageLoading.value = true;
+  try {
+    usageRows.value = await admin.fetchUsage();
+  } catch {
+    usageRows.value = [];
+  } finally {
+    usageLoading.value = false;
+  }
+}
+
+onMounted(() => {
+  if (admin.isAuthenticated) void loadUsage();
+});
+
+watch(
+  () => admin.isAuthenticated,
+  (auth) => {
+    if (auth) void loadUsage();
+  },
+);
+
+const filteredUsage = computed(() => {
+  if (isAllProducts.value) return usageRows.value;
+  return usageRows.value.filter((u) => u.productId === selectedProductId.value);
+});
+
+const totalRevenueNanos = computed(() =>
+  filteredMargins.value.reduce(
+    (acc, row) => acc + Number(row.valueNanos ?? 0),
+    0,
+  ),
+);
+
+const totalCostNanos = computed(() =>
+  filteredMargins.value.reduce(
+    (acc, row) => acc + Number(row.costNanos ?? 0),
+    0,
+  ),
+);
+
+const totalMarginNanos = computed(() =>
+  filteredMargins.value.reduce(
+    (acc, row) => acc + Number(row.marginNanos ?? 0),
+    0,
+  ),
+);
+
+const totalRequests = computed(() =>
+  filteredMargins.value.reduce(
+    (acc, row) => acc + Number(row.requests ?? 0),
+    0,
+  ),
+);
+
+const totalCreditsMilli = computed(() =>
+  filteredMargins.value.reduce(
+    (acc, row) => acc + BigInt(row.creditsChargedMilli ?? 0),
+    0n,
+  ),
+);
+
+const marginPercent = computed(() => {
+  if (totalRevenueNanos.value <= 0) return null;
+  return ((totalMarginNanos.value / totalRevenueNanos.value) * 100).toFixed(1);
+});
+
+const formatUsdNanos = (nanos: number) => {
+  const usd = nanos / 1_000_000_000;
+  return `$${usd.toFixed(Math.abs(usd) > 0 && Math.abs(usd) < 0.01 ? 4 : 2)}`;
+};
+
+const productsCount = computed(() => products.value.length);
 const plansCount = computed(() => admin.catalog.plans?.length ?? 0);
 const modelsCount = computed(() => admin.catalog.aiModels?.length ?? 0);
 const keysCount = computed(() => admin.catalog.keys?.length ?? 0);
@@ -18,56 +122,45 @@ const openTasksCount = computed(() => {
 
 <template>
   <div class="space-y-6">
-    <AppPageHeader
-      :title="t('admin.overview.title')"
-      :info="t('admin.overview.info')"
-    />
+    <div
+      class="flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+    >
+      <AppPageHeader
+        :title="t('admin.overview.title')"
+        :info="t('admin.overview.info')"
+      />
 
-    <!-- Quick Stat Cards -->
-    <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
-      <UCard>
-        <div class="space-y-1">
-          <p class="text-xs font-medium text-muted uppercase tracking-wider">
-            {{ t("admin.overview.stats.products") }}
-          </p>
-          <p class="text-2xl font-bold tracking-tight">
-            {{ productsCount }}
-          </p>
-        </div>
-      </UCard>
+      <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <USelect
+          v-model="selectedProductId"
+          :items="productOptions"
+          class="w-44 sm:w-52"
+          size="xs"
+        />
 
-      <UCard>
-        <div class="space-y-1">
-          <p class="text-xs font-medium text-muted uppercase tracking-wider">
-            {{ t("admin.overview.stats.plans") }}
-          </p>
-          <p class="text-2xl font-bold tracking-tight">
-            {{ plansCount }}
-          </p>
+        <div
+          class="flex items-center gap-0.5 rounded-md border border-default p-0.5"
+        >
+          <UButton
+            v-for="option in [7, 30, 90]"
+            :key="option"
+            size="xs"
+            :color="selectedDays === option ? 'primary' : 'neutral'"
+            :variant="selectedDays === option ? 'soft' : 'ghost'"
+            :label="t('admin.analytics.days', { count: option })"
+            @click="selectedDays = option"
+          />
         </div>
-      </UCard>
 
-      <UCard>
-        <div class="space-y-1">
-          <p class="text-xs font-medium text-muted uppercase tracking-wider">
-            {{ t("admin.overview.stats.models") }}
-          </p>
-          <p class="text-2xl font-bold tracking-tight">
-            {{ modelsCount }}
-          </p>
-        </div>
-      </UCard>
-
-      <UCard>
-        <div class="space-y-1">
-          <p class="text-xs font-medium text-muted uppercase tracking-wider">
-            {{ t("admin.overview.stats.keys") }}
-          </p>
-          <p class="text-2xl font-bold tracking-tight">
-            {{ keysCount }}
-          </p>
-        </div>
-      </UCard>
+        <UButton
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          icon="i-lucide-refresh-cw"
+          :loading="usageLoading"
+          @click="loadUsage"
+        />
+      </div>
     </div>
 
     <!-- Open Tasks Alert -->
@@ -85,24 +178,131 @@ const openTasksCount = computed(() => {
       </template>
     </UAlert>
 
-    <!-- Products Catalog Table -->
-    <AdminDataTable
-      section="products"
-      :can-edit="false"
-      :can-delete="false"
-      row-clickable
-    >
-      <template #actions>
-        <UButton
-          to="/admin/products"
-          color="neutral"
-          variant="ghost"
-          size="xs"
-          trailing-icon="i-lucide-arrow-right"
-        >
-          {{ t("common.viewAll") }}
-        </UButton>
-      </template>
-    </AdminDataTable>
+    <!-- Financial KPI Cards -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <UCard>
+        <div class="space-y-1">
+          <p class="text-xs font-medium text-muted uppercase tracking-wider">
+            {{ t("admin.analytics.revenue") }}
+          </p>
+          <p class="text-2xl font-bold tracking-tight">
+            {{ formatUsdNanos(totalRevenueNanos) }}
+          </p>
+          <p class="text-xs text-muted">
+            {{
+              t("admin.analytics.creditsCharged", {
+                amount: formatCredits(totalCreditsMilli.toString(), locale),
+              })
+            }}
+          </p>
+        </div>
+      </UCard>
+
+      <UCard>
+        <div class="space-y-1">
+          <p class="text-xs font-medium text-muted uppercase tracking-wider">
+            {{ t("admin.analytics.cost") }}
+          </p>
+          <p class="text-2xl font-bold tracking-tight">
+            {{ formatUsdNanos(totalCostNanos) }}
+          </p>
+          <p class="text-xs text-muted">
+            {{ t("admin.analytics.providerCostHint") }}
+          </p>
+        </div>
+      </UCard>
+
+      <UCard>
+        <div class="space-y-1">
+          <p class="text-xs font-medium text-muted uppercase tracking-wider">
+            {{ t("admin.analytics.margin") }}
+          </p>
+          <p class="text-2xl font-bold tracking-tight">
+            {{ formatUsdNanos(totalMarginNanos) }}
+          </p>
+          <p class="text-xs text-muted">
+            {{
+              marginPercent !== null
+                ? t("admin.analytics.marginRate", { rate: marginPercent })
+                : "—"
+            }}
+          </p>
+        </div>
+      </UCard>
+
+      <UCard>
+        <div class="space-y-1">
+          <p class="text-xs font-medium text-muted uppercase tracking-wider">
+            {{ t("admin.analytics.requests") }}
+          </p>
+          <p class="text-2xl font-bold tracking-tight">
+            {{ new Intl.NumberFormat(locale).format(totalRequests) }}
+          </p>
+          <p class="text-xs text-muted">
+            <NuxtLink to="/admin/margins" class="hover:underline text-primary">
+              {{ t("admin.analytics.openDetailedReport") }}
+            </NuxtLink>
+          </p>
+        </div>
+      </UCard>
+    </div>
+
+    <!-- Analytics Charts -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <AdminUsageTrendChart
+        :usage-rows="filteredUsage"
+        :days="selectedDays"
+        :loading="usageLoading"
+      />
+
+      <AdminMarginBreakdownChart
+        :margin-rows="filteredMargins"
+        :products="products"
+        :group-by="isAllProducts ? 'product' : 'model'"
+      />
+    </div>
+
+    <!-- Compact Catalog Summary Links -->
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <NuxtLink
+        to="/admin/products"
+        class="flex items-center justify-between rounded-lg border border-default px-4 py-3 hover:bg-elevated/60 transition-colors"
+      >
+        <span class="text-xs font-medium text-muted">
+          {{ t("admin.overview.stats.products") }}
+        </span>
+        <span class="text-sm font-semibold">{{ productsCount }}</span>
+      </NuxtLink>
+
+      <NuxtLink
+        to="/admin/plans"
+        class="flex items-center justify-between rounded-lg border border-default px-4 py-3 hover:bg-elevated/60 transition-colors"
+      >
+        <span class="text-xs font-medium text-muted">
+          {{ t("admin.overview.stats.plans") }}
+        </span>
+        <span class="text-sm font-semibold">{{ plansCount }}</span>
+      </NuxtLink>
+
+      <NuxtLink
+        to="/admin/models"
+        class="flex items-center justify-between rounded-lg border border-default px-4 py-3 hover:bg-elevated/60 transition-colors"
+      >
+        <span class="text-xs font-medium text-muted">
+          {{ t("admin.overview.stats.models") }}
+        </span>
+        <span class="text-sm font-semibold">{{ modelsCount }}</span>
+      </NuxtLink>
+
+      <NuxtLink
+        to="/admin/keys"
+        class="flex items-center justify-between rounded-lg border border-default px-4 py-3 hover:bg-elevated/60 transition-colors"
+      >
+        <span class="text-xs font-medium text-muted">
+          {{ t("admin.overview.stats.keys") }}
+        </span>
+        <span class="text-sm font-semibold">{{ keysCount }}</span>
+      </NuxtLink>
+    </div>
   </div>
 </template>

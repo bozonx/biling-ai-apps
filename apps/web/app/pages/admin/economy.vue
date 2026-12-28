@@ -335,13 +335,13 @@ const productEditUrl = computed(() =>
       >
         <template #actions>
           <UButton
-            to="/admin/margins"
+            to="/admin/pricing"
             color="neutral"
             variant="ghost"
             size="xs"
             trailing-icon="i-lucide-arrow-right"
           >
-            {{ t("admin.economy.manageMargins") }}
+            {{ t("admin.economy.managePricing") }}
           </UButton>
         </template>
       </AdminDataTable>

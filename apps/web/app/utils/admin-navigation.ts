@@ -13,14 +13,26 @@ export interface AdminNavGroup {
 
 export const ADMIN_NAVIGATION: AdminNavGroup[] = [
   {
-    labelKey: "admin.nav.groups.catalog",
-    icon: "i-lucide-folder",
+    labelKey: "admin.nav.groups.analytics",
+    icon: "i-lucide-bar-chart-3",
     items: [
       {
         labelKey: "admin.nav.overview",
         to: "/admin",
         icon: "i-lucide-layout-dashboard",
       },
+      {
+        labelKey: "admin.nav.margins",
+        to: "/admin/margins",
+        icon: "i-lucide-trending-up",
+        sectionKey: "margin",
+      },
+    ],
+  },
+  {
+    labelKey: "admin.nav.groups.catalog",
+    icon: "i-lucide-folder",
+    items: [
       {
         labelKey: "admin.nav.economy",
         to: "/admin/economy",
@@ -49,12 +61,6 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
         to: "/admin/models",
         icon: "i-lucide-cpu",
         sectionKey: "aiModels",
-      },
-      {
-        labelKey: "admin.nav.margins",
-        to: "/admin/margins",
-        icon: "i-lucide-trending-up",
-        sectionKey: "margin",
       },
     ],
   },

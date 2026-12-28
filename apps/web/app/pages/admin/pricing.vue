@@ -39,6 +39,12 @@ const filteredRates = computed(() => {
   if (!selectedProductId.value) return list ?? [];
   return list?.filter((r) => r.productId === selectedProductId.value) ?? [];
 });
+
+const filteredMarkups = computed(() => {
+  const list = admin.catalog.markups as Array<Record<string, any>> | undefined;
+  if (!selectedProductId.value) return list ?? [];
+  return list?.filter((m) => m.productId === selectedProductId.value) ?? [];
+});
 </script>
 
 <template>
@@ -83,6 +89,16 @@ const filteredRates = computed(() => {
     <AdminDataTable
       section="rates"
       :rows="filteredRates"
+      :default-values="
+        selectedProductId ? { productId: selectedProductId } : undefined
+      "
+      :locked-fields="selectedProductId ? ['productId'] : undefined"
+      :scope="selectedProductId ? { productId: selectedProductId } : undefined"
+    />
+
+    <AdminDataTable
+      section="markups"
+      :rows="filteredMarkups"
       :default-values="
         selectedProductId ? { productId: selectedProductId } : undefined
       "

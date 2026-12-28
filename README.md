@@ -16,6 +16,12 @@ pnpm exec turbo run build --filter="./packages/*"
 pnpm dev
 ```
 
+Prisma читает `DATABASE_URL` из окружения или из корневого `.env`. Если
+`pnpm db:deploy` сообщает, что требуется `datasource.url`, проверьте наличие
+корневого `.env` и значение `DATABASE_URL`. Если файла ещё нет, создайте его
+командой `cp .env.example .env`. В шаблоне указан адрес локального PostgreSQL
+из Compose.
+
 Web: localhost:3012, API: localhost:3010/health, gateway: localhost:3011/health. PostgreSQL: localhost:5433, Redis: localhost:6380. Внутри Docker используются стандартные порты 5432 и 6379. Dev-порт UI 3012 задан в `apps/web/package.json`. Команды выполняются из корня репозитория. `pnpm dev` запускает UI, API и gateway; API и gateway явно читают корневой `.env`, Nuxt — `apps/web/.env`. Worker запускается отдельно после сборки:
 
 ```sh

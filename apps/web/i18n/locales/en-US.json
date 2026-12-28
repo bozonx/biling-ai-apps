@@ -249,8 +249,9 @@
       "audit": "Audit Log",
       "settings": "Settings",
       "groups": {
-        "catalog": "Catalog",
-        "ai": "AI & Routing",
+        "analytics": "Analytics",
+        "catalog": "Catalog & Pricing",
+        "ai": "AI Models",
         "customers": "Customers",
         "operations": "Operations",
         "system": "System"
@@ -279,6 +280,23 @@
         "margin": "Margin",
         "cost": "Cost: {cost}"
       }
+    },
+    "analytics": {
+      "days": "{count}d",
+      "revenue": "Revenue",
+      "cost": "Cost",
+      "margin": "Margin",
+      "credits": "Credits",
+      "requests": "Requests",
+      "creditsCharged": "Charged: {amount}",
+      "providerCostHint": "AI provider spend",
+      "marginRate": "Margin rate: {rate}%",
+      "openDetailedReport": "Detailed report →",
+      "usageTrendTitle": "Daily usage trend",
+      "breakdownByProduct": "Revenue, cost & margin by product",
+      "breakdownByModel": "Revenue, cost & margin by model",
+      "requestsCount": "Requests: {count}",
+      "empty": "No data for the selected period"
     },
     "overview": {
       "title": "Administrator Dashboard",
@@ -724,7 +742,7 @@
       "info": "Pricing matrix: define billed features, base execution costs in credits, per-unit multipliers, and one-off credit packages."
     },
     "margins": {
-      "info": "Margin and markup rules. Configure percentage tiers and minimum charges applied on top of raw provider resource costs."
+      "info": "Read-only analytics report on actual margin, provider costs, and credit usage across products and models. Markup rules are configured under Features & Pricing."
     },
     "keys": {
       "info": "Manage system and customer API keys. Issue scoped access tokens bound to products with instant revocation capability."
