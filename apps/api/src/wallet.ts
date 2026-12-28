@@ -1040,13 +1040,18 @@ export class WalletService {
     });
   }
 
-  async extendHold(productId: string, holdId: string, extendSec?: number) {
+  async extendHold(
+    productId: string,
+    holdId: string,
+    extendSec?: number,
+    meters?: Record<string, string>,
+  ) {
     return this.db.$transaction(async (tx) => {
       const initial = await tx.creditHold.findFirst({
         where: { id: holdId, productId },
       });
       if (!initial) throw new NotFoundException({ code: "HOLD_NOT_FOUND" });
-      await this.lock(tx, initial.accountId, productId);
+      const wallet = await this.lock(tx, initial.accountId, productId);
       const hold = await tx.creditHold.findUniqueOrThrow({
         where: { id: holdId },
       });
@@ -1062,6 +1067,55 @@ export class WalletService {
             })
           : null;
         ttlSec = feature?.defaultHoldTtlSec ?? 300;
+      }
+      if (meters && Object.keys(meters).length > 0 && hold.modelId) {
+        const priced = await priceUsage(
+          tx,
+          productId,
+          hold.modelId,
+          meters,
+          hold.createdAt,
+          hold,
+        );
+        if (priced.credits > hold.amountMilli) {
+          const deltaMilli = priced.credits - hold.amountMilli;
+          const buckets = await tx.creditBucket.findMany({
+            where: {
+              accountId: hold.accountId,
+              productId,
+              expiredAt: null,
+              OR: [{ expiresAt: null }, { expiresAt: { gt: new Date(now) } }],
+            },
+          });
+          const spendable = buckets.reduce(
+            (sum, bucket) => sum + bucket.remainingMilli,
+            0n,
+          );
+          if (
+            spendable - wallet.heldMilli < deltaMilli ||
+            wallet.debtMilli > 0n ||
+            wallet.balanceMilli - wallet.heldMilli < deltaMilli
+          ) {
+            fail("INSUFFICIENT_CREDITS");
+          }
+          await tx.creditWallet.update({
+            where: {
+              accountId_productId: { accountId: hold.accountId, productId },
+            },
+            data: {
+              heldMilli: { increment: deltaMilli },
+              version: { increment: 1 },
+            },
+          });
+          return tx.creditHold.update({
+            where: { id: holdId },
+            data: {
+              amountMilli: priced.credits,
+              estimatedCostNanos: priced.cost,
+              expiresAt: new Date(now + ttlSec * 1000),
+            },
+          });
+        }
       }
       return tx.creditHold.update({
         where: { id: holdId },

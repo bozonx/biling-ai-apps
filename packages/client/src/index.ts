@@ -166,12 +166,20 @@ export class BillingClient {
       ),
     );
   }
-  async extendHold(holdId: string, apiKey: string, extendSec?: number) {
+  async extendHold(
+    holdId: string,
+    apiKey: string,
+    extendSec?: number,
+    meters?: Record<string, string>,
+  ) {
     return holdSchema.parse(
       await this.read(
         `/api/v1/s2s/holds/${encodeURIComponent(holdId)}/extend`,
         apiKey,
-        extendSec === undefined ? {} : { extendSec },
+        {
+          ...(extendSec === undefined ? {} : { extendSec }),
+          ...(meters === undefined ? {} : { meters }),
+        },
       ),
     );
   }

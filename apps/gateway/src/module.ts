@@ -55,7 +55,10 @@ import {
   type OpenAiChatRequest,
 } from "./openai-chat.js";
 import type { MeteredUsagePayload } from "./provider-usage.js";
-import { handleDeepgramBatchHttp } from "./stt-deepgram.js";
+import {
+  extractDeepgramApiKey,
+  handleDeepgramBatchHttp,
+} from "./stt-deepgram.js";
 
 const DEFAULT_CHAT_MAX_OUTPUT_TOKENS = 4096;
 
@@ -1418,7 +1421,7 @@ export class GatewayController {
     @Query() query: Record<string, string | string[] | undefined>,
     @Body() body: unknown,
   ) {
-    const apiKey = this.extractApiKey(auth);
+    const apiKey = extractDeepgramApiKey(auth);
     if (
       idempotencyKey !== undefined &&
       !/^[a-zA-Z0-9_-]{1,120}$/.test(idempotencyKey)

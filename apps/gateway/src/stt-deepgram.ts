@@ -9,6 +9,7 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { createHash, randomUUID } from "node:crypto";
 import WebSocket, { type WebSocketServer } from "ws";
+import { BillingHttpError } from "@billing/client";
 import { byokModeSchema, type ByokMode } from "@billing/contracts";
 import type { GatewayService } from "./module.js";
 
@@ -52,11 +53,9 @@ function headerValue(
   return typeof raw === "string" ? raw : undefined;
 }
 
-function extractBearer(auth: string | undefined): string {
-  if (!auth?.startsWith("Bearer ")) {
-    throw new UnauthorizedException({ code: "INVALID_API_KEY" });
-  }
-  const token = auth.slice(7).trim();
+export function extractDeepgramApiKey(auth: string | undefined): string {
+  const match = /^(?:Bearer|Token)\s+(.+)$/i.exec(auth?.trim() ?? "");
+  const token = match?.[1]?.trim();
   if (!token) {
     throw new UnauthorizedException({ code: "INVALID_API_KEY" });
   }
@@ -446,7 +445,7 @@ export async function handleDeepgramLiveUpgrade(
   head: Buffer,
   service: GatewayService,
   wss: WebSocketServer,
-  options?: { upstreamBaseUrl?: string },
+  options?: { upstreamBaseUrl?: string; heartbeatIntervalMs?: number },
 ): Promise<void> {
   const url = new URL(req.url ?? "/", "http://localhost");
   let apiKey: string;
@@ -456,7 +455,7 @@ export async function handleDeepgramLiveUpgrade(
   let execCtx: Awaited<ReturnType<GatewayService["resolveExecutionContext"]>>;
 
   try {
-    apiKey = extractBearer(headerValue(req.headers, "authorization"));
+    apiKey = extractDeepgramApiKey(headerValue(req.headers, "authorization"));
     const headerAccountId = headerValue(req.headers, "x-billing-account-id");
     const headerFeatureId = headerValue(req.headers, "x-billing-feature-id");
     const byokMode = parseByokModeHeader(
@@ -560,11 +559,13 @@ export async function handleDeepgramLiveUpgrade(
 
   let upstreamOpened = false;
   let settled = false;
+  let clientAborted = false;
   let totalAudioBytes = 0;
   let metadataDuration: number | undefined;
   let metadataRequestId: string | undefined;
   let clientWs: WebSocket | undefined;
   let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+  const heartbeatMs = options?.heartbeatIntervalMs ?? HEARTBEAT_INTERVAL_MS;
 
   const finalizeUsage = async (status: "ok" | "partial" | "error") => {
     if (settled) return;
@@ -593,6 +594,7 @@ export async function handleDeepgramLiveUpgrade(
     };
 
     if (isByok) {
+      if (billedSeconds === 0 && status === "ok") return;
       await service.recordByokUsageDurable(apiKey, requestKey, {
         accountId,
         featureId,
@@ -602,24 +604,59 @@ export async function handleDeepgramLiveUpgrade(
         status,
       });
     } else if (hold) {
-      await service.outbox.enqueue(
-        requestKey,
-        {
-          holdId: hold.id,
-          action: "commit",
-          usage: {
-            meters,
-            rawUsage,
-            status,
+      if (billedSeconds === 0) {
+        await service.outbox.enqueue(
+          requestKey,
+          {
+            holdId: hold.id,
+            action: "release",
           },
-        },
-        { done: true },
-      );
+          { done: true },
+        );
+      } else {
+        await service.outbox.enqueue(
+          requestKey,
+          {
+            holdId: hold.id,
+            action: "commit",
+            usage: {
+              meters,
+              rawUsage,
+              status,
+            },
+          },
+          { done: true },
+        );
+      }
       void service.outbox.flush().catch(() => undefined);
     }
   };
 
+  const onPreUpgradeSocketClose = () => {
+    if (upstreamOpened) return;
+    clientAborted = true;
+    socket.off("close", onPreUpgradeSocketClose);
+    socket.off("end", onPreUpgradeSocketClose);
+    socket.off("error", onPreUpgradeSocketClose);
+    if (!socket.destroyed) {
+      socket.destroy();
+    }
+    if (
+      upstream.readyState === WebSocket.OPEN ||
+      upstream.readyState === WebSocket.CONNECTING
+    ) {
+      upstream.terminate();
+    }
+    void finalizeUsage("error");
+  };
+  socket.once("close", onPreUpgradeSocketClose);
+  socket.once("end", onPreUpgradeSocketClose);
+  socket.once("error", onPreUpgradeSocketClose);
+
   upstream.once("unexpected-response", (_req, res) => {
+    socket.off("close", onPreUpgradeSocketClose);
+    socket.off("end", onPreUpgradeSocketClose);
+    socket.off("error", onPreUpgradeSocketClose);
     const status =
       res.statusCode && res.statusCode >= 400 && res.statusCode < 600
         ? res.statusCode
@@ -635,6 +672,9 @@ export async function handleDeepgramLiveUpgrade(
   });
 
   upstream.once("error", () => {
+    socket.off("close", onPreUpgradeSocketClose);
+    socket.off("end", onPreUpgradeSocketClose);
+    socket.off("error", onPreUpgradeSocketClose);
     if (!upstreamOpened) {
       void finalizeUsage("error");
       writeWsHttpError(socket, 503, "PROVIDER_FAILED");
@@ -653,16 +693,59 @@ export async function handleDeepgramLiveUpgrade(
   });
 
   upstream.once("open", () => {
+    socket.off("close", onPreUpgradeSocketClose);
+    socket.off("end", onPreUpgradeSocketClose);
+    socket.off("error", onPreUpgradeSocketClose);
+    if (clientAborted || socket.destroyed || settled) {
+      upstream.close();
+      void finalizeUsage("error");
+      return;
+    }
     upstreamOpened = true;
     wss.handleUpgrade(req, socket, head, (ws) => {
       clientWs = ws;
       if (!isByok && hold) {
         heartbeatTimer = setInterval(() => {
+          const elapsedSeconds = estimatePcmDurationSeconds(
+            totalAudioBytes,
+            sampleRate,
+            channels,
+            encoding,
+          );
           void service.outbox.heartbeat(requestKey).catch(() => undefined);
           void service.billing
-            .extendHold(hold!.id, apiKey, EXTEND_HOLD_SECONDS)
-            .catch(() => undefined);
-        }, HEARTBEAT_INTERVAL_MS);
+            .extendHold(hold!.id, apiKey, EXTEND_HOLD_SECONDS, {
+              audio_seconds: String(
+                elapsedSeconds + Number(INITIAL_HOLD_AUDIO_SECONDS),
+              ),
+            })
+            .catch((error: unknown) => {
+              const status =
+                error instanceof BillingHttpError
+                  ? error.status
+                  : error instanceof HttpException
+                    ? error.getStatus()
+                    : undefined;
+              if (status === 402) {
+                if (ws.readyState === WebSocket.OPEN) {
+                  ws.send(
+                    JSON.stringify({
+                      type: "Error",
+                      description: "INSUFFICIENT_CREDITS",
+                    }),
+                  );
+                  ws.close(4402, "INSUFFICIENT_CREDITS");
+                }
+                if (
+                  upstream.readyState === WebSocket.OPEN ||
+                  upstream.readyState === WebSocket.CONNECTING
+                ) {
+                  upstream.close();
+                }
+                void finalizeUsage("partial");
+              }
+            });
+        }, heartbeatMs);
       }
 
       ws.on("message", (data, isBinary) => {

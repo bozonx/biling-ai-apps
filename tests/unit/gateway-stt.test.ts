@@ -25,12 +25,14 @@ import { modelCost } from "../../apps/api/src/metering.js";
 import {
   buildDeepgramUpstreamUrl,
   estimatePcmDurationSeconds,
+  extractDeepgramApiKey,
   handleDeepgramBatchHttp,
   handleDeepgramLiveUpgrade,
   parseDeepgramMetadata,
   writeWsHttpError,
 } from "../../apps/gateway/src/stt-deepgram.js";
 import {
+  extractGoogleLiveApiKey,
   GEMINI_AUDIO_TOKENS_PER_SECOND,
   GeminiLiveUsageTracker,
   handleGeminiLiveUpgrade,
@@ -793,6 +795,478 @@ describe("Gemini Live UsageTracker & WebSocket proxy", () => {
     } finally {
       gwWss.close();
       await gw.close();
+    }
+  });
+
+  test("parses usageMetadata from binary WebSocket frames and supports candidatesTokenCount", async () => {
+    const mockGoogleWss = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+    await new Promise<void>((r) => mockGoogleWss.once("listening", r));
+    const gAddr = mockGoogleWss.address();
+    const gPort = typeof gAddr === "object" && gAddr ? gAddr.port : 0;
+
+    mockGoogleWss.on("connection", (ws) => {
+      ws.on("message", (data) => {
+        const msg = JSON.parse(data.toString()) as {
+          setup?: { model?: string };
+          realtimeInput?: unknown;
+        };
+        if (msg.setup) {
+          ws.send(Buffer.from(JSON.stringify({ setupComplete: {} })), {
+            binary: true,
+          });
+        }
+        if (msg.realtimeInput) {
+          ws.send(
+            Buffer.from(
+              JSON.stringify({
+                serverContent: { turnComplete: true },
+                usageMetadata: {
+                  promptTokenCount: 200,
+                  candidatesTokenCount: 40,
+                  totalTokenCount: 240,
+                  promptTokensDetails: [{ modality: "AUDIO", tokenCount: 160 }],
+                },
+              }),
+            ),
+            { binary: true },
+          );
+        }
+      });
+    });
+
+    const { service, mocks } = createMockService();
+    const gwWss = new WebSocketServer({ noServer: true });
+    const gw = await startHttpWsServer((req, socket, head) => {
+      void handleGeminiLiveUpgrade(req, socket, head, service, gwWss, {
+        upstreamUrl: `ws://127.0.0.1:${gPort}`,
+      });
+    });
+
+    try {
+      const client = new WebSocket(
+        `ws://127.0.0.1:${gw.port}/api/v1/live/google`,
+        {
+          headers: {
+            "x-goog-api-key": "gw-key",
+            "X-Billing-Account-Id": ACCOUNT_ID,
+          },
+        },
+      );
+      await new Promise<void>((r, rej) => {
+        client.once("open", () => r());
+        client.once("error", rej);
+      });
+
+      const messages: string[] = [];
+      client.on("message", (data) => messages.push(data.toString()));
+      client.send(
+        JSON.stringify({
+          setup: { model: "models/gemini-3.5-transcribe-live" },
+        }),
+      );
+      await waitFor(() =>
+        messages.some((m) => m.includes("setupComplete")) ? true : undefined,
+      );
+      client.send(
+        JSON.stringify({
+          realtimeInput: {
+            audio: {
+              mimeType: "audio/pcm;rate=16000",
+              data: Buffer.alloc(16000).toString("base64"),
+            },
+          },
+        }),
+      );
+      await waitFor(() =>
+        messages.some((m) => m.includes("turnComplete")) ? true : undefined,
+      );
+      client.close(1000);
+
+      await waitFor(() =>
+        mocks.outboxEnqueue.mock.calls.length > 0 ? true : undefined,
+      );
+      expect(mocks.outboxEnqueue.mock.calls[0]?.[1]).toEqual(
+        expect.objectContaining({
+          action: "commit",
+          usage: expect.objectContaining({
+            meters: {
+              audio_input_tokens: "160",
+              input_tokens: "40",
+              output_tokens: "40",
+            },
+            status: "ok",
+          }),
+        }),
+      );
+    } finally {
+      gwWss.close();
+      await gw.close();
+      mockGoogleWss.close();
+    }
+  });
+
+  test("extractGoogleLiveApiKey and extractDeepgramApiKey accept expected headers", () => {
+    expect(extractGoogleLiveApiKey({ authorization: "Bearer abc" })).toBe(
+      "abc",
+    );
+    expect(extractGoogleLiveApiKey({ "x-goog-api-key": "goog-gw-key" })).toBe(
+      "goog-gw-key",
+    );
+    expect(() =>
+      extractGoogleLiveApiKey({ authorization: "Token wrong" }),
+    ).toThrow();
+    expect(() => extractGoogleLiveApiKey({})).toThrow();
+
+    expect(extractDeepgramApiKey("Bearer dg-gw")).toBe("dg-gw");
+    expect(extractDeepgramApiKey("Token dg-gw")).toBe("dg-gw");
+    expect(extractDeepgramApiKey("token dg-gw")).toBe("dg-gw");
+    expect(() => extractDeepgramApiKey("Basic abc")).toThrow();
+    expect(() => extractDeepgramApiKey(undefined)).toThrow();
+  });
+
+  test("GeminiLiveUsageTracker detects per-component turn reset and exposes toExtendMeters", () => {
+    const tracker = new GeminiLiveUsageTracker();
+    tracker.recordServerMessage(
+      JSON.stringify({
+        usageMetadata: {
+          promptTokenCount: 100,
+          responseTokenCount: 20,
+          totalTokenCount: 120,
+          promptTokensDetails: [{ modality: "AUDIO", tokenCount: 80 }],
+        },
+      }),
+    );
+    // Larger totalTokenCount (130 >= 120) but audioInputTokens dropped (60 < 80): turn reset
+    tracker.recordServerMessage(
+      JSON.stringify({
+        usageMetadata: {
+          promptTokenCount: 110,
+          candidatesTokenCount: 20,
+          totalTokenCount: 130,
+          promptTokensDetails: [{ modality: "AUDIO", tokenCount: 60 }],
+        },
+      }),
+    );
+    expect(tracker.toMeteredUsage("ok").meters).toEqual({
+      audio_input_tokens: "140",
+      input_tokens: "70",
+      output_tokens: "40",
+    });
+    expect(tracker.toExtendMeters(3840, 512)).toEqual({
+      audio_input_tokens: String(140 + 3840),
+      output_tokens: String(40 + 512),
+      input_tokens: "70",
+    });
+  });
+
+  test("releases hold and skips upstream when Gemini Live client disconnects during prepareBilling", async () => {
+    let upstreamConnected = false;
+    const mockGoogleWss = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+    await new Promise<void>((r) => mockGoogleWss.once("listening", r));
+    const gAddr = mockGoogleWss.address();
+    const gPort = typeof gAddr === "object" && gAddr ? gAddr.port : 0;
+    mockGoogleWss.on("connection", () => {
+      upstreamConnected = true;
+    });
+
+    let resolveReserve!: (val: unknown) => void;
+    const reserveMetered = makeSpy(
+      () =>
+        new Promise((resolve) => {
+          resolveReserve = resolve;
+        }),
+    );
+    const { service, mocks } = createMockService({
+      billing: {
+        reserveMetered,
+        authorizeByok: makeSpy(async () => ({ allowed: true })),
+        extendHold: makeSpy(async () => undefined),
+      },
+    });
+    const gwWss = new WebSocketServer({ noServer: true });
+    const gw = await startHttpWsServer((req, socket, head) => {
+      void handleGeminiLiveUpgrade(req, socket, head, service, gwWss, {
+        upstreamUrl: `ws://127.0.0.1:${gPort}`,
+      });
+    });
+
+    try {
+      const client = new WebSocket(
+        `ws://127.0.0.1:${gw.port}/api/v1/live/google`,
+        {
+          headers: {
+            Authorization: "Bearer gw-key",
+            "X-Billing-Account-Id": ACCOUNT_ID,
+          },
+        },
+      );
+      await new Promise<void>((r, rej) => {
+        client.once("open", () => r());
+        client.once("error", rej);
+      });
+      client.send(
+        JSON.stringify({
+          setup: { model: "models/gemini-3.5-transcribe-live" },
+        }),
+      );
+      await waitFor(() =>
+        reserveMetered.mock.calls.length > 0 ? true : undefined,
+      );
+      client.close(1000);
+      await new Promise((r) => setTimeout(r, 40));
+
+      resolveReserve({
+        hold: { id: "0193a000-0000-7000-8000-000000000999" },
+        model: {
+          id: GEMINI_MODEL_ID,
+          provider: "google",
+          model: "gemini-3.5-transcribe-live",
+        },
+      });
+      await waitFor(() =>
+        mocks.outboxEnqueue.mock.calls.length > 0 ? true : undefined,
+      );
+      expect(upstreamConnected).toBe(false);
+      expect(mocks.outboxEnqueue.mock.calls[0]?.[1]).toEqual({
+        holdId: "0193a000-0000-7000-8000-000000000999",
+        action: "release",
+      });
+    } finally {
+      gwWss.close();
+      await gw.close();
+      mockGoogleWss.close();
+    }
+  });
+
+  test("releases hold on zero-audio sessions for Deepgram and Gemini Live", async () => {
+    const mockDgWss = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+    await new Promise<void>((r) => mockDgWss.once("listening", r));
+    const dgAddr = mockDgWss.address();
+    const dgPort = typeof dgAddr === "object" && dgAddr ? dgAddr.port : 0;
+
+    const { service, mocks } = createMockService();
+    const gwWss = new WebSocketServer({ noServer: true });
+    const gw = await startHttpWsServer((req, socket, head) => {
+      const url = new URL(req.url ?? "/", "http://localhost");
+      if (url.pathname.includes("deepgram")) {
+        void handleDeepgramLiveUpgrade(req, socket, head, service, gwWss, {
+          upstreamBaseUrl: `ws://127.0.0.1:${dgPort}`,
+        });
+      } else {
+        void handleGeminiLiveUpgrade(req, socket, head, service, gwWss, {
+          upstreamUrl: `ws://127.0.0.1:${dgPort}`,
+        });
+      }
+    });
+
+    try {
+      const dgClient = new WebSocket(
+        `ws://127.0.0.1:${gw.port}/api/v1/stt/deepgram/v1/listen?model=nova-3`,
+        {
+          headers: {
+            Authorization: "Token gw-key",
+            "X-Billing-Account-Id": ACCOUNT_ID,
+          },
+        },
+      );
+      await new Promise<void>((r, rej) => {
+        dgClient.once("open", () => r());
+        dgClient.once("error", rej);
+      });
+      dgClient.close(1000);
+      await waitFor(() =>
+        mocks.outboxEnqueue.mock.calls.length > 0 ? true : undefined,
+      );
+      expect(mocks.outboxEnqueue.mock.calls[0]?.[1]).toEqual({
+        holdId: "0193a000-0000-7000-8000-000000000999",
+        action: "release",
+      });
+
+      const glClient = new WebSocket(
+        `ws://127.0.0.1:${gw.port}/api/v1/live/google?model=gemini-3.5-transcribe-live`,
+        {
+          headers: {
+            Authorization: "Bearer gw-key",
+            "X-Billing-Account-Id": ACCOUNT_ID,
+          },
+        },
+      );
+      await new Promise<void>((r, rej) => {
+        glClient.once("open", () => r());
+        glClient.once("error", rej);
+      });
+      glClient.close(1000);
+      await waitFor(() =>
+        mocks.outboxEnqueue.mock.calls.length > 1 ? true : undefined,
+      );
+      expect(mocks.outboxEnqueue.mock.calls[1]?.[1]).toEqual({
+        holdId: "0193a000-0000-7000-8000-000000000999",
+        action: "release",
+      });
+    } finally {
+      gwWss.close();
+      await gw.close();
+      mockDgWss.close();
+    }
+  });
+
+  test("closes Deepgram Live and Gemini Live with 4402 when heartbeat extendHold returns 402", async () => {
+    const mockUpstream = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+    await new Promise<void>((r) => mockUpstream.once("listening", r));
+    const uAddr = mockUpstream.address();
+    const uPort = typeof uAddr === "object" && uAddr ? uAddr.port : 0;
+
+    const extendHold = makeSpy(async () => {
+      throw new HttpException({ code: "INSUFFICIENT_CREDITS" }, 402);
+    });
+    const { service } = createMockService({
+      billing: {
+        reserveMetered: makeSpy(async () => ({
+          hold: { id: "0193a000-0000-7000-8000-000000000999" },
+          model: { id: DG_MODEL_ID, provider: "deepgram", model: "nova-3" },
+        })),
+        authorizeByok: makeSpy(async () => ({ allowed: true })),
+        extendHold,
+      },
+    });
+    const gwWss = new WebSocketServer({ noServer: true });
+    const gw = await startHttpWsServer((req, socket, head) => {
+      const url = new URL(req.url ?? "/", "http://localhost");
+      if (url.pathname.includes("deepgram")) {
+        void handleDeepgramLiveUpgrade(req, socket, head, service, gwWss, {
+          upstreamBaseUrl: `ws://127.0.0.1:${uPort}`,
+          heartbeatIntervalMs: 30,
+        });
+      } else {
+        void handleGeminiLiveUpgrade(req, socket, head, service, gwWss, {
+          upstreamUrl: `ws://127.0.0.1:${uPort}`,
+          heartbeatIntervalMs: 30,
+        });
+      }
+    });
+
+    try {
+      const dgClient = new WebSocket(
+        `ws://127.0.0.1:${gw.port}/api/v1/stt/deepgram/v1/listen?model=nova-3`,
+        {
+          headers: {
+            Authorization: "Bearer gw-key",
+            "X-Billing-Account-Id": ACCOUNT_ID,
+          },
+        },
+      );
+      const dgCloseCode = await new Promise<number>((resolve) => {
+        dgClient.once("close", (code) => resolve(code));
+      });
+      expect(dgCloseCode).toBe(4402);
+      expect(extendHold.mock.calls[0]?.[3]).toEqual({ audio_seconds: "120" });
+
+      const glClient = new WebSocket(
+        `ws://127.0.0.1:${gw.port}/api/v1/live/google?model=gemini-3.5-transcribe-live`,
+        {
+          headers: {
+            Authorization: "Bearer gw-key",
+            "X-Billing-Account-Id": ACCOUNT_ID,
+          },
+        },
+      );
+      const glClosePromise = new Promise<number>((resolve) => {
+        glClient.once("close", (code) => resolve(code));
+      });
+      await new Promise<void>((r, rej) => {
+        glClient.once("open", () => r());
+        glClient.once("error", rej);
+      });
+      glClient.send(
+        JSON.stringify({
+          setup: { model: "models/gemini-3.5-transcribe-live" },
+        }),
+      );
+      expect(await glClosePromise).toBe(4402);
+      expect(extendHold.mock.calls[1]?.[3]).toEqual({
+        audio_input_tokens: "3840",
+        output_tokens: "512",
+      });
+    } finally {
+      gwWss.close();
+      await gw.close();
+      mockUpstream.close();
+    }
+  });
+
+  test("releases hold and terminates upstream on Deepgram pre-upgrade client disconnect", async () => {
+    const net = await import("node:net");
+    let upstreamTerminated = false;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const sockets = new Set<import("node:stream").Duplex>();
+    const mockDgWss = new WebSocketServer({ noServer: true });
+    const mockDgHttp = createServer();
+    mockDgHttp.on("upgrade", (req, sock, head) => {
+      sockets.add(sock);
+      sock.once("close", () => {
+        upstreamTerminated = true;
+        sockets.delete(sock);
+      });
+      const timer = setTimeout(() => {
+        if (sock.destroyed) {
+          upstreamTerminated = true;
+          return;
+        }
+        mockDgWss.handleUpgrade(req, sock, head, (ws) => {
+          ws.on("close", () => {
+            upstreamTerminated = true;
+          });
+        });
+      }, 60);
+      timers.push(timer);
+    });
+    await new Promise<void>((r) => mockDgHttp.listen(0, "127.0.0.1", r));
+    const dgAddr = mockDgHttp.address();
+    const dgPort = typeof dgAddr === "object" && dgAddr ? dgAddr.port : 0;
+
+    const { service, mocks } = createMockService();
+    const gwWss = new WebSocketServer({ noServer: true });
+    const gw = await startHttpWsServer((req, socket, head) => {
+      void handleDeepgramLiveUpgrade(req, socket, head, service, gwWss, {
+        upstreamBaseUrl: `ws://127.0.0.1:${dgPort}`,
+      });
+    });
+
+    try {
+      const rawClient = net.connect(gw.port, "127.0.0.1", () => {
+        rawClient.write(
+          `GET /api/v1/stt/deepgram/v1/listen?model=nova-3 HTTP/1.1\r\n` +
+            `Host: 127.0.0.1:${gw.port}\r\n` +
+            `Upgrade: websocket\r\n` +
+            `Connection: Upgrade\r\n` +
+            `Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n` +
+            `Sec-WebSocket-Version: 13\r\n` +
+            `Authorization: Token gw-key\r\n` +
+            `X-Billing-Account-Id: ${ACCOUNT_ID}\r\n\r\n`,
+        );
+      });
+      await waitFor(() =>
+        mocks.outboxBegin.mock.calls.length > 0 ? true : undefined,
+      );
+      await new Promise((r) => setTimeout(r, 15));
+      rawClient.destroy();
+
+      await waitFor(() =>
+        mocks.outboxEnqueue.mock.calls.length > 0 ? true : undefined,
+      );
+      expect(mocks.outboxEnqueue.mock.calls[0]?.[1]).toEqual({
+        holdId: "0193a000-0000-7000-8000-000000000999",
+        action: "release",
+      });
+      await waitFor(() => (upstreamTerminated ? true : undefined));
+    } finally {
+      for (const timer of timers) clearTimeout(timer);
+      for (const sock of sockets) sock.destroy();
+      gwWss.close();
+      await gw.close();
+      mockDgWss.close();
+      mockDgHttp.closeAllConnections();
+      await new Promise<void>((r) => mockDgHttp.close(() => r()));
     }
   });
 });

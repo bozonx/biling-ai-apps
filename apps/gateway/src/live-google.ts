@@ -8,6 +8,7 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { createHash, randomUUID } from "node:crypto";
 import WebSocket, { type WebSocketServer } from "ws";
+import { BillingHttpError } from "@billing/client";
 import { byokModeSchema, type ByokMode } from "@billing/contracts";
 import type { GatewayService } from "./module.js";
 import type { MeteredUsagePayload } from "./provider-usage.js";
@@ -22,6 +23,7 @@ const INITIAL_HOLD_OUTPUT_TOKENS = "512";
 const SETUP_TIMEOUT_MS = 15_000;
 const HEARTBEAT_INTERVAL_MS = 90_000;
 const EXTEND_HOLD_SECONDS = 300;
+const MAX_PENDING_CLIENT_MESSAGES = 64;
 
 function hashValue(value: string): string {
   return createHash("sha256").update(value).digest("hex");
@@ -45,6 +47,25 @@ function extractBearer(auth: string | undefined): string {
     throw new UnauthorizedException({ code: "INVALID_API_KEY" });
   }
   return token;
+}
+
+export function extractGoogleLiveApiKey(
+  headers: IncomingMessage["headers"],
+): string {
+  const auth = headerValue(headers, "authorization");
+  if (auth !== undefined) {
+    return extractBearer(auth);
+  }
+  const googKey = headerValue(headers, "x-goog-api-key")?.trim();
+  if (googKey) return googKey;
+  throw new UnauthorizedException({ code: "INVALID_API_KEY" });
+}
+
+function rawDataToUtf8(data: WebSocket.RawData): string {
+  if (typeof data === "string") return data;
+  if (Buffer.isBuffer(data)) return data.toString("utf8");
+  if (Array.isArray(data)) return Buffer.concat(data).toString("utf8");
+  return Buffer.from(data).toString("utf8");
 }
 
 function parseByokModeHeader(raw: string | undefined): ByokMode | undefined {
@@ -92,6 +113,7 @@ interface GeminiModalityDetail {
 interface GeminiUsageMetadata {
   promptTokenCount?: unknown;
   responseTokenCount?: unknown;
+  candidatesTokenCount?: unknown;
   cachedContentTokenCount?: unknown;
   thoughtsTokenCount?: unknown;
   totalTokenCount?: unknown;
@@ -99,6 +121,7 @@ interface GeminiUsageMetadata {
 }
 
 interface UsageCounters {
+  promptTokenCount: number;
   audioInputTokens: number;
   inputTokens: number;
   cachedInputTokens: number;
@@ -118,6 +141,7 @@ export class GeminiLiveUsageTracker {
   private hasUsageMetadata = false;
   private lastSnapshot: UsageCounters | undefined;
   private accumulated: UsageCounters = {
+    promptTokenCount: 0,
     audioInputTokens: 0,
     inputTokens: 0,
     cachedInputTokens: 0,
@@ -179,7 +203,9 @@ export class GeminiLiveUsageTracker {
 
     const promptTokenCount = nonNegativeInt(meta.promptTokenCount);
     const cachedInputTokens = nonNegativeInt(meta.cachedContentTokenCount);
-    const outputTokens = nonNegativeInt(meta.responseTokenCount);
+    const outputTokens =
+      nonNegativeInt(meta.responseTokenCount) ||
+      nonNegativeInt(meta.candidatesTokenCount);
     const reasoningTokens = nonNegativeInt(meta.thoughtsTokenCount);
     const totalTokenCount =
       nonNegativeInt(meta.totalTokenCount) ||
@@ -204,6 +230,7 @@ export class GeminiLiveUsageTracker {
     );
 
     const current: UsageCounters = {
+      promptTokenCount,
       audioInputTokens,
       inputTokens,
       cachedInputTokens,
@@ -222,8 +249,18 @@ export class GeminiLiveUsageTracker {
       return;
     }
 
-    if (current.totalTokenCount >= this.lastSnapshot.totalTokenCount) {
+    const isCumulative =
+      current.totalTokenCount >= this.lastSnapshot.totalTokenCount &&
+      current.promptTokenCount >= this.lastSnapshot.promptTokenCount &&
+      current.outputTokens >= this.lastSnapshot.outputTokens &&
+      current.audioInputTokens >= this.lastSnapshot.audioInputTokens;
+
+    if (isCumulative) {
       // Cumulative update: add delta relative to previous high-water mark
+      this.accumulated.promptTokenCount += Math.max(
+        0,
+        current.promptTokenCount - this.lastSnapshot.promptTokenCount,
+      );
       this.accumulated.audioInputTokens += Math.max(
         0,
         current.audioInputTokens - this.lastSnapshot.audioInputTokens,
@@ -250,6 +287,7 @@ export class GeminiLiveUsageTracker {
       );
     } else {
       // Per-turn reset: add full current snapshot
+      this.accumulated.promptTokenCount += current.promptTokenCount;
       this.accumulated.audioInputTokens += current.audioInputTokens;
       this.accumulated.inputTokens += current.inputTokens;
       this.accumulated.cachedInputTokens += current.cachedInputTokens;
@@ -258,6 +296,28 @@ export class GeminiLiveUsageTracker {
       this.accumulated.totalTokenCount += current.totalTokenCount;
     }
     this.lastSnapshot = current;
+  }
+
+  toExtendMeters(
+    bufferAudioTokens: number,
+    bufferOutputTokens: number,
+  ): Record<string, string> {
+    const currentAudio = this.hasUsageMetadata
+      ? this.accumulated.audioInputTokens
+      : Math.ceil((this.audioMs / 1000) * GEMINI_AUDIO_TOKENS_PER_SECOND);
+    return {
+      audio_input_tokens: String(currentAudio + bufferAudioTokens),
+      output_tokens: String(this.accumulated.outputTokens + bufferOutputTokens),
+      ...(this.accumulated.inputTokens > 0
+        ? { input_tokens: String(this.accumulated.inputTokens) }
+        : {}),
+      ...(this.accumulated.cachedInputTokens > 0
+        ? { cached_input_tokens: String(this.accumulated.cachedInputTokens) }
+        : {}),
+      ...(this.accumulated.reasoningTokens > 0
+        ? { reasoning_tokens: String(this.accumulated.reasoningTokens) }
+        : {}),
+    };
   }
 
   toMeteredUsage(status: "ok" | "partial" | "error"): MeteredUsagePayload {
@@ -316,7 +376,7 @@ export async function handleGeminiLiveUpgrade(
   head: Buffer,
   service: GatewayService,
   wss: WebSocketServer,
-  options?: { upstreamUrl?: string },
+  options?: { upstreamUrl?: string; heartbeatIntervalMs?: number },
 ): Promise<void> {
   const url = new URL(req.url ?? "/", "http://localhost");
   let apiKey: string;
@@ -326,7 +386,7 @@ export async function handleGeminiLiveUpgrade(
   let byokApiKey: string | undefined;
 
   try {
-    apiKey = extractBearer(headerValue(req.headers, "authorization"));
+    apiKey = extractGoogleLiveApiKey(req.headers);
     accountId = service.resolveAccountId(
       headerValue(req.headers, "x-billing-account-id"),
     );
@@ -434,7 +494,11 @@ export async function handleGeminiLiveUpgrade(
     let upstream: WebSocket | undefined;
     let setupDone = false;
     let settled = false;
+    let clientClosed = false;
+    let billingInFlight = false;
+    let upstreamOpened = false;
     let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+    const heartbeatMs = options?.heartbeatIntervalMs ?? HEARTBEAT_INTERVAL_MS;
     const pendingClientMessages: Array<{
       data: WebSocket.RawData;
       isBinary: boolean;
@@ -454,7 +518,7 @@ export async function handleGeminiLiveUpgrade(
     }, SETUP_TIMEOUT_MS);
 
     const finalizeUsage = async (status: "ok" | "partial" | "error") => {
-      if (settled) return;
+      if (billingInFlight || settled) return;
       settled = true;
       clearTimeout(setupTimer);
       if (heartbeatTimer) {
@@ -463,7 +527,9 @@ export async function handleGeminiLiveUpgrade(
       }
       if (!targetModel || !featureId) return;
       const usage = tracker.toMeteredUsage(status);
+      const hasMeters = Object.keys(usage.meters).length > 0;
       if (isByok) {
+        if (!hasMeters && status === "ok") return;
         await service.recordByokUsageDurable(apiKey, requestKey, {
           accountId,
           featureId,
@@ -473,15 +539,26 @@ export async function handleGeminiLiveUpgrade(
           status: usage.status,
         });
       } else if (hold) {
-        await service.outbox.enqueue(
-          requestKey,
-          {
-            holdId: hold.id,
-            action: "commit",
-            usage,
-          },
-          { done: true },
-        );
+        if (!hasMeters) {
+          await service.outbox.enqueue(
+            requestKey,
+            {
+              holdId: hold.id,
+              action: "release",
+            },
+            { done: true },
+          );
+        } else {
+          await service.outbox.enqueue(
+            requestKey,
+            {
+              holdId: hold.id,
+              action: "commit",
+              usage,
+            },
+            { done: true },
+          );
+        }
         void service.outbox.flush().catch(() => undefined);
       }
     };
@@ -523,9 +600,11 @@ export async function handleGeminiLiveUpgrade(
           await finalizeUsage("error");
           return;
         }
+        billingInFlight = true;
         try {
           await prepareBilling(setupModel);
         } catch (error) {
+          billingInFlight = false;
           const info = toHttpErrorInfo(error);
           if (ws.readyState === WebSocket.OPEN) {
             ws.send(
@@ -536,7 +615,14 @@ export async function handleGeminiLiveUpgrade(
             ws.close(4000 + info.status, info.code);
           }
           return;
+        } finally {
+          billingInFlight = false;
         }
+      }
+
+      if (clientClosed || settled || ws.readyState !== WebSocket.OPEN) {
+        await finalizeUsage("error");
+        return;
       }
 
       if (setupSection && targetModel) {
@@ -553,13 +639,52 @@ export async function handleGeminiLiveUpgrade(
       });
 
       upstream.on("open", () => {
+        upstreamOpened = true;
+        if (clientClosed || settled || ws.readyState !== WebSocket.OPEN) {
+          upstream?.close();
+          void finalizeUsage("ok");
+          return;
+        }
         if (!isByok && hold) {
           heartbeatTimer = setInterval(() => {
             void service.outbox.heartbeat(requestKey).catch(() => undefined);
             void service.billing
-              .extendHold(hold!.id, apiKey, EXTEND_HOLD_SECONDS)
-              .catch(() => undefined);
-          }, HEARTBEAT_INTERVAL_MS);
+              .extendHold(
+                hold!.id,
+                apiKey,
+                EXTEND_HOLD_SECONDS,
+                tracker.toExtendMeters(
+                  Number(INITIAL_HOLD_AUDIO_INPUT_TOKENS),
+                  Number(INITIAL_HOLD_OUTPUT_TOKENS),
+                ),
+              )
+              .catch((error: unknown) => {
+                const status =
+                  error instanceof BillingHttpError
+                    ? error.status
+                    : error instanceof HttpException
+                      ? error.getStatus()
+                      : undefined;
+                if (status === 402) {
+                  if (ws.readyState === WebSocket.OPEN) {
+                    ws.send(
+                      JSON.stringify({
+                        error: { code: 402, message: "INSUFFICIENT_CREDITS" },
+                      }),
+                    );
+                    ws.close(4402, "INSUFFICIENT_CREDITS");
+                  }
+                  if (
+                    upstream &&
+                    (upstream.readyState === WebSocket.OPEN ||
+                      upstream.readyState === WebSocket.CONNECTING)
+                  ) {
+                    upstream.close();
+                  }
+                  void finalizeUsage("partial");
+                }
+              });
+          }, heartbeatMs);
         }
         upstream!.send(normalizedSetup);
         while (pendingClientMessages.length > 0) {
@@ -571,9 +696,7 @@ export async function handleGeminiLiveUpgrade(
       });
 
       upstream.on("message", (data, isBinary) => {
-        if (!isBinary) {
-          tracker.recordServerMessage(data.toString());
-        }
+        tracker.recordServerMessage(rawDataToUtf8(data));
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(data, { binary: isBinary });
         }
@@ -598,10 +721,17 @@ export async function handleGeminiLiveUpgrade(
       });
 
       upstream.on("error", () => {
-        if (ws.readyState === WebSocket.OPEN) {
+        if (!upstreamOpened && ws.readyState === WebSocket.OPEN) {
+          ws.send(
+            JSON.stringify({
+              error: { code: 503, message: "PROVIDER_FAILED" },
+            }),
+          );
+          ws.close(4503, "PROVIDER_FAILED");
+        } else if (ws.readyState === WebSocket.OPEN) {
           ws.close(1011, "Upstream error");
         }
-        void finalizeUsage("partial");
+        void finalizeUsage(upstreamOpened ? "partial" : "error");
       });
 
       upstream.on("close", (code, reason) => {
@@ -628,6 +758,9 @@ export async function handleGeminiLiveUpgrade(
         tracker.recordClientMessage(text);
       }
       if (!upstream || upstream.readyState === WebSocket.CONNECTING) {
+        if (pendingClientMessages.length >= MAX_PENDING_CLIENT_MESSAGES) {
+          pendingClientMessages.shift();
+        }
         pendingClientMessages.push({ data, isBinary });
         return;
       }
@@ -637,6 +770,7 @@ export async function handleGeminiLiveUpgrade(
     });
 
     ws.on("close", () => {
+      clientClosed = true;
       if (
         upstream &&
         (upstream.readyState === WebSocket.OPEN ||
@@ -648,6 +782,7 @@ export async function handleGeminiLiveUpgrade(
     });
 
     ws.on("error", () => {
+      clientClosed = true;
       if (
         upstream &&
         (upstream.readyState === WebSocket.OPEN ||

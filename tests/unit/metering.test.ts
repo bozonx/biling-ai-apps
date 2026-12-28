@@ -233,3 +233,146 @@ test("distinguishes gateway-executable models from S2S-only models in contract",
     }),
   ).toBe(false);
 });
+
+test("WalletService.extendHold tops up metered hold and rejects insufficient credits", async () => {
+  const { WalletService } = await import("../../apps/api/src/wallet.js");
+  const makeDb = (balanceMilli: bigint, heldMilli: bigint) => {
+    const holdState = {
+      id: "0193a000-0000-7000-8000-000000000999",
+      productId: "0193a000-0000-7000-8000-000000000001",
+      accountId: "0193a000-0000-7000-8000-000000000002",
+      featureId: "0193a000-0000-7000-8000-000000000007",
+      modelId: "0193a000-0000-7000-8000-000000000201",
+      modelPriceVersionId: "0193a000-0000-7000-8000-000000000301",
+      creditRateVersionId: "0193a000-0000-7000-8000-000000000302",
+      markupPolicyVersionId: "0193a000-0000-7000-8000-000000000303",
+      status: "open",
+      amountMilli: 1000n,
+      estimatedCostNanos: 10_000_000n,
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+      expiresAt: new Date(Date.now() + 60_000),
+    };
+    const updatedWallets: unknown[] = [];
+    const updatedHolds: unknown[] = [];
+    const tx = {
+      billingAccount: {
+        findUnique: async () => ({ id: holdState.accountId, status: "active" }),
+      },
+      product: {
+        findUnique: async () => ({
+          id: holdState.productId,
+          code: "tyco",
+          status: "active",
+          settings: {},
+        }),
+      },
+      creditHold: {
+        findFirst: async () => holdState,
+        findUniqueOrThrow: async () => holdState,
+        update: async (args: { data: Record<string, unknown> }) => {
+          updatedHolds.push(args.data);
+          return { ...holdState, ...args.data };
+        },
+      },
+      creditWallet: {
+        upsert: async () => ({
+          accountId: holdState.accountId,
+          productId: holdState.productId,
+          balanceMilli,
+          heldMilli,
+          debtMilli: 0n,
+        }),
+        findUniqueOrThrow: async () => ({
+          accountId: holdState.accountId,
+          productId: holdState.productId,
+          balanceMilli,
+          heldMilli,
+          debtMilli: 0n,
+        }),
+        update: async (args: { data: Record<string, unknown> }) => {
+          updatedWallets.push(args.data);
+          return {};
+        },
+      },
+      creditBucket: {
+        findMany: async () => [
+          { remainingMilli: balanceMilli, expiresAt: null },
+        ],
+      },
+      aiModel: {
+        findUniqueOrThrow: async () => ({
+          id: holdState.modelId,
+          provider: "deepgram",
+          model: "nova-3",
+        }),
+      },
+      modelPriceVersion: {
+        findFirst: async () => ({
+          id: holdState.modelPriceVersionId,
+          items: [
+            {
+              meter: "audio_seconds",
+              unitNanos: 1_000_000n, // $0.001/sec
+              per: 1n,
+              minBillableUnits: null,
+              tier: null,
+            },
+          ],
+        }),
+      },
+      creditRateVersion: {
+        findFirst: async () => ({
+          id: holdState.creditRateVersionId,
+          creditValueMicros: 10_000n, // 1 credit = $0.01 (1000 milli = $0.01)
+        }),
+      },
+      markupPolicyVersion: {
+        findFirst: async () => ({
+          id: holdState.markupPolicyVersionId,
+          tiers: [{ fromCostNanos: "0", multiplierBps: 10000 }],
+          minChargeMilli: null,
+        }),
+      },
+      $queryRaw: async () => [],
+    };
+    return {
+      db: {
+        $transaction: async <T>(fn: (t: typeof tx) => Promise<T>) => fn(tx),
+      },
+      updatedWallets,
+      updatedHolds,
+    };
+  };
+
+  // 20 sec * $0.001 = $0.02 -> 2000 milli (delta = 1000 milli)
+  const ok = makeDb(5000n, 1000n);
+  const okService = new WalletService(ok.db as never);
+  await okService.extendHold(
+    "0193a000-0000-7000-8000-000000000001",
+    "0193a000-0000-7000-8000-000000000999",
+    300,
+    { audio_seconds: "20" },
+  );
+  expect(ok.updatedWallets).toEqual([
+    { heldMilli: { increment: 1000n }, version: { increment: 1 } },
+  ]);
+  expect(ok.updatedHolds[0]).toEqual(
+    expect.objectContaining({
+      amountMilli: 2000n,
+      estimatedCostNanos: 20_000_000n,
+    }),
+  );
+
+  // Insufficient balance: only 500 milli free, need 1000 milli delta
+  const low = makeDb(1500n, 1000n);
+  const lowService = new WalletService(low.db as never);
+  await expect(
+    lowService.extendHold(
+      "0193a000-0000-7000-8000-000000000001",
+      "0193a000-0000-7000-8000-000000000999",
+      300,
+      { audio_seconds: "20" },
+    ),
+  ).rejects.toMatchObject({ status: 402 });
+  expect(low.updatedWallets).toHaveLength(0);
+});

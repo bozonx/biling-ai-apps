@@ -932,6 +932,7 @@ export class BillingController {
             z
               .object({
                 extendSec: z.number().int().min(1).max(3600).optional(),
+                meters: metersSchema.optional(),
               })
               .strict(),
             body,
@@ -941,6 +942,7 @@ export class BillingController {
         productId,
         parse(z.uuid(), holdId),
         parsedBody.extendSec,
+        parsedBody.meters,
       ),
     );
   }
