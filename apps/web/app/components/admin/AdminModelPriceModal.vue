@@ -80,6 +80,7 @@ const effectiveFromWarning = computed(() => {
 const inputCostPer1M = ref<number | undefined>(undefined);
 const cachedInputCostPer1M = ref<number | undefined>(undefined);
 const cacheWriteCostPer1M = ref<number | undefined>(undefined);
+const audioInputCostPer1M = ref<number | undefined>(undefined);
 const outputCostPer1M = ref<number | undefined>(undefined);
 const reasoningCostPer1M = ref<number | undefined>(undefined);
 
@@ -102,6 +103,7 @@ watch(
       inputCostPer1M.value = undefined;
       cachedInputCostPer1M.value = undefined;
       cacheWriteCostPer1M.value = undefined;
+      audioInputCostPer1M.value = undefined;
       outputCostPer1M.value = undefined;
       reasoningCostPer1M.value = undefined;
       audioCostPerMin.value = undefined;
@@ -129,6 +131,7 @@ watch(
         inputCostPer1M.value = parsed.inputPer1M;
         cachedInputCostPer1M.value = parsed.cachedInputPer1M;
         cacheWriteCostPer1M.value = parsed.cacheWritePer1M;
+        audioInputCostPer1M.value = parsed.audioInputPer1M;
         outputCostPer1M.value = parsed.outputPer1M;
         reasoningCostPer1M.value = parsed.reasoningPer1M;
         audioCostPerMin.value = parsed.audioPerMin;
@@ -140,6 +143,7 @@ watch(
             i.meter !== "input_tokens" &&
             i.meter !== "cached_input_tokens" &&
             i.meter !== "cache_write_tokens" &&
+            i.meter !== "audio_input_tokens" &&
             i.meter !== "output_tokens" &&
             i.meter !== "reasoning_tokens" &&
             i.meter !== "audio_seconds",
@@ -156,7 +160,11 @@ watch(
       }
 
       // Smart defaults based on kind
-      if (props.modelKind === "stt" || props.modelKind === "tts") {
+      if (props.modelKind === "stt" && props.modelProvider === "google") {
+        audioInputCostPer1M.value = 3.0;
+        inputCostPer1M.value = 0.3;
+        outputCostPer1M.value = 2.5;
+      } else if (props.modelKind === "stt" || props.modelKind === "tts") {
         audioCostPerMin.value = 0.006;
       } else if (props.modelKind === "image") {
         customMeter.value = "images";
@@ -185,6 +193,7 @@ async function onSubmit() {
       inputUsdPer1M: inputCostPer1M.value,
       cachedInputUsdPer1M: cachedInputCostPer1M.value,
       cacheWriteUsdPer1M: cacheWriteCostPer1M.value,
+      audioInputUsdPer1M: audioInputCostPer1M.value,
       outputUsdPer1M: outputCostPer1M.value,
       reasoningUsdPer1M: reasoningCostPer1M.value,
       audioUsdPerMin: audioCostPerMin.value,
@@ -376,16 +385,25 @@ async function onSubmit() {
             />
           </UFormField>
 
-          <UFormField
-            :label="t('admin.routes.reasoningPer1M')"
-            class="sm:col-span-2"
-          >
+          <UFormField :label="t('admin.routes.reasoningPer1M')">
             <UInput
               v-model.number="reasoningCostPer1M"
               type="number"
               step="0.0001"
               min="0"
               placeholder="2.19"
+              icon="i-lucide-dollar-sign"
+              class="w-full"
+            />
+          </UFormField>
+
+          <UFormField :label="t('admin.routes.audioInputPer1M')">
+            <UInput
+              v-model.number="audioInputCostPer1M"
+              type="number"
+              step="0.0001"
+              min="0"
+              placeholder="3.00"
               icon="i-lucide-dollar-sign"
               class="w-full"
             />
@@ -412,6 +430,49 @@ async function onSubmit() {
             class="w-full"
           />
         </UFormField>
+        <div
+          v-if="modelKind === 'stt'"
+          class="space-y-2 pt-2 border-t border-default"
+        >
+          <p class="text-xs text-muted">
+            {{ t("admin.routes.sttTokenPricingHint") }}
+          </p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <UFormField :label="t('admin.routes.audioInputPer1M')">
+              <UInput
+                v-model.number="audioInputCostPer1M"
+                type="number"
+                step="0.0001"
+                min="0"
+                placeholder="3.00"
+                icon="i-lucide-dollar-sign"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField :label="t('admin.routes.inputPer1M')">
+              <UInput
+                v-model.number="inputCostPer1M"
+                type="number"
+                step="0.0001"
+                min="0"
+                placeholder="0.30"
+                icon="i-lucide-dollar-sign"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField :label="t('admin.routes.outputPer1M')">
+              <UInput
+                v-model.number="outputCostPer1M"
+                type="number"
+                step="0.0001"
+                min="0"
+                placeholder="2.50"
+                icon="i-lucide-dollar-sign"
+                class="w-full"
+              />
+            </UFormField>
+          </div>
+        </div>
       </div>
 
       <!-- Custom unit pricing -->

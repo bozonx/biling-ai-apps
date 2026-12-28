@@ -40,6 +40,7 @@ const METER_FALLBACK: Record<string, string> = {
   cached_input_tokens: "input_tokens",
   cache_write_tokens: "input_tokens",
   reasoning_tokens: "output_tokens",
+  audio_input_tokens: "input_tokens",
 };
 
 export function modelCost(
@@ -64,7 +65,8 @@ export function modelCost(
   }
   const context =
     BigInt(meters.input_tokens ?? "0") +
-    BigInt(meters.cached_input_tokens ?? "0");
+    BigInt(meters.cached_input_tokens ?? "0") +
+    BigInt(meters.audio_input_tokens ?? "0");
   let cost = 0n;
   for (const [meter, units] of effectiveMeters.entries()) {
     const candidates = items

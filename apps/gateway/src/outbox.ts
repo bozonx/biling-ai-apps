@@ -68,9 +68,15 @@ export class CommitOutbox {
       ],
     );
   }
+  async heartbeat(key: string): Promise<void> {
+    await this.pool.query(
+      `UPDATE gateway.commit_outbox SET heartbeat_at=now() WHERE request_key=$1 AND state='running'`,
+      [key],
+    );
+  }
   async flush() {
     const stalled = await this.pool.query(
-      `SELECT hold_id,state,api_key FROM gateway.commit_outbox WHERE hold_id IS NOT NULL AND ((state IN ('running','unknown') AND created_at < now()-interval '5 minutes') OR (state='pending' AND attempts>=10)) LIMIT 20`,
+      `SELECT hold_id,state,api_key FROM gateway.commit_outbox WHERE hold_id IS NOT NULL AND ((state IN ('running','unknown') AND COALESCE(heartbeat_at, created_at) < now()-interval '5 minutes') OR (state='pending' AND attempts>=10)) LIMIT 20`,
     );
     for (const row of stalled.rows as {
       hold_id: string;
@@ -89,7 +95,7 @@ export class CommitOutbox {
         .catch(() => undefined);
     }
     await this.pool.query(
-      `UPDATE gateway.commit_outbox SET state='unknown',response=COALESCE(response, '{"error":{"code":"PROVIDER_FAILED"}}'::jsonb) WHERE hold_id IS NOT NULL AND state='running' AND created_at < now()-interval '5 minutes'`,
+      `UPDATE gateway.commit_outbox SET state='unknown',response=COALESCE(response, '{"error":{"code":"PROVIDER_FAILED"}}'::jsonb) WHERE hold_id IS NOT NULL AND state='running' AND COALESCE(heartbeat_at, created_at) < now()-interval '5 minutes'`,
     );
     const connection = await this.pool.connect();
     try {

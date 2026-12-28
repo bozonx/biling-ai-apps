@@ -779,6 +779,8 @@
       "inputPer1M": "Входные токены ($ за 1M)",
       "cachedInputPer1M": "Кэшированные входные ($ за 1M)",
       "outputPer1M": "Выходные токены ($ за 1M)",
+      "audioInputPer1M": "Аудио входные токены ($ за 1M)",
+      "sttTokenPricingHint": "Для моделей с оплатой по токенам (например, Gemini Live) укажите тарифы за 1M токенов вместо или вместе с ценой за минуту.",
       "audioPerMin": "Стоимость минуты ($ за 1 мин)",
       "costPerUnit": "Стоимость за единицу ($)",
       "publishImmediately": "Опубликовать сразу",
@@ -806,6 +808,7 @@
       "meters": {
         "input_tokens": "Входные токены",
         "cached_input_tokens": "Кэшированные входные",
+        "audio_input_tokens": "Аудио входные токены",
         "output_tokens": "Выходные токены",
         "reasoning_tokens": "Токены рассуждений",
         "audio_seconds": "Аудио",
@@ -815,6 +818,7 @@
       "metersShort": {
         "input_tokens": "Вход",
         "cached_input_tokens": "Кэш",
+        "audio_input_tokens": "Аудио вход",
         "output_tokens": "Выход",
         "reasoning_tokens": "Рассужд.",
         "audio_seconds": "Аудио",

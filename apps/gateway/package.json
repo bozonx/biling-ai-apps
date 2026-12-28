@@ -25,6 +25,8 @@
     "@billing/client": "workspace:*",
     "pg": "catalog:",
     "@types/pg": "catalog:",
+    "ws": "catalog:",
+    "@types/ws": "catalog:",
     "@ai-sdk/openai": "catalog:",
     "@ai-sdk/google": "catalog:",
     "@ai-sdk/anthropic": "catalog:",

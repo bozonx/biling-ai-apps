@@ -8,6 +8,7 @@ import {
   HttpException,
   Module,
   Post,
+  Query,
   Req,
   Res,
   Inject,
@@ -54,6 +55,7 @@ import {
   type OpenAiChatRequest,
 } from "./openai-chat.js";
 import type { MeteredUsagePayload } from "./provider-usage.js";
+import { handleDeepgramBatchHttp } from "./stt-deepgram.js";
 
 const DEFAULT_CHAT_MAX_OUTPUT_TOKENS = 4096;
 
@@ -161,11 +163,16 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       openai: this.cfg.OPENAI_API_KEY,
       anthropic: this.cfg.ANTHROPIC_API_KEY,
       deepseek: this.cfg.DEEPSEEK_API_KEY,
+      deepgram: this.cfg.DEEPGRAM_API_KEY,
       groq: this.cfg.GROQ_API_KEY,
     };
   }
 
-  private async resolveExecutionContext(
+  rethrowBilling(error: unknown): never {
+    return rethrowBillingError(error);
+  }
+
+  async resolveExecutionContext(
     apiKey: string,
     accountId: string,
     provider: string,
@@ -257,7 +264,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     return { status: 503, code: "PROVIDER_FAILED" };
   }
 
-  private async recordByokUsageDurable(
+  async recordByokUsageDurable(
     apiKey: string,
     key: string,
     payload: Parameters<BillingClient["recordByokUsage"]>[0],
@@ -282,7 +289,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async listModels(apiKey: string) {
+  async listModels(apiKey: string, kindFilter: "llm" | "stt" | "all" = "llm") {
     const catalog = await this.getCatalog(apiKey);
     const { keys } = await this.credentialCache.getPlatformCredentials(
       apiKey,
@@ -293,7 +300,10 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       object: "list" as const,
       data: catalog.models
         .filter(
-          (model) => model.hasActivePrice && isGatewayModelExecutable(model),
+          (model) =>
+            model.hasActivePrice &&
+            isGatewayModelExecutable(model) &&
+            (kindFilter === "all" || model.kind === kindFilter),
         )
         .map((model) => ({
           id:
@@ -303,6 +313,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
           object: "model" as const,
           created,
           owned_by: model.provider,
+          kind: model.kind,
           variant: model.variant,
           status: model.status,
           billing_model_id: model.id,
@@ -319,19 +330,14 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  private async resolveChatTarget(
-    apiKey: string,
-    requestedModel: string,
-    headerAccountId?: string,
-    headerFeatureId?: string,
-  ) {
-    let accountId: string | undefined;
+  resolveAccountId(headerAccountId?: string): string {
     if (headerAccountId) {
       const parsed = z.uuid().safeParse(headerAccountId);
       if (!parsed.success)
         throw new BadRequestException({ code: "INVALID_ACCOUNT_ID" });
-      accountId = parsed.data;
-    } else if (
+      return parsed.data;
+    }
+    if (
       this.cfg.NODE_ENV !== "production" &&
       this.cfg.DEV_ACCOUNT_ENABLED &&
       this.cfg.DEV_ACCOUNT_ID
@@ -341,10 +347,101 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
         throw new ServiceUnavailableException({
           code: "INVALID_DEV_ACCOUNT_ID",
         });
-      accountId = parsed.data;
-    } else {
-      throw new BadRequestException({ code: "ACCOUNT_REQUIRED" });
+      return parsed.data;
     }
+    throw new BadRequestException({ code: "ACCOUNT_REQUIRED" });
+  }
+
+  async resolveSttTarget(
+    apiKey: string,
+    provider: string,
+    requestedModel: string | undefined,
+    headerAccountId?: string,
+    headerFeatureId?: string,
+    options?: { allowLlmFallback?: boolean },
+  ) {
+    const accountId = this.resolveAccountId(headerAccountId);
+    const catalog = await this.getCatalog(apiKey);
+    const normalizedRequested = requestedModel?.trim().replace(/^models\//, "");
+
+    const eligible = catalog.models.filter(
+      (m) =>
+        m.hasActivePrice &&
+        isGatewayModelExecutable(m) &&
+        m.provider === provider &&
+        (m.kind === "stt" || (options?.allowLlmFallback && m.kind === "llm")),
+    );
+
+    const pickByKind = (kind: "stt" | "llm") => {
+      const pool = eligible.filter((m) => m.kind === kind);
+      if (!normalizedRequested) return undefined;
+      return (
+        pool.find((m) => m.id === normalizedRequested) ??
+        pool.find(
+          (m) =>
+            `${m.provider}/${m.model}:${m.variant}` === normalizedRequested,
+        ) ??
+        pool.find(
+          (m) =>
+            `${m.provider}/${m.model}` === normalizedRequested &&
+            m.variant === "standard",
+        ) ??
+        pool.find(
+          (m) => m.model === normalizedRequested && m.variant === "standard",
+        ) ??
+        pool.find((m) => m.model === normalizedRequested)
+      );
+    };
+
+    const model =
+      pickByKind("stt") ??
+      (options?.allowLlmFallback ? pickByKind("llm") : undefined) ??
+      (!normalizedRequested
+        ? (() => {
+            const sttFeature =
+              catalog.features.find((f) => f.key === "stt.live") ??
+              catalog.features.find((f) => f.key === "stt.transcribe");
+            if (sttFeature?.defaultModelId) {
+              const def = eligible.find(
+                (m) => m.id === sttFeature.defaultModelId,
+              );
+              if (def) return def;
+            }
+            return eligible.find((m) => m.kind === "stt");
+          })()
+        : undefined);
+
+    if (!model) throw new BadRequestException({ code: "MODEL_NOT_FOUND" });
+
+    let featureId: string | undefined;
+    if (headerFeatureId) {
+      const parsed = z.uuid().safeParse(headerFeatureId);
+      if (!parsed.success)
+        throw new BadRequestException({ code: "INVALID_FEATURE_ID" });
+      featureId = parsed.data;
+    } else {
+      const feature =
+        catalog.features.find((f) => f.key === "stt.live") ??
+        catalog.features.find((f) => f.key === "stt.transcribe") ??
+        catalog.features.find((f) => f.defaultModelId === model.id) ??
+        (catalog.features.length === 1 ? catalog.features[0] : undefined);
+      if (!feature)
+        throw new ServiceUnavailableException({
+          code: "FEATURE_NOT_CONFIGURED",
+        });
+      featureId = feature.id;
+    }
+
+    return { accountId, featureId, modelId: model.id, model };
+  }
+
+  private async resolveChatTarget(
+    apiKey: string,
+    requestedModel: string,
+    headerAccountId?: string,
+    headerFeatureId?: string,
+  ) {
+    const accountId = this.resolveAccountId(headerAccountId);
 
     const catalog = await this.getCatalog(apiKey);
     const llmModels = catalog.models.filter(
@@ -1290,9 +1387,56 @@ export class GatewayController {
   }
 
   @Get("models")
-  models(@Headers("authorization") auth: string | undefined) {
+  models(
+    @Headers("authorization") auth: string | undefined,
+    @Query("kind") kindRaw: string | undefined,
+  ) {
     const apiKey = this.extractApiKey(auth);
-    return this.service.listModels(apiKey);
+    let kindFilter: "llm" | "stt" | "all" = "llm";
+    if (kindRaw !== undefined && kindRaw.trim() !== "") {
+      const parsed = z
+        .enum(["llm", "stt", "all"])
+        .safeParse(kindRaw.trim().toLowerCase());
+      if (!parsed.success) {
+        throw new BadRequestException({ code: "INVALID_REQUEST" });
+      }
+      kindFilter = parsed.data;
+    }
+    return this.service.listModels(apiKey, kindFilter);
+  }
+
+  @Post("stt/deepgram/v1/listen")
+  @HttpCode(200)
+  async deepgramBatchListen(
+    @Headers("authorization") auth: string | undefined,
+    @Headers("idempotency-key") idempotencyKey: string | undefined,
+    @Headers("x-billing-account-id") accountId: string | undefined,
+    @Headers("x-billing-feature-id") featureId: string | undefined,
+    @Headers("x-billing-byok-mode") byokModeRaw: string | undefined,
+    @Headers("x-byok-api-key") byokApiKey: string | undefined,
+    @Headers("content-type") contentType: string | undefined,
+    @Query() query: Record<string, string | string[] | undefined>,
+    @Body() body: unknown,
+  ) {
+    const apiKey = this.extractApiKey(auth);
+    if (
+      idempotencyKey !== undefined &&
+      !/^[a-zA-Z0-9_-]{1,120}$/.test(idempotencyKey)
+    )
+      throw new BadRequestException({ code: "INVALID_IDEMPOTENCY_KEY" });
+    const byokMode = this.parseByokMode(byokModeRaw);
+    const key = idempotencyKey ?? `dg_batch_${randomUUID().replace(/-/g, "")}`;
+    return handleDeepgramBatchHttp(this.service, {
+      apiKey,
+      idempotencyKey: key,
+      query,
+      contentType,
+      body,
+      accountId,
+      featureId,
+      byokMode,
+      byokApiKey,
+    });
   }
 
   private parseByokMode(raw: string | undefined): ByokMode | undefined {

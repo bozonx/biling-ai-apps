@@ -8,6 +8,7 @@ const TYCO_PRODUCT_ID = "0193a000-0000-7000-8000-000000000001";
 const TYCO_CREDIT_RATE_ID = "0193a000-0000-7000-8000-000000000003";
 const TYCO_LLM_FEATURE_ID = "0193a000-0000-7000-8000-000000000005";
 const TYCO_MARKUP_ID = "0193a000-0000-7000-8000-000000000006";
+const TYCO_STT_FEATURE_ID = "0193a000-0000-7000-8000-000000000007";
 
 // Fixed IDs for local dev admin & demo sandbox product (non-production only).
 const DEV_ACCOUNT_ID = "0193a000-0000-7000-8000-000000000002";
@@ -73,13 +74,14 @@ const PER_MILLION = 1_000_000n;
 interface SeedRoute {
   provider: string;
   model: string;
+  kind?: "llm" | "stt";
   displayName: string;
   contextWindowTokens: number;
   maxOutputTokens: number;
   canUseImages: boolean;
   canUseTools: boolean;
   supportsReasoning: boolean;
-  items: Array<{ meter: string; unitNanos: bigint }>;
+  items: Array<{ meter: string; unitNanos: bigint; per?: bigint }>;
 }
 
 const LLM_ROUTES: SeedRoute[] = [
@@ -191,6 +193,37 @@ const LLM_ROUTES: SeedRoute[] = [
   },
 ];
 
+const STT_ROUTES: SeedRoute[] = [
+  {
+    provider: "deepgram",
+    model: "nova-3",
+    kind: "stt",
+    displayName: "Deepgram Nova-3",
+    contextWindowTokens: 0,
+    maxOutputTokens: 0,
+    canUseImages: false,
+    canUseTools: false,
+    supportsReasoning: false,
+    items: [{ meter: "audio_seconds", unitNanos: 128_334n, per: 1n }],
+  },
+  {
+    provider: "google",
+    model: "gemini-3.5-transcribe-live",
+    kind: "stt",
+    displayName: "Gemini 3.5 Transcribe Live",
+    contextWindowTokens: 1_048_576,
+    maxOutputTokens: 65_536,
+    canUseImages: false,
+    canUseTools: false,
+    supportsReasoning: false,
+    items: [
+      { meter: "audio_input_tokens", unitNanos: 3_000_000_000n },
+      { meter: "input_tokens", unitNanos: 300_000_000n },
+      { meter: "output_tokens", unitNanos: 2_500_000_000n },
+    ],
+  },
+];
+
 const db = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
 });
@@ -202,6 +235,7 @@ async function main() {
 
     console.log(`TYCO_PRODUCT_ID=${tycoProductId}`);
     console.log(`TYCO_LLM_FEATURE_ID=${TYCO_LLM_FEATURE_ID}`);
+    console.log(`TYCO_STT_FEATURE_ID=${TYCO_STT_FEATURE_ID}`);
 
     if (process.env.NODE_ENV !== "production") {
       await seedDevApiKey(
@@ -229,9 +263,14 @@ async function main() {
 }
 
 async function seedModelRoutes() {
-  const seededRoutes: Array<{ id: string; provider: string; model: string }> =
-    [];
-  for (const spec of LLM_ROUTES) {
+  const seededRoutes: Array<{
+    id: string;
+    provider: string;
+    model: string;
+    kind: "llm" | "stt";
+  }> = [];
+  for (const spec of [...LLM_ROUTES, ...STT_ROUTES]) {
+    const kind = spec.kind ?? "llm";
     const route = await db.aiModel.upsert({
       where: {
         provider_model_variant: {
@@ -244,18 +283,19 @@ async function seedModelRoutes() {
         provider: spec.provider,
         model: spec.model,
         variant: "standard",
-        kind: "llm",
+        kind,
         displayName: spec.displayName,
-        contextWindowTokens: spec.contextWindowTokens,
-        maxOutputTokens: spec.maxOutputTokens,
+        contextWindowTokens: spec.contextWindowTokens || null,
+        maxOutputTokens: spec.maxOutputTokens || null,
         canUseImages: spec.canUseImages,
         canUseTools: spec.canUseTools,
         supportsReasoning: spec.supportsReasoning,
       },
       update: {
+        kind,
         displayName: spec.displayName,
-        contextWindowTokens: spec.contextWindowTokens,
-        maxOutputTokens: spec.maxOutputTokens,
+        contextWindowTokens: spec.contextWindowTokens || null,
+        maxOutputTokens: spec.maxOutputTokens || null,
         canUseImages: spec.canUseImages,
         canUseTools: spec.canUseTools,
         supportsReasoning: spec.supportsReasoning,
@@ -265,6 +305,7 @@ async function seedModelRoutes() {
       id: route.id,
       provider: route.provider,
       model: route.model,
+      kind,
     });
 
     const existingPrice = await db.modelPriceVersion.findUnique({
@@ -281,7 +322,7 @@ async function seedModelRoutes() {
             create: spec.items.map((item) => ({
               meter: item.meter,
               unitNanos: item.unitNanos,
-              per: PER_MILLION,
+              per: item.per ?? PER_MILLION,
             })),
           },
         },
@@ -300,7 +341,12 @@ async function seedModelRoutes() {
  * Safe to run in production as the initial baseline for connecting ../tyco.
  */
 async function seedTycoProduct(
-  seededRoutes: Array<{ id: string; provider: string; model: string }>,
+  seededRoutes: Array<{
+    id: string;
+    provider: string;
+    model: string;
+    kind: "llm" | "stt";
+  }>,
 ) {
   const product = await db.product.upsert({
     where: { code: "tyco" },
@@ -346,6 +392,11 @@ async function seedTycoProduct(
     });
   }
 
+  const defaultLlmRoute = seededRoutes.find((r) => r.kind === "llm");
+  const defaultSttRoute = seededRoutes.find(
+    (r) => r.kind === "stt" && r.provider === "deepgram",
+  );
+
   await db.productFeature.upsert({
     where: { productId_key: { productId, key: "llm.chat" } },
     create: {
@@ -354,7 +405,20 @@ async function seedTycoProduct(
       key: "llm.chat",
       pricing: "metered",
       status: "active",
-      defaultModelId: seededRoutes[0]?.id,
+      defaultModelId: defaultLlmRoute?.id,
+    },
+    update: {},
+  });
+
+  await db.productFeature.upsert({
+    where: { productId_key: { productId, key: "stt.live" } },
+    create: {
+      id: TYCO_STT_FEATURE_ID,
+      productId,
+      key: "stt.live",
+      pricing: "metered",
+      status: "active",
+      defaultModelId: defaultSttRoute?.id,
     },
     update: {},
   });

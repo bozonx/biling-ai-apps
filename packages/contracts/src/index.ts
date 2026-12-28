@@ -205,9 +205,9 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   google: {
     id: "google",
     costMode: "price_table",
-    kinds: ["llm", "image", "video", "mt", "embed"],
+    kinds: ["llm", "stt", "image", "video", "mt", "embed"],
     variants: ["standard", "reasoning", "batch"],
-    gatewayKinds: ["llm"],
+    gatewayKinds: ["llm", "stt"],
     gatewayVariants: ["standard", "reasoning"],
   },
   openrouter: {
@@ -239,8 +239,8 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
     costMode: "price_table",
     kinds: ["stt", "tts"],
     variants: ["standard"],
-    gatewayKinds: [],
-    gatewayVariants: [],
+    gatewayKinds: ["stt"],
+    gatewayVariants: ["standard"],
   },
   deepl: {
     id: "deepl",

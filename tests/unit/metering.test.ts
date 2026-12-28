@@ -224,5 +224,12 @@ test("distinguishes gateway-executable models from S2S-only models in contract",
       kind: "stt",
       variant: "standard",
     }),
+  ).toBe(true);
+  expect(
+    isGatewayModelExecutable({
+      provider: "deepgram",
+      kind: "tts",
+      variant: "standard",
+    }),
   ).toBe(false);
 });

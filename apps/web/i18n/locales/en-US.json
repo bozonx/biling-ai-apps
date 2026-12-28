@@ -779,6 +779,8 @@
       "inputPer1M": "Input tokens ($ per 1M)",
       "cachedInputPer1M": "Cached input ($ per 1M)",
       "outputPer1M": "Output tokens ($ per 1M)",
+      "audioInputPer1M": "Audio input tokens ($ per 1M)",
+      "sttTokenPricingHint": "For token-billed models (e.g. Gemini Live), specify rates per 1M tokens instead of or alongside per-minute pricing.",
       "audioPerMin": "Audio cost ($ per minute)",
       "costPerUnit": "Cost per unit ($)",
       "publishImmediately": "Publish immediately",
@@ -806,6 +808,7 @@
       "meters": {
         "input_tokens": "Input tokens",
         "cached_input_tokens": "Cached input",
+        "audio_input_tokens": "Audio input tokens",
         "output_tokens": "Output tokens",
         "reasoning_tokens": "Reasoning tokens",
         "audio_seconds": "Audio",
@@ -815,6 +818,7 @@
       "metersShort": {
         "input_tokens": "In",
         "cached_input_tokens": "Cache",
+        "audio_input_tokens": "Audio in",
         "output_tokens": "Out",
         "reasoning_tokens": "Reason",
         "audio_seconds": "Audio",

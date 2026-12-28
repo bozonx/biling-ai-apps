@@ -193,4 +193,22 @@ describe("model helpers and cost calculations", () => {
       { key: "scopes", value: "ai:chat, ai:pro" },
     ]);
   });
+
+  test("builds and parses audio_input_tokens for Gemini Live", () => {
+    const items = buildModelPriceItems({
+      audioInputUsdPer1M: 3.0,
+      inputUsdPer1M: 0.3,
+      outputUsdPer1M: 2.5,
+    });
+    const audioInput = items.find((i) => i.meter === "audio_input_tokens");
+    expect(audioInput).toBeDefined();
+    expect(audioInput?.per).toBe("1000000");
+    expect(audioInput?.unitNanos).toBe("3000000000");
+
+    const parsed = parseModelPriceItems(items);
+    expect(parsed.audioInputPer1M).toBe(3.0);
+    expect(
+      parsed.details.find((d) => d.meter === "audio_input_tokens")?.formatted,
+    ).toBe("$3.00 / 1M");
+  });
 });

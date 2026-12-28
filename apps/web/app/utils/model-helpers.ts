@@ -68,6 +68,7 @@ export function parseModelPriceItems(items: ModelPriceItem[]): {
   inputPer1M?: number;
   cachedInputPer1M?: number;
   cacheWritePer1M?: number;
+  audioInputPer1M?: number;
   outputPer1M?: number;
   reasoningPer1M?: number;
   audioPerMin?: number;
@@ -76,6 +77,7 @@ export function parseModelPriceItems(items: ModelPriceItem[]): {
   let inputPer1M: number | undefined;
   let cachedInputPer1M: number | undefined;
   let cacheWritePer1M: number | undefined;
+  let audioInputPer1M: number | undefined;
   let outputPer1M: number | undefined;
   let reasoningPer1M: number | undefined;
   let audioPerMin: number | undefined;
@@ -119,6 +121,15 @@ export function parseModelPriceItems(items: ModelPriceItem[]): {
       if (cacheWritePer1M === undefined) cacheWritePer1M = rate;
       details.push({
         meter: "cache_write_tokens",
+        formatted: `$${rate.toFixed(rate >= 1 ? 2 : 4)} / 1M`,
+        tierLabel,
+        minBillableUnits,
+      });
+    } else if (item.meter === "audio_input_tokens") {
+      const rate = +(usdPerUnit * 1_000_000).toFixed(4);
+      if (audioInputPer1M === undefined) audioInputPer1M = rate;
+      details.push({
+        meter: "audio_input_tokens",
         formatted: `$${rate.toFixed(rate >= 1 ? 2 : 4)} / 1M`,
         tierLabel,
         minBillableUnits,
@@ -167,6 +178,7 @@ export function parseModelPriceItems(items: ModelPriceItem[]): {
     inputPer1M,
     cachedInputPer1M,
     cacheWritePer1M,
+    audioInputPer1M,
     outputPer1M,
     reasoningPer1M,
     audioPerMin,
@@ -324,6 +336,7 @@ export function buildModelPriceItems(input: {
   inputUsdPer1M?: number;
   cachedInputUsdPer1M?: number;
   cacheWriteUsdPer1M?: number;
+  audioInputUsdPer1M?: number;
   outputUsdPer1M?: number;
   reasoningUsdPer1M?: number;
   audioUsdPerMin?: number;
@@ -366,6 +379,19 @@ export function buildModelPriceItems(input: {
     const nanos = Math.round(input.cacheWriteUsdPer1M * 1e9);
     items.push({
       meter: "cache_write_tokens",
+      unitNanos: String(nanos),
+      per: "1000000",
+    });
+  }
+
+  if (
+    typeof input.audioInputUsdPer1M === "number" &&
+    !Number.isNaN(input.audioInputUsdPer1M) &&
+    input.audioInputUsdPer1M >= 0
+  ) {
+    const nanos = Math.round(input.audioInputUsdPer1M * 1e9);
+    items.push({
+      meter: "audio_input_tokens",
       unitNanos: String(nanos),
       per: "1000000",
     });
