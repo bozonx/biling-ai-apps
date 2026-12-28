@@ -40,8 +40,45 @@ const props = withDefaults(
   },
 );
 
-const { t, te } = useI18n();
+const { t, te, locale } = useI18n();
 const admin = useAdminStore();
+
+const CREDIT_MILLI_COLUMNS = new Set([
+  "creditsChargedMilli",
+  "creditsMilli",
+  "amountMilli",
+  "minChargeMilli",
+]);
+const USD_NANOS_COLUMNS = new Set(["costNanos", "valueNanos", "marginNanos"]);
+const NUMERIC_RIGHT_COLUMNS = new Set([
+  ...CREDIT_MILLI_COLUMNS,
+  ...USD_NANOS_COLUMNS,
+  "requests",
+]);
+
+function isNumericColumn(col: string): boolean {
+  return NUMERIC_RIGHT_COLUMNS.has(col);
+}
+
+function isCreditMilliColumn(col: string): boolean {
+  return CREDIT_MILLI_COLUMNS.has(col);
+}
+
+function isUsdNanosColumn(col: string): boolean {
+  return USD_NANOS_COLUMNS.has(col);
+}
+
+function hasNumericValue(value: unknown): boolean {
+  return value !== null && value !== undefined && value !== "";
+}
+
+function getMarginColorClass(col: string, value: unknown): string {
+  if (col !== "marginNanos" || !hasNumericValue(value)) return "";
+  const num = Number(value);
+  if (num > 0) return "text-success";
+  if (num < 0) return "text-error";
+  return "";
+}
 
 function formatEnum(value: unknown): string {
   const str = String(value ?? "");
@@ -485,7 +522,10 @@ async function confirmDelete() {
             <th
               v-for="col in effectiveColumns"
               :key="col"
-              class="px-4 py-3 whitespace-nowrap"
+              :class="[
+                'px-4 py-3 whitespace-nowrap',
+                isNumericColumn(col) ? 'text-right' : '',
+              ]"
             >
               {{ t(`admin.fields.${col}`) }}
             </th>
@@ -522,7 +562,12 @@ async function confirmDelete() {
             <td
               v-for="col in effectiveColumns"
               :key="col"
-              class="max-w-xs break-words px-4 py-2.5 font-mono text-xs"
+              :class="[
+                'max-w-xs break-words px-4 py-2.5 font-mono text-xs',
+                isNumericColumn(col)
+                  ? 'text-right tabular-nums whitespace-nowrap'
+                  : '',
+              ]"
             >
               <slot :name="`cell-${col}`" :row="row">
                 <template v-if="col === 'isActive' || col === 'keepOnReadOnly'">
@@ -814,20 +859,38 @@ async function confirmDelete() {
                   </NuxtLink>
                   <span v-else>{{ formatAdminCell(row, col) }}</span>
                 </template>
-                <template
-                  v-else-if="['creditsMilli', 'amountMilli'].includes(col)"
-                >
-                  <span class="font-mono">
-                    {{
-                      (Number((row as any)[col] ?? 0) / 1000).toLocaleString(
-                        undefined,
-                        { maximumFractionDigits: 3 },
-                      )
-                    }}
-                  </span>
-                  <span class="text-xs text-muted ml-1">
-                    ({{ formatAdminCell(row, col) }})
-                  </span>
+                <template v-else-if="isCreditMilliColumn(col)">
+                  <UTooltip
+                    v-if="hasNumericValue((row as any)[col])"
+                    :text="
+                      t('admin.units.milliCreditsRaw', {
+                        value: formatRawUnits((row as any)[col], locale),
+                      })
+                    "
+                  >
+                    <span class="cursor-help">
+                      {{ formatCredits(String((row as any)[col]), locale) }}
+                    </span>
+                  </UTooltip>
+                  <span v-else class="text-muted">—</span>
+                </template>
+                <template v-else-if="isUsdNanosColumn(col)">
+                  <UTooltip
+                    v-if="hasNumericValue((row as any)[col])"
+                    :text="
+                      t('admin.units.nanoUsdRaw', {
+                        value: formatRawUnits((row as any)[col], locale),
+                      })
+                    "
+                  >
+                    <span
+                      class="cursor-help"
+                      :class="getMarginColorClass(col, (row as any)[col])"
+                    >
+                      {{ formatUsdFromNanos((row as any)[col], locale) }}
+                    </span>
+                  </UTooltip>
+                  <span v-else class="text-muted">—</span>
                 </template>
                 <template v-else-if="col === 'modelId'">
                   <NuxtLink

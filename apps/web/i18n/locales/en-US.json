@@ -496,11 +496,11 @@
       "tiers": "Markup tiers (JSON)",
       "minChargeMilli": "Minimum charge, milli-credits",
       "isActive": "Active",
-      "creditsChargedMilli": "Revenue, milli-credits",
-      "costNanos": "Cost, nano-USD",
+      "creditsChargedMilli": "Revenue, credits",
+      "costNanos": "Cost, USD",
       "requests": "Requests",
       "details": "Details",
-      "valueNanos": "Credit value, nano-USD",
+      "valueNanos": "Credit value, USD",
       "createdAt": "Created",
       "lastUsedAt": "Last used",
       "updatedAt": "Updated",
@@ -513,7 +513,7 @@
       "events": "Events",
       "source": "Source",
       "requires": "Requirements",
-      "marginNanos": "Estimated margin, nano-USD",
+      "marginNanos": "Estimated margin, USD",
       "type": "Value type",
       "merge": "Merge rule",
       "enumValues": "Enum values (comma-separated)",
@@ -530,6 +530,10 @@
       "defaultHoldTtlSec": "Default hold TTL (sec)",
       "modelId": "AI Model",
       "defaultModelId": "Default Model"
+    },
+    "units": {
+      "milliCreditsRaw": "{value} milli-credits",
+      "nanoUsdRaw": "{value} nano-USD"
     },
     "sections": {
       "products": "Products",

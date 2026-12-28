@@ -496,11 +496,11 @@
       "tiers": "Ступени наценки (JSON)",
       "minChargeMilli": "Минимум за запрос, милли-кредиты",
       "isActive": "Активен",
-      "creditsChargedMilli": "Выручка, милли-кредиты",
-      "costNanos": "Себестоимость, нано-USD",
+      "creditsChargedMilli": "Выручка, кредиты",
+      "costNanos": "Себестоимость, USD",
       "requests": "Запросы",
       "details": "Подробности",
-      "valueNanos": "Стоимость кредитов, нано-USD",
+      "valueNanos": "Стоимость кредитов, USD",
       "createdAt": "Создан",
       "lastUsedAt": "Последнее использование",
       "updatedAt": "Обновлён",
@@ -513,7 +513,7 @@
       "events": "События",
       "source": "Источник",
       "requires": "Требования",
-      "marginNanos": "Расчётная маржа, нано-USD",
+      "marginNanos": "Расчётная маржа, USD",
       "type": "Тип значения",
       "merge": "Правило слияния",
       "enumValues": "Значения enum (через запятую)",
@@ -530,6 +530,10 @@
       "defaultHoldTtlSec": "TTL холда (сек)",
       "modelId": "Модель ИИ",
       "defaultModelId": "Модель по умолчанию"
+    },
+    "units": {
+      "milliCreditsRaw": "{value} милли-кредитов",
+      "nanoUsdRaw": "{value} нано-USD"
     },
     "sections": {
       "products": "Продукты",

@@ -1,5 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { availableMilli, formatCredits } from "../app/utils/credits";
+import {
+  availableMilli,
+  formatCredits,
+  formatRawUnits,
+  formatUsdFromNanos,
+} from "../app/utils/credits";
 import { ApiError, errorMessageKey, toApiError } from "../app/utils/api-error";
 import { isNavActive } from "../app/utils/navigation";
 import {
@@ -19,6 +24,21 @@ describe("credits", () => {
   test("available never goes below zero", () => {
     expect(availableMilli("1000", "300")).toBe("700");
     expect(availableMilli("100", "300")).toBe("0");
+  });
+  test("formats nano-USD with adaptive precision", () => {
+    expect(formatUsdFromNanos("0", "en-US")).toBe("$0.00");
+    expect(formatUsdFromNanos("38100000", "en-US")).toBe("$0.0381");
+    expect(formatUsdFromNanos("115500000", "en-US")).toBe("$0.1155");
+    expect(formatUsdFromNanos("12000", "en-US")).toBe("$0.000012");
+    expect(formatUsdFromNanos("12500000000", "en-US")).toBe("$12.50");
+    expect(formatUsdFromNanos("-38100000", "en-US")).toBe("−$0.0381");
+    expect(formatUsdFromNanos("38100000", "en-US", { signed: true })).toBe(
+      "+$0.0381",
+    );
+  });
+  test("formats raw units with locale grouping", () => {
+    expect(formatRawUnits("38100000", "en-US")).toBe("38,100,000");
+    expect(formatRawUnits(5715, "en-US")).toBe("5,715");
   });
 });
 
