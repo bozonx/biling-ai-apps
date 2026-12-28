@@ -42,7 +42,6 @@ describe("admin modals and entity mappings", () => {
       "requires",
       "defaultModelId",
       "defaultHoldTtlSec",
-      "status",
     ]);
     expect(adminEditFieldDefinitions.aiModel).toEqual([
       "kind",

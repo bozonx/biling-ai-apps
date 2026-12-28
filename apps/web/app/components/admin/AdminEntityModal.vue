@@ -277,6 +277,15 @@ function isMultiselected(field: string, val: string): boolean {
   return (values[field] as string[]).includes(val);
 }
 
+const resolvedProductId = computed(() =>
+  String(
+    values.productId ||
+      props.initialData?.productId ||
+      props.scope?.productId ||
+      "",
+  ),
+);
+
 const visibleFields = computed(() => {
   const locked =
     props.mode === "create" && props.lockedFields.length
@@ -567,7 +576,15 @@ function handleClose() {
             />
           </template>
 
-          <!-- 5. JSON Control -->
+          <!-- 5. Requirements Control -->
+          <template v-else-if="field === 'requires'">
+            <AdminRequirementsEditor
+              v-model="values[field]"
+              :product-id="resolvedProductId"
+            />
+          </template>
+
+          <!-- 6. JSON Control -->
           <template
             v-else-if="getFieldConfig(action, field).control === 'json'"
           >

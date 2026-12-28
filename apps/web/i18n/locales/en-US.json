@@ -384,6 +384,17 @@
     "insertTemplate": "Insert template",
     "selectAll": "Select all",
     "clearAll": "Clear all",
+    "requirementsEditor": {
+      "visualMode": "Visual",
+      "jsonMode": "JSON",
+      "add": "Add requirement",
+      "empty": "No requirements set — accessible to all product plans",
+      "noEntitlements": "This product has no entitlements yet. Create them in Limits or switch to JSON.",
+      "invalidJsonSwitchHint": "Current JSON is invalid. Fix it in the JSON tab to use the visual editor.",
+      "operatorExact": "Exact match",
+      "operatorAtLeast": "At least this value",
+      "unknownKey": "Unknown key"
+    },
     "enums": {
       "active": "Active",
       "inactive": "Inactive",

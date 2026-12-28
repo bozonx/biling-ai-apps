@@ -208,13 +208,7 @@ export const adminSectionColumns: Record<string, string[]> = {
 export const adminEditFieldDefinitions: Record<string, string[]> = {
   product: ["name", "status"],
   plan: ["name", "kind", "productScope", "visibility", "sortOrder"],
-  feature: [
-    "pricing",
-    "requires",
-    "defaultModelId",
-    "defaultHoldTtlSec",
-    "status",
-  ],
+  feature: ["pricing", "requires", "defaultModelId", "defaultHoldTtlSec"],
   creditPack: ["creditsMilli", "validityDays", "visibility", "display"],
   quotaKey: ["unit", "overPolicy"],
   webhookEndpoint: ["url", "events", "status"],

@@ -157,7 +157,7 @@ async function onSubmit() {
         ? t('admin.routes.editAssignedProductTitle')
         : t('admin.routes.assignProductTitle')
     "
-    :ui="{ content: 'sm:max-w-md' }"
+    :ui="{ content: 'sm:max-w-lg' }"
   >
     <form class="space-y-4" @submit.prevent="onSubmit">
       <UAlert
@@ -200,11 +200,9 @@ async function onSubmit() {
           :label="t('admin.fields.requires')"
           :help="t('admin.routes.requiresHelp')"
         >
-          <UTextarea
+          <AdminRequirementsEditor
             v-model="requiresText"
-            :rows="4"
-            class="w-full font-mono text-xs"
-            placeholder='{ "modelTier": "pro" }'
+            :product-id="productId"
           />
         </UFormField>
 

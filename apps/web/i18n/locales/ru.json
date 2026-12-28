@@ -384,6 +384,17 @@
     "insertTemplate": "Вставить шаблон",
     "selectAll": "Выбрать все",
     "clearAll": "Снять все",
+    "requirementsEditor": {
+      "visualMode": "Визуально",
+      "jsonMode": "JSON",
+      "add": "Добавить требование",
+      "empty": "Требования не заданы — доступ открыт всем тарифам продукта",
+      "noEntitlements": "У продукта ещё нет entitlements. Создайте их в разделе лимитов или переключитесь на JSON.",
+      "invalidJsonSwitchHint": "Текущий JSON некорректен. Исправьте его во вкладке JSON, чтобы вернуться в визуальный режим.",
+      "operatorExact": "Точное совпадение",
+      "operatorAtLeast": "Не ниже указанного значения",
+      "unknownKey": "Неизвестный ключ"
+    },
     "enums": {
       "active": "Активен",
       "inactive": "Неактивен",
