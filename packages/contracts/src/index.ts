@@ -439,6 +439,30 @@ export const PRODUCT_WEBHOOK_EVENTS = [
 export const productWebhookEventSchema = z.enum(PRODUCT_WEBHOOK_EVENTS);
 export type ProductWebhookEvent = z.infer<typeof productWebhookEventSchema>;
 
+export const ALL_PRODUCT_WEBHOOK_EVENTS = [
+  ...PRODUCT_WEBHOOK_EVENTS,
+  "webhook.test",
+] as const;
+export const allProductWebhookEventSchema = z.enum(ALL_PRODUCT_WEBHOOK_EVENTS);
+export type AllProductWebhookEvent = z.infer<
+  typeof allProductWebhookEventSchema
+>;
+
+export const webhookEnvelopeSchema = z.object({
+  id: z.string().min(1),
+  type: allProductWebhookEventSchema,
+  productId: z.string().nullable(),
+  occurredAt: z.string(),
+  data: z.record(z.string(), z.unknown()),
+});
+export type WebhookEnvelope = z.infer<typeof webhookEnvelopeSchema>;
+
+export const WEBHOOK_SIGNATURE_HEADERS = {
+  id: "webhook-id",
+  timestamp: "webhook-timestamp",
+  signature: "webhook-signature",
+} as const;
+
 export const BYOK_MODES = ["auto", "byok", "platform"] as const;
 export const byokModeSchema = z.enum(BYOK_MODES);
 export type ByokMode = z.infer<typeof byokModeSchema>;

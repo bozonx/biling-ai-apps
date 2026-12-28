@@ -115,9 +115,15 @@ const isImmutablePublishedRow = (row: unknown): boolean => {
 };
 
 const hasBuiltInLifecycleActions = computed(() =>
-  ["keys", "versions", "rates", "markups", "prices", "tasks"].includes(
-    props.section,
-  ),
+  [
+    "keys",
+    "webhookEndpoints",
+    "versions",
+    "rates",
+    "markups",
+    "prices",
+    "tasks",
+  ].includes(props.section),
 );
 
 const hasRowActions = computed(
@@ -148,6 +154,14 @@ const endVersionEffectiveTo = ref("");
 
 const isRevokeKeyConfirmOpen = ref(false);
 const keyToRevoke = ref<Record<string, any> | null>(null);
+
+const isRotateWebhookConfirmOpen = ref(false);
+const webhookToRotate = ref<Record<string, any> | null>(null);
+const webhookFeedback = ref<{
+  color: "success" | "error";
+  title: string;
+  description?: string;
+} | null>(null);
 
 const isRevokeVersionConfirmOpen = ref(false);
 const versionToRevoke = ref<Record<string, any> | null>(null);
@@ -210,6 +224,52 @@ async function confirmEndVersion() {
 function openRevokeKeyConfirm(row: unknown) {
   keyToRevoke.value = (row as Record<string, any>) ?? null;
   isRevokeKeyConfirmOpen.value = true;
+}
+
+function openRotateWebhookConfirm(row: unknown) {
+  webhookToRotate.value = (row as Record<string, any>) ?? null;
+  isRotateWebhookConfirmOpen.value = true;
+}
+
+async function confirmRotateWebhook() {
+  if (!webhookToRotate.value?.id) return;
+  webhookFeedback.value = null;
+  const result = await admin.rotateWebhookSecret(webhookToRotate.value.id);
+  if (result) {
+    isRotateWebhookConfirmOpen.value = false;
+    webhookToRotate.value = null;
+  } else {
+    webhookFeedback.value = {
+      color: "error",
+      title: admin.error ? t(admin.error) : t("admin.failed"),
+    };
+  }
+}
+
+async function triggerTestWebhook(row: unknown) {
+  const r = row as Record<string, any>;
+  if (!r?.id) return;
+  webhookFeedback.value = null;
+  const result = await admin.sendTestWebhook(r.id);
+  if (!result) {
+    webhookFeedback.value = {
+      color: "error",
+      title: admin.error ? t(admin.error) : t("admin.failed"),
+    };
+    return;
+  }
+  if (result.status === "delivered") {
+    webhookFeedback.value = {
+      color: "success",
+      title: t("admin.lifecycle.testWebhookDelivered"),
+    };
+  } else {
+    webhookFeedback.value = {
+      color: "error",
+      title: t("admin.lifecycle.testWebhookFailed"),
+      description: result.lastError ?? undefined,
+    };
+  }
 }
 
 async function confirmRevokeKey() {
@@ -840,6 +900,29 @@ async function confirmDelete() {
                   {{ t("admin.lifecycle.revokeKey") }}
                 </UButton>
 
+                <!-- Webhook endpoint actions -->
+                <UButton
+                  v-if="section === 'webhookEndpoints'"
+                  color="neutral"
+                  variant="soft"
+                  size="xs"
+                  icon="i-lucide-send"
+                  :title="t('admin.lifecycle.sendTestWebhook')"
+                  :loading="admin.busy"
+                  @click="triggerTestWebhook(row)"
+                >
+                  {{ t("admin.lifecycle.sendTestWebhook") }}
+                </UButton>
+                <UButton
+                  v-if="section === 'webhookEndpoints'"
+                  color="warning"
+                  variant="ghost"
+                  size="xs"
+                  icon="i-lucide-refresh-cw"
+                  :title="t('admin.lifecycle.rotateWebhookSecret')"
+                  @click="openRotateWebhookConfirm(row)"
+                />
+
                 <!-- Resolve / Dismiss AdminTask -->
                 <UButton
                   v-if="section === 'tasks' && (row as any).status === 'open'"
@@ -999,6 +1082,34 @@ async function confirmDelete() {
     :confirm-text="t('admin.lifecycle.revokeKey')"
     :loading="admin.busy"
     @confirm="confirmRevokeKey"
+  />
+
+  <!-- Rotate Webhook Secret Confirmation -->
+  <AppConfirmModal
+    v-model:open="isRotateWebhookConfirmOpen"
+    :title="t('admin.lifecycle.rotateWebhookSecretTitle')"
+    :description="t('admin.lifecycle.rotateWebhookSecretDesc')"
+    color="warning"
+    icon="i-lucide-refresh-cw"
+    :confirm-text="t('admin.lifecycle.rotateWebhookSecret')"
+    :loading="admin.busy"
+    @confirm="confirmRotateWebhook"
+  />
+
+  <UAlert
+    v-if="section === 'webhookEndpoints' && webhookFeedback"
+    :color="webhookFeedback.color"
+    variant="subtle"
+    class="mt-3"
+    :title="webhookFeedback.title"
+    :description="webhookFeedback.description"
+    :icon="
+      webhookFeedback.color === 'success'
+        ? 'i-lucide-check-circle'
+        : 'i-lucide-alert-circle'
+    "
+    close
+    @update:open="webhookFeedback = null"
   />
 
   <!-- Revoke Plan Version Confirmation -->

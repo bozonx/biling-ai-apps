@@ -378,3 +378,10 @@ export class BillingClient {
     );
   }
 }
+
+export {
+  WebhookVerificationError,
+  signWebhookPayload,
+  verifyWebhookSignature,
+  type WebhookVerificationErrorCode,
+} from "./webhooks.js";

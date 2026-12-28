@@ -86,7 +86,15 @@ export const adminSectionColumns: Record<string, string[]> = {
     "validityDays",
     "visibility",
   ],
-  webhookEndpoints: ["id", "productId", "url", "events", "status", "createdAt"],
+  webhookEndpoints: [
+    "id",
+    "productId",
+    "url",
+    "keyHint",
+    "events",
+    "status",
+    "createdAt",
+  ],
   audit: [
     "createdAt",
     "actorIdentityId",

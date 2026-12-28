@@ -4,6 +4,7 @@ import { DevAccountController } from "./dev-account.js";
 import { Database } from "./database.js";
 import { WalletService } from "./wallet.js";
 import { ProviderCredentialsService } from "./provider-credentials.js";
+import { WebhookOutboxService } from "./webhooks.js";
 import { BillingController } from "./billing-controller.js";
 import { EstimateController } from "./estimate.js";
 import { Controller, Get, Module } from "@nestjs/common";
@@ -14,7 +15,13 @@ export class HealthController {
   }
 }
 @Module({
-  providers: [Database, WalletService, StaffAccess, ProviderCredentialsService],
+  providers: [
+    Database,
+    WalletService,
+    StaffAccess,
+    ProviderCredentialsService,
+    WebhookOutboxService,
+  ],
   controllers: [
     AdminController,
     HealthController,

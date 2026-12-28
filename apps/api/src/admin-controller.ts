@@ -25,11 +25,22 @@ import {
   providerCredentialConfigSchema,
   providerCredentialStatusSchema,
 } from "@billing/contracts";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Database } from "./database.js";
 import { StaffAccess } from "./staff.js";
 import { ProviderCredentialsService } from "./provider-credentials.js";
-import { CredentialsCryptoError, encryptSecret } from "./crypto.js";
+import {
+  CredentialsCryptoError,
+  encryptSecret,
+  makeKeyHint,
+} from "./crypto.js";
+import { validateWebhookUrl, WebhookUrlError } from "./webhook-ssrf.js";
+import {
+  generateWebhookSecret,
+  WEBHOOK_SECRET_ROTATION_GRACE_MS,
+  webhookAad,
+  WebhookOutboxService,
+} from "./webhooks.js";
 import { json } from "./json.js";
 import {
   buildAuditAfterSummary,
@@ -470,6 +481,9 @@ export class AdminController {
     @Optional()
     @Inject(ProviderCredentialsService)
     private readonly credentials?: ProviderCredentialsService,
+    @Optional()
+    @Inject(WebhookOutboxService)
+    private readonly webhooks?: WebhookOutboxService,
   ) {}
 
   private requireCredentialsService(): ProviderCredentialsService {
@@ -479,6 +493,203 @@ export class AdminController {
       });
     }
     return this.credentials;
+  }
+
+  private requireWebhooksService(): WebhookOutboxService {
+    if (!this.webhooks) {
+      throw new ServiceUnavailableException({
+        code: "WEBHOOKS_SERVICE_UNAVAILABLE",
+      });
+    }
+    return this.webhooks;
+  }
+
+  @Get("webhooks/deliveries")
+  async listWebhookDeliveries(
+    @Headers("authorization") auth: string | undefined,
+    @Query("productId") productId?: string,
+    @Query("endpointId") endpointId?: string,
+    @Query("status") status?: string,
+    @Query("limit") limitRaw?: string,
+  ) {
+    await this.staff.authorize(auth, false);
+    const statusParsed = status
+      ? z.enum(["pending", "delivered", "failed", "dead"]).safeParse(status)
+      : null;
+    if (
+      (productId && !id.safeParse(productId).success) ||
+      (endpointId && !id.safeParse(endpointId).success) ||
+      (statusParsed && !statusParsed.success)
+    ) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    const parsedLimit = limitRaw ? Number.parseInt(limitRaw, 10) : 50;
+    const take = Number.isFinite(parsedLimit)
+      ? Math.min(Math.max(parsedLimit, 1), 200)
+      : 50;
+
+    const where: Prisma.OutboxDeliveryWhereInput = {
+      ...(endpointId ? { endpointId } : {}),
+      ...(statusParsed?.success ? { status: statusParsed.data } : {}),
+      ...(productId ? { endpoint: { productId } } : {}),
+    };
+
+    const rows = await this.db.outboxDelivery.findMany({
+      where,
+      take,
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        eventId: true,
+        endpointId: true,
+        status: true,
+        attempts: true,
+        nextAttemptAt: true,
+        deliveredAt: true,
+        lastError: true,
+        createdAt: true,
+        event: {
+          select: {
+            id: true,
+            type: true,
+            productId: true,
+            createdAt: true,
+          },
+        },
+        endpoint: {
+          select: {
+            id: true,
+            url: true,
+            productId: true,
+            status: true,
+          },
+        },
+      },
+    });
+    return json(rows);
+  }
+
+  @Post("webhooks/:id/rotate-secret")
+  async rotateWebhookSecret(
+    @Headers("authorization") auth: string | undefined,
+    @Param("id") endpointId: string,
+  ) {
+    const actorIdentityId = await this.staff.authorize(auth, true);
+    if (!id.safeParse(endpointId).success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    return json(
+      await this.db.$transaction(async (tx) => {
+        const endpoint = await tx.productWebhookEndpoint.findUnique({
+          where: { id: endpointId },
+          select: {
+            id: true,
+            productId: true,
+            secretEncrypted: true,
+          },
+        });
+        if (!endpoint) {
+          throw new NotFoundException({ code: "WEBHOOK_ENDPOINT_NOT_FOUND" });
+        }
+        const secret = generateWebhookSecret();
+        let encrypted: { ciphertext: string; keyVersion: number };
+        try {
+          encrypted = encryptSecret(
+            secret,
+            webhookAad(endpoint.productId, endpoint.id),
+          );
+        } catch (error) {
+          if (error instanceof CredentialsCryptoError) {
+            throw new ServiceUnavailableException({ code: error.code });
+          }
+          throw error;
+        }
+        const keyHint = makeKeyHint(secret);
+        const previousSecretExpiresAt = new Date(
+          Date.now() + WEBHOOK_SECRET_ROTATION_GRACE_MS,
+        );
+        await tx.productWebhookEndpoint.update({
+          where: { id: endpoint.id },
+          data: {
+            previousSecretEncrypted: endpoint.secretEncrypted,
+            previousSecretExpiresAt,
+            secretEncrypted: encrypted.ciphertext,
+            keyVersion: encrypted.keyVersion,
+            keyHint,
+          },
+        });
+        await tx.adminAuditLog.create({
+          data: {
+            actorIdentityId,
+            action: "webhookEndpoint.rotateSecret",
+            targetType: "webhookEndpoint",
+            targetId: endpoint.id,
+            after: {
+              productId: endpoint.productId,
+              keyHint,
+              keyVersion: encrypted.keyVersion,
+              previousSecretExpiresAt: previousSecretExpiresAt.toISOString(),
+            },
+          },
+        });
+        return {
+          id: endpoint.id,
+          secret,
+          keyHint,
+          keyVersion: encrypted.keyVersion,
+          previousSecretExpiresAt,
+        };
+      }),
+    );
+  }
+
+  @Post("webhooks/:id/test")
+  async testWebhookEndpoint(
+    @Headers("authorization") auth: string | undefined,
+    @Param("id") endpointId: string,
+  ) {
+    const actorIdentityId = await this.staff.authorize(auth, true);
+    if (!id.safeParse(endpointId).success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    const result =
+      await this.requireWebhooksService().enqueueAndDeliverTest(endpointId);
+    await this.db.adminAuditLog.create({
+      data: {
+        actorIdentityId,
+        action: "webhookEndpoint.test",
+        targetType: "webhookEndpoint",
+        targetId: endpointId,
+        after: {
+          eventId: result.eventId,
+          deliveryId: result.deliveryId,
+          status: result.status,
+        },
+      },
+    });
+    return json(result);
+  }
+
+  @Post("webhooks/deliveries/:id/retry")
+  async retryWebhookDelivery(
+    @Headers("authorization") auth: string | undefined,
+    @Param("id") deliveryId: string,
+  ) {
+    const actorIdentityId = await this.staff.authorize(auth, true);
+    if (!id.safeParse(deliveryId).success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    await this.requireWebhooksService().retryDelivery(deliveryId);
+    await this.db.adminAuditLog.create({
+      data: {
+        actorIdentityId,
+        action: "webhookDelivery.retry",
+        targetType: "webhookDelivery",
+        targetId: deliveryId,
+        after: { status: "pending" },
+      },
+    });
+    return json({ id: deliveryId, status: "pending" });
   }
 
   @Get("products/:productId/provider-credentials")
@@ -1090,6 +1301,15 @@ export class AdminController {
             },
           },
         });
+        await this.webhooks?.enqueueEvent(tx, {
+          productId: grant.productId,
+          type: "entitlements.changed",
+          data: {
+            accountId,
+            source: "planGrant.create",
+            grantId: grant.id,
+          },
+        });
         return grant;
       }),
     );
@@ -1123,6 +1343,15 @@ export class AdminController {
             targetId: grantId,
             before: { status: existing.status },
             after: { status: "revoked" },
+          },
+        });
+        await this.webhooks?.enqueueEvent(tx, {
+          productId: existing.productId,
+          type: "entitlements.changed",
+          data: {
+            accountId,
+            source: "planGrant.revoke",
+            grantId,
           },
         });
         return updated;
@@ -1187,6 +1416,16 @@ export class AdminController {
             },
           },
         });
+        await this.webhooks?.enqueueEvent(tx, {
+          productId: override.productId,
+          type: "entitlements.changed",
+          data: {
+            accountId,
+            source: "entitlementOverride.create",
+            overrideId: override.id,
+            key: override.key,
+          },
+        });
         return override;
       }),
     );
@@ -1221,6 +1460,16 @@ export class AdminController {
             targetId: overrideId,
             before: { revokedAt: existing.revokedAt },
             after: { revokedAt: updated.revokedAt },
+          },
+        });
+        await this.webhooks?.enqueueEvent(tx, {
+          productId: existing.productId,
+          type: "entitlements.changed",
+          data: {
+            accountId,
+            source: "entitlementOverride.revoke",
+            overrideId,
+            key: existing.key,
           },
         });
         return updated;
@@ -1607,6 +1856,9 @@ export class AdminController {
           id: true,
           productId: true,
           url: true,
+          keyHint: true,
+          keyVersion: true,
+          previousSecretExpiresAt: true,
           events: true,
           status: true,
           createdAt: true,
@@ -2019,13 +2271,23 @@ export class AdminController {
           });
           break;
         case "webhookEndpoint": {
-          secret = `whsec_${randomBytes(24).toString("base64url")}`;
-          let encryptedSecret: string;
           try {
-            encryptedSecret = encryptSecret(
+            validateWebhookUrl(input.url);
+          } catch (error) {
+            if (error instanceof WebhookUrlError) {
+              throw new BadRequestException({ code: error.code });
+            }
+            throw error;
+          }
+          const events = [...new Set(input.events)];
+          const endpointId = randomUUID();
+          secret = generateWebhookSecret();
+          let encrypted: { ciphertext: string; keyVersion: number };
+          try {
+            encrypted = encryptSecret(
               secret,
-              `webhook:${input.productId}`,
-            ).ciphertext;
+              webhookAad(input.productId, endpointId),
+            );
           } catch (error) {
             if (error instanceof CredentialsCryptoError) {
               throw new ServiceUnavailableException({ code: error.code });
@@ -2034,10 +2296,13 @@ export class AdminController {
           }
           result = await tx.productWebhookEndpoint.create({
             data: {
+              id: endpointId,
               productId: input.productId,
               url: input.url,
-              events: input.events,
-              secretEncrypted: encryptedSecret,
+              events,
+              secretEncrypted: encrypted.ciphertext,
+              keyVersion: encrypted.keyVersion,
+              keyHint: makeKeyHint(secret),
             },
           });
           break;
@@ -2389,16 +2654,29 @@ export class AdminController {
             },
           });
           break;
-        case "updateWebhookEndpoint":
+        case "updateWebhookEndpoint": {
+          if (input.url !== undefined) {
+            try {
+              validateWebhookUrl(input.url);
+            } catch (error) {
+              if (error instanceof WebhookUrlError) {
+                throw new BadRequestException({ code: error.code });
+              }
+              throw error;
+            }
+          }
+          const events =
+            input.events !== undefined ? [...new Set(input.events)] : undefined;
           result = await tx.productWebhookEndpoint.update({
             where: { id: input.id },
             data: {
               ...(input.url !== undefined ? { url: input.url } : {}),
-              ...(input.events !== undefined ? { events: input.events } : {}),
+              ...(events !== undefined ? { events } : {}),
               ...(input.status !== undefined ? { status: input.status } : {}),
             },
           });
           break;
+        }
         case "updateAiModel": {
           const current = await tx.aiModel.findUnique({
             where: { id: input.id },
@@ -2658,11 +2936,20 @@ export class AdminController {
                   where: { id: targetId },
                 });
                 break;
-              case "webhookEndpoint":
+              case "webhookEndpoint": {
+                const deliveryCount = await tx.outboxDelivery.count({
+                  where: { endpointId: targetId },
+                });
+                if (deliveryCount > 0) {
+                  throw new ConflictException({
+                    code: "WEBHOOK_ENDPOINT_HAS_DELIVERIES",
+                  });
+                }
                 result = await tx.productWebhookEndpoint.delete({
                   where: { id: targetId },
                 });
                 break;
+              }
               default:
                 throw new BadRequestException({ code: "INVALID_TARGET" });
             }

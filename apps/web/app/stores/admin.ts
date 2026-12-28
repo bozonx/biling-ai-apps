@@ -1,3 +1,4 @@
+import { errorMessageKey } from "~/utils/api-error";
 import { defineStore } from "pinia";
 import { EMPTY_SELECT_VALUE } from "~/utils/admin-field-config";
 
@@ -556,6 +557,98 @@ export const useAdminStore = defineStore("admin", () => {
     });
   }
 
+  async function rotateWebhookSecret(endpointId: string) {
+    if (!token.value) return null;
+    busy.value = true;
+    error.value = "";
+    secret.value = "";
+    try {
+      const result = await $fetch<{
+        id: string;
+        secret: string;
+        keyHint: string;
+        keyVersion: number;
+        previousSecretExpiresAt: string;
+      }>(
+        `/api/v1/admin/webhooks/${encodeURIComponent(endpointId)}/rotate-secret`,
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token.value}` },
+        },
+      );
+      secret.value = result.secret;
+      await load();
+      return result;
+    } catch (e) {
+      error.value = errorMessageKey(e);
+      return null;
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  async function sendTestWebhook(endpointId: string) {
+    if (!token.value) return null;
+    busy.value = true;
+    error.value = "";
+    try {
+      return await $fetch<{
+        eventId: string;
+        deliveryId: string;
+        status: string;
+        lastError: string | null;
+      }>(`/api/v1/admin/webhooks/${encodeURIComponent(endpointId)}/test`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token.value}` },
+      });
+    } catch (e) {
+      error.value = errorMessageKey(e);
+      return null;
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  async function fetchWebhookDeliveries(filters?: {
+    productId?: string;
+    endpointId?: string;
+    status?: string;
+  }) {
+    if (!token.value) return [];
+    const params = new URLSearchParams();
+    if (filters?.productId) params.set("productId", filters.productId);
+    if (filters?.endpointId) params.set("endpointId", filters.endpointId);
+    if (filters?.status) params.set("status", filters.status);
+    const query = params.size > 0 ? `?${params}` : "";
+    return $fetch<Array<Record<string, unknown>>>(
+      `/api/v1/admin/webhooks/deliveries${query}`,
+      {
+        headers: { Authorization: `Bearer ${token.value}` },
+      },
+    );
+  }
+
+  async function retryWebhookDelivery(deliveryId: string) {
+    if (!token.value) return false;
+    busy.value = true;
+    error.value = "";
+    try {
+      await $fetch(
+        `/api/v1/admin/webhooks/deliveries/${encodeURIComponent(deliveryId)}/retry`,
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token.value}` },
+        },
+      );
+      return true;
+    } catch (e) {
+      error.value = errorMessageKey(e);
+      return false;
+    } finally {
+      busy.value = false;
+    }
+  }
+
   async function resolve(): Promise<void> {
     if (resolved.value) return;
     const stored = readStoredToken();
@@ -602,6 +695,10 @@ export const useAdminStore = defineStore("admin", () => {
     updateStaff,
     fetchAudit,
     fetchUsage,
+    rotateWebhookSecret,
+    sendTestWebhook,
+    fetchWebhookDeliveries,
+    retryWebhookDelivery,
     resolve,
   };
 });

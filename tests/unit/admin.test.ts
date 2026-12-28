@@ -304,3 +304,127 @@ test("clears defaultModelId when unassigning or disabling an AI model and blocks
     data: { defaultModelId: null },
   });
 });
+
+test("webhookEndpoint validates URL, deduplicates events, stores keyHint, blocks delete with deliveries, and rotates secret", async () => {
+  const { randomBytes } = await import("node:crypto");
+  const { decryptSecret } = await import("../../apps/api/src/crypto.js");
+  const origKey = process.env.CREDENTIALS_ENCRYPTION_KEY;
+  const origVersion = process.env.CREDENTIALS_ENCRYPTION_KEY_VERSION;
+  const origAllowLocal = process.env.WEBHOOK_ALLOW_INSECURE_LOCAL;
+  process.env.CREDENTIALS_ENCRYPTION_KEY = randomBytes(32).toString("hex");
+  process.env.CREDENTIALS_ENCRYPTION_KEY_VERSION = "1";
+  delete process.env.WEBHOOK_ALLOW_INSECURE_LOCAL;
+
+  try {
+    const productId = "019a85e0-1111-7111-8111-111111111111";
+    let storedEndpoint: Record<string, unknown> | null = null;
+    let deliveryCount = 0;
+
+    const tx = {
+      productWebhookEndpoint: {
+        create: async ({ data }: { data: Record<string, unknown> }) => {
+          storedEndpoint = { ...data };
+          return { id: data.id };
+        },
+        findUnique: async () => storedEndpoint,
+        update: async ({ data }: { data: Record<string, unknown> }) => {
+          storedEndpoint = { ...(storedEndpoint ?? {}), ...data };
+          return storedEndpoint;
+        },
+        delete: async () => storedEndpoint,
+      },
+      outboxDelivery: {
+        count: async () => deliveryCount,
+      },
+      adminAuditLog: { create: async () => ({}) },
+    };
+
+    const controller = new AdminController(
+      {
+        $transaction: async (fn: (value: unknown) => unknown) => fn(tx),
+      } as unknown as Database,
+      {} as WalletService,
+      { authorize: async () => "staff" } as unknown as StaffAccess,
+    );
+
+    // Rejects unsafe/SSRF URL
+    await expect(
+      controller.change("Bearer staff", {
+        action: "webhookEndpoint",
+        productId,
+        url: "http://127.0.0.1/hook",
+        events: ["entitlements.changed"],
+      }),
+    ).rejects.toThrow();
+
+    // Creates with deduplicated events, UUID-bound AAD, keyHint, keyVersion
+    const created = (await controller.change("Bearer staff", {
+      action: "webhookEndpoint",
+      productId,
+      url: "https://hooks.example.com/billing",
+      events: ["entitlements.changed", "entitlements.changed", "balance.low"],
+    })) as { id: string; secret: string };
+
+    expect(created.secret.startsWith("whsec_")).toBe(true);
+    expect(storedEndpoint).toBeTruthy();
+    expect(storedEndpoint!.events).toEqual([
+      "entitlements.changed",
+      "balance.low",
+    ]);
+    expect(storedEndpoint!.keyVersion).toBe(1);
+    expect(typeof storedEndpoint!.keyHint).toBe("string");
+    expect(
+      decryptSecret(
+        String(storedEndpoint!.secretEncrypted),
+        `webhook:${productId}:${created.id}`,
+      ),
+    ).toBe(created.secret);
+
+    // Blocks delete when deliveries exist
+    deliveryCount = 3;
+    await expect(
+      controller.change("Bearer staff", {
+        action: "delete",
+        target: "webhookEndpoint",
+        id: created.id,
+      }),
+    ).rejects.toThrow();
+
+    // Allows secret rotation and preserves previous encrypted secret with expiry
+    const rotated = (await controller.rotateWebhookSecret(
+      "Bearer staff",
+      created.id,
+    )) as {
+      id: string;
+      secret: string;
+      keyHint: string;
+      keyVersion: number;
+      previousSecretExpiresAt: string;
+    };
+    expect(rotated.secret.startsWith("whsec_")).toBe(true);
+    expect(rotated.secret).not.toBe(created.secret);
+    expect(storedEndpoint!.previousSecretEncrypted).toBeTruthy();
+    expect(storedEndpoint!.previousSecretExpiresAt).toBeInstanceOf(Date);
+    expect(
+      decryptSecret(
+        String(storedEndpoint!.secretEncrypted),
+        `webhook:${productId}:${created.id}`,
+      ),
+    ).toBe(rotated.secret);
+    expect(
+      decryptSecret(
+        String(storedEndpoint!.previousSecretEncrypted),
+        `webhook:${productId}:${created.id}`,
+      ),
+    ).toBe(created.secret);
+  } finally {
+    if (origKey === undefined) delete process.env.CREDENTIALS_ENCRYPTION_KEY;
+    else process.env.CREDENTIALS_ENCRYPTION_KEY = origKey;
+    if (origVersion === undefined)
+      delete process.env.CREDENTIALS_ENCRYPTION_KEY_VERSION;
+    else process.env.CREDENTIALS_ENCRYPTION_KEY_VERSION = origVersion;
+    if (origAllowLocal === undefined)
+      delete process.env.WEBHOOK_ALLOW_INSECURE_LOCAL;
+    else process.env.WEBHOOK_ALLOW_INSECURE_LOCAL = origAllowLocal;
+  }
+});
