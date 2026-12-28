@@ -144,7 +144,7 @@ test("normalizes DeepSeek cache hits and SSE merged usage", async () => {
     }).meters,
   ).toEqual({
     input_tokens: "40",
-    output_tokens: "12",
+    output_tokens: "16",
     cached_input_tokens: "10",
   });
 
@@ -341,6 +341,76 @@ test("executes Groq via OpenAI-compatible chat completions endpoint", async () =
   expect(result.usage.meters).toEqual({
     input_tokens: "9",
     output_tokens: "2",
+  });
+  expect(scope.isDone()).toBe(true);
+});
+
+test("streams Google Gemini SSE chunks and meters thoughtsTokenCount + cachedContentTokenCount", async () => {
+  const sseBody = [
+    `data: ${JSON.stringify({
+      candidates: [
+        {
+          content: { role: "model", parts: [{ text: "Hel" }] },
+          index: 0,
+        },
+      ],
+    })}\n\n`,
+    `data: ${JSON.stringify({
+      candidates: [
+        {
+          content: { role: "model", parts: [{ text: "lo!" }] },
+          finishReason: "STOP",
+          index: 0,
+        },
+      ],
+      usageMetadata: {
+        promptTokenCount: 25,
+        cachedContentTokenCount: 5,
+        candidatesTokenCount: 10,
+        thoughtsTokenCount: 7,
+        totalTokenCount: 42,
+      },
+    })}\n\n`,
+  ].join("");
+
+  const scope = nock("https://generativelanguage.googleapis.com")
+    .post(/\/v1beta\/models\/gemini-2\.5-flash:streamGenerateContent/)
+    .query(true)
+    .reply(200, sseBody, { "content-type": "text/event-stream" });
+
+  const captured: unknown[] = [];
+  const deltas: string[] = [];
+  const gen = streamLlm(
+    {
+      provider: "google",
+      model: "gemini-2.5-flash",
+      kind: "llm",
+      variant: "standard",
+    },
+    { messages: [{ role: "user", content: "Hi" }], maxOutputTokens: 50 },
+    { google: "test-google-key" },
+    fetch,
+    async (usage) => {
+      captured.push(usage);
+    },
+  );
+
+  let finalUsage;
+  while (true) {
+    const next = await gen.next();
+    if (next.done) {
+      finalUsage = next.value;
+      break;
+    }
+    if (next.value.type === "text-delta") deltas.push(next.value.text);
+  }
+
+  expect(deltas.join("")).toBe("Hello!");
+  expect(captured).toHaveLength(1);
+  expect(finalUsage?.meters).toEqual({
+    input_tokens: "20",
+    cached_input_tokens: "5",
+    output_tokens: "17",
   });
   expect(scope.isDone()).toBe(true);
 });

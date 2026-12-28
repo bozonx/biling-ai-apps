@@ -154,9 +154,17 @@ export const useAdminStore = defineStore("admin", () => {
           "defaultHoldTtlSec",
           "lateCommitWindowSec",
           "validityDays",
+          "contextWindowTokens",
+          "maxOutputTokens",
         ].includes(field)
           ? Number(val)
-          : ["isActive", "keepOnReadOnly"].includes(field)
+          : [
+                "isActive",
+                "keepOnReadOnly",
+                "canUseImages",
+                "canUseTools",
+                "supportsReasoning",
+              ].includes(field)
             ? val === true || val === "true"
             : ["scopes", "productScope", "enumValues", "events"].includes(field)
               ? Array.isArray(val)
@@ -227,7 +235,15 @@ export const useAdminStore = defineStore("admin", () => {
         ) {
           continue;
         }
-        if (["isActive", "keepOnReadOnly"].includes(field)) {
+        if (
+          [
+            "isActive",
+            "keepOnReadOnly",
+            "canUseImages",
+            "canUseTools",
+            "supportsReasoning",
+          ].includes(field)
+        ) {
           body[field] = val === true || val === "true";
         } else if (
           [
@@ -236,6 +252,8 @@ export const useAdminStore = defineStore("admin", () => {
             "defaultHoldTtlSec",
             "lateCommitWindowSec",
             "validityDays",
+            "contextWindowTokens",
+            "maxOutputTokens",
           ].includes(field)
         ) {
           body[field] = Number(val);

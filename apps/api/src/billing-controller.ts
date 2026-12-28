@@ -212,6 +212,12 @@ export class BillingController {
         kind: aiModel.kind,
         status: aiModel.status,
         hasActivePrice: aiModel.priceVersions.length > 0,
+        displayName: aiModel.displayName,
+        contextWindowTokens: aiModel.contextWindowTokens,
+        maxOutputTokens: aiModel.maxOutputTokens,
+        canUseImages: aiModel.canUseImages,
+        canUseTools: aiModel.canUseTools,
+        supportsReasoning: aiModel.supportsReasoning,
       })),
       features: features.map((feature) => ({
         id: feature.id,

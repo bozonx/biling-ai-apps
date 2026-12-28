@@ -50,6 +50,12 @@ describe("admin modals and entity mappings", () => {
       "model",
       "variant",
       "status",
+      "displayName",
+      "contextWindowTokens",
+      "maxOutputTokens",
+      "canUseImages",
+      "canUseTools",
+      "supportsReasoning",
     ]);
     expect(adminEditFieldDefinitions.productAiModel).toEqual([
       "isActive",
@@ -85,6 +91,12 @@ describe("admin modals and entity mappings", () => {
       "model",
       "variant",
       "status",
+      "displayName",
+      "contextWindowTokens",
+      "maxOutputTokens",
+      "canUseImages",
+      "canUseTools",
+      "supportsReasoning",
     ]);
     expect(adminActionDefinitions.key).toEqual(["productId", "name", "scopes"]);
   });

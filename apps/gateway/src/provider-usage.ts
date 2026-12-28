@@ -81,7 +81,9 @@ export function tokenUsageToMetered(
     throw new Error("MISSING_PROVIDER_COST");
   const cached = Math.max(0, usage.cachedInputTokens);
   const input = Math.max(0, usage.inputTokens - cached);
-  const output = Math.max(0, usage.outputTokens);
+  const reasoning =
+    provider === "google" ? Math.max(0, usage.reasoningTokens ?? 0) : 0;
+  const output = Math.max(0, usage.outputTokens + reasoning);
   const meters: Record<string, string> = {
     input_tokens: String(input),
     output_tokens: String(output),

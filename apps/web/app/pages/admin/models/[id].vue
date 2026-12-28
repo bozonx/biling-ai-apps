@@ -306,6 +306,57 @@ async function onDeleteModel() {
               </UBadge>
             </div>
 
+            <div
+              v-if="
+                aiModel.displayName ||
+                aiModel.contextWindowTokens ||
+                aiModel.maxOutputTokens ||
+                aiModel.canUseImages ||
+                aiModel.canUseTools ||
+                aiModel.supportsReasoning
+              "
+              class="flex flex-wrap items-center gap-2 text-xs text-muted"
+            >
+              <span
+                v-if="aiModel.displayName"
+                class="font-medium text-highlighted"
+              >
+                {{ aiModel.displayName }}
+              </span>
+              <span v-if="aiModel.contextWindowTokens" class="font-mono">
+                {{ t("admin.fields.contextWindowTokens") }}:
+                {{ aiModel.contextWindowTokens }}
+              </span>
+              <span v-if="aiModel.maxOutputTokens" class="font-mono">
+                {{ t("admin.fields.maxOutputTokens") }}:
+                {{ aiModel.maxOutputTokens }}
+              </span>
+              <UBadge
+                v-if="aiModel.canUseImages"
+                color="neutral"
+                variant="subtle"
+                size="xs"
+              >
+                {{ t("admin.routes.capImages") }}
+              </UBadge>
+              <UBadge
+                v-if="aiModel.canUseTools"
+                color="neutral"
+                variant="subtle"
+                size="xs"
+              >
+                {{ t("admin.routes.capTools") }}
+              </UBadge>
+              <UBadge
+                v-if="aiModel.supportsReasoning"
+                color="neutral"
+                variant="subtle"
+                size="xs"
+              >
+                {{ t("admin.routes.capReasoning") }}
+              </UBadge>
+            </div>
+
             <div class="flex flex-col gap-1 text-xs text-muted">
               <div class="flex items-center gap-1.5 font-mono">
                 <span>ID:</span>

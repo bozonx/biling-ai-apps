@@ -212,6 +212,50 @@ function isModelGatewayExecutable(m: Record<string, any>): boolean {
                       {{ t(`admin.enums.aiModelStatus.${aiModel.status}`) }}
                     </UBadge>
                   </div>
+                  <div
+                    v-if="
+                      aiModel.displayName ||
+                      aiModel.contextWindowTokens ||
+                      aiModel.canUseImages ||
+                      aiModel.canUseTools ||
+                      aiModel.supportsReasoning
+                    "
+                    class="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11px] text-muted"
+                  >
+                    <span v-if="aiModel.displayName">{{
+                      aiModel.displayName
+                    }}</span>
+                    <span v-if="aiModel.contextWindowTokens" class="font-mono">
+                      {{ Math.round(aiModel.contextWindowTokens / 1000) }}k ctx
+                    </span>
+                    <UBadge
+                      v-if="aiModel.canUseImages"
+                      color="neutral"
+                      variant="subtle"
+                      size="xs"
+                      class="text-[10px]"
+                    >
+                      {{ t("admin.routes.capImages") }}
+                    </UBadge>
+                    <UBadge
+                      v-if="aiModel.canUseTools"
+                      color="neutral"
+                      variant="subtle"
+                      size="xs"
+                      class="text-[10px]"
+                    >
+                      {{ t("admin.routes.capTools") }}
+                    </UBadge>
+                    <UBadge
+                      v-if="aiModel.supportsReasoning"
+                      color="neutral"
+                      variant="subtle"
+                      size="xs"
+                      class="text-[10px]"
+                    >
+                      {{ t("admin.routes.capReasoning") }}
+                    </UBadge>
+                  </div>
                   <div class="text-[11px] text-muted font-mono">
                     ID: {{ aiModel.id.slice(0, 8) }}...
                   </div>

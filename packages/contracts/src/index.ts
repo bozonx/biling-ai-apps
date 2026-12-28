@@ -290,6 +290,12 @@ export const gatewayCatalogSchema = z.object({
       kind: aiModelKindSchema,
       status: aiModelStatusSchema,
       hasActivePrice: z.boolean(),
+      displayName: z.string().nullable().optional(),
+      contextWindowTokens: z.number().int().positive().nullable().optional(),
+      maxOutputTokens: z.number().int().positive().nullable().optional(),
+      canUseImages: z.boolean().default(false),
+      canUseTools: z.boolean().default(false),
+      supportsReasoning: z.boolean().default(false),
     }),
   ),
   features: z.array(

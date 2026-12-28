@@ -180,6 +180,12 @@ export function getFieldConfig(
   if (field === "validityDays") {
     return { control: "number", min: 1, step: 1, defaultValue: 365 };
   }
+  if (field === "contextWindowTokens" || field === "maxOutputTokens") {
+    return { control: "number", min: 1, step: 1 };
+  }
+  if (field === "displayName") {
+    return { control: "text", placeholder: "Gemini 2.5 Flash" };
+  }
   if (field === "display") {
     return {
       control: "json",
@@ -463,12 +469,26 @@ export function getFieldConfig(
     };
   }
 
-  if (field === "isActive" || field === "keepOnReadOnly") {
+  if (
+    [
+      "isActive",
+      "keepOnReadOnly",
+      "canUseImages",
+      "canUseTools",
+      "supportsReasoning",
+    ].includes(field)
+  ) {
     return {
       control: "select",
       enumKey: "boolean",
-      options:
-        field === "keepOnReadOnly" ? ["false", "true"] : ["true", "false"],
+      options: [
+        "keepOnReadOnly",
+        "canUseImages",
+        "canUseTools",
+        "supportsReasoning",
+      ].includes(field)
+        ? ["false", "true"]
+        : ["true", "false"],
     };
   }
 

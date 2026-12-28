@@ -73,6 +73,12 @@ const PER_MILLION = 1_000_000n;
 interface SeedRoute {
   provider: string;
   model: string;
+  displayName: string;
+  contextWindowTokens: number;
+  maxOutputTokens: number;
+  canUseImages: boolean;
+  canUseTools: boolean;
+  supportsReasoning: boolean;
   items: Array<{ meter: string; unitNanos: bigint }>;
 }
 
@@ -80,6 +86,12 @@ const LLM_ROUTES: SeedRoute[] = [
   {
     provider: "google",
     model: "gemini-2.5-flash",
+    displayName: "Gemini 2.5 Flash",
+    contextWindowTokens: 1_048_576,
+    maxOutputTokens: 65_536,
+    canUseImages: true,
+    canUseTools: true,
+    supportsReasoning: true,
     items: [
       { meter: "input_tokens", unitNanos: 300_000_000n },
       { meter: "cached_input_tokens", unitNanos: 75_000_000n },
@@ -89,6 +101,12 @@ const LLM_ROUTES: SeedRoute[] = [
   {
     provider: "openrouter",
     model: "openai/gpt-4o-mini",
+    displayName: "GPT-4o mini (OpenRouter)",
+    contextWindowTokens: 128_000,
+    maxOutputTokens: 16_384,
+    canUseImages: true,
+    canUseTools: true,
+    supportsReasoning: false,
     items: [
       { meter: "input_tokens", unitNanos: 150_000_000n },
       { meter: "cached_input_tokens", unitNanos: 75_000_000n },
@@ -98,6 +116,12 @@ const LLM_ROUTES: SeedRoute[] = [
   {
     provider: "openrouter",
     model: "openai/gpt-4.1-mini",
+    displayName: "GPT-4.1 mini (OpenRouter)",
+    contextWindowTokens: 1_047_576,
+    maxOutputTokens: 32_768,
+    canUseImages: true,
+    canUseTools: true,
+    supportsReasoning: false,
     items: [
       { meter: "input_tokens", unitNanos: 400_000_000n },
       { meter: "cached_input_tokens", unitNanos: 100_000_000n },
@@ -107,6 +131,12 @@ const LLM_ROUTES: SeedRoute[] = [
   {
     provider: "deepseek",
     model: "deepseek-chat",
+    displayName: "DeepSeek Chat",
+    contextWindowTokens: 128_000,
+    maxOutputTokens: 8_192,
+    canUseImages: false,
+    canUseTools: true,
+    supportsReasoning: false,
     items: [
       { meter: "input_tokens", unitNanos: 270_000_000n },
       { meter: "cached_input_tokens", unitNanos: 70_000_000n },
@@ -116,6 +146,12 @@ const LLM_ROUTES: SeedRoute[] = [
   {
     provider: "deepseek",
     model: "deepseek-reasoner",
+    displayName: "DeepSeek Reasoner",
+    contextWindowTokens: 128_000,
+    maxOutputTokens: 64_000,
+    canUseImages: false,
+    canUseTools: true,
+    supportsReasoning: true,
     items: [
       { meter: "input_tokens", unitNanos: 550_000_000n },
       { meter: "cached_input_tokens", unitNanos: 140_000_000n },
@@ -125,6 +161,12 @@ const LLM_ROUTES: SeedRoute[] = [
   {
     provider: "openai",
     model: "gpt-4o-mini",
+    displayName: "GPT-4o mini",
+    contextWindowTokens: 128_000,
+    maxOutputTokens: 16_384,
+    canUseImages: true,
+    canUseTools: true,
+    supportsReasoning: false,
     items: [
       { meter: "input_tokens", unitNanos: 150_000_000n },
       { meter: "cached_input_tokens", unitNanos: 75_000_000n },
@@ -134,6 +176,12 @@ const LLM_ROUTES: SeedRoute[] = [
   {
     provider: "anthropic",
     model: "claude-sonnet-4-20250514",
+    displayName: "Claude Sonnet 4",
+    contextWindowTokens: 200_000,
+    maxOutputTokens: 64_000,
+    canUseImages: true,
+    canUseTools: true,
+    supportsReasoning: true,
     items: [
       { meter: "input_tokens", unitNanos: 3_000_000_000n },
       { meter: "cached_input_tokens", unitNanos: 300_000_000n },
@@ -190,8 +238,21 @@ async function seedModelRoutes() {
         model: spec.model,
         variant: "standard",
         kind: "llm",
+        displayName: spec.displayName,
+        contextWindowTokens: spec.contextWindowTokens,
+        maxOutputTokens: spec.maxOutputTokens,
+        canUseImages: spec.canUseImages,
+        canUseTools: spec.canUseTools,
+        supportsReasoning: spec.supportsReasoning,
       },
-      update: {},
+      update: {
+        displayName: spec.displayName,
+        contextWindowTokens: spec.contextWindowTokens,
+        maxOutputTokens: spec.maxOutputTokens,
+        canUseImages: spec.canUseImages,
+        canUseTools: spec.canUseTools,
+        supportsReasoning: spec.supportsReasoning,
+      },
     });
     seededRoutes.push({
       id: route.id,

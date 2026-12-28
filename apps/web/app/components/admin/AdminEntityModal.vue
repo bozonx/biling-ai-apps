@@ -92,7 +92,15 @@ function initValues() {
             : String(existing);
       } else if (config.control === "multiselect") {
         values[field] = Array.isArray(existing) ? [...existing] : [existing];
-      } else if (field === "isActive" || field === "keepOnReadOnly") {
+      } else if (
+        [
+          "isActive",
+          "keepOnReadOnly",
+          "canUseImages",
+          "canUseTools",
+          "supportsReasoning",
+        ].includes(field)
+      ) {
         values[field] = existing ? "true" : "false";
       } else if (field === "enumValues" || field === "events") {
         values[field] = Array.isArray(existing)
@@ -114,7 +122,9 @@ function initValues() {
         ? JSON.stringify(config.template, null, 2)
         : "";
     } else if (config.control === "number") {
-      values[field] = config.defaultValue ?? config.min ?? 1;
+      values[field] = isOptionalField(field)
+        ? (config.defaultValue ?? "")
+        : (config.defaultValue ?? config.min ?? 1);
     } else if (config.control === "select") {
       if (config.options && config.options.length > 0) {
         values[field] = config.options[0];
@@ -300,6 +310,9 @@ function isOptionalField(field: string): boolean {
     "defaultModelId",
     "defaultHoldTtlSec",
     "overPolicy",
+    "displayName",
+    "contextWindowTokens",
+    "maxOutputTokens",
   ].includes(field);
 }
 

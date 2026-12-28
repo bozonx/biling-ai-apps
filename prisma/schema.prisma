@@ -983,14 +983,20 @@ model UsageEventKey {
 
 /// variant: 'standard' | 'batch' | 'flex' | 'priority' | 'realtime' …
 model AiModel {
-  id        String        @id @default(uuid(7)) @db.Uuid
-  provider  String
-  model     String
-  variant   String        @default("standard")
-  kind      AiModelKind
-  status    AiModelStatus @default(active)
-  createdAt DateTime      @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime      @updatedAt @db.Timestamptz(3)
+  id                  String        @id @default(uuid(7)) @db.Uuid
+  provider            String
+  model               String
+  variant             String        @default("standard")
+  kind                AiModelKind
+  status              AiModelStatus @default(active)
+  displayName         String?
+  contextWindowTokens Int?
+  maxOutputTokens     Int?
+  canUseImages        Boolean       @default(false)
+  canUseTools         Boolean       @default(false)
+  supportsReasoning   Boolean       @default(false)
+  createdAt           DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime      @updatedAt @db.Timestamptz(3)
 
   priceVersions ModelPriceVersion[]
   features      ProductFeature[]

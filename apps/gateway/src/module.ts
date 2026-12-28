@@ -255,6 +255,14 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
           status: model.status,
           billing_model_id: model.id,
           configured: Boolean(keys[model.provider]),
+          display_name: model.displayName ?? null,
+          context_window_tokens: model.contextWindowTokens ?? null,
+          max_output_tokens: model.maxOutputTokens ?? null,
+          capabilities: {
+            images: model.canUseImages,
+            tools: model.canUseTools,
+            reasoning: model.supportsReasoning || model.variant === "reasoning",
+          },
         })),
     };
   }
@@ -925,18 +933,24 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     };
     req.raw.on("close", onClose);
 
-    reply.hijack();
     const corsOrigin =
       this.cfg.GATEWAY_CORS_ORIGIN ??
       (this.cfg.NODE_ENV !== "production" && this.cfg.DEV_ACCOUNT_ENABLED
         ? "*"
         : undefined);
-    reply.raw.writeHead(200, {
-      "Content-Type": "text/event-stream; charset=utf-8",
-      "Cache-Control": "no-cache, no-transform",
-      Connection: "keep-alive",
-      ...(corsOrigin ? { "Access-Control-Allow-Origin": corsOrigin } : {}),
-    });
+
+    let streamStarted = false;
+    const beginStreamResponse = () => {
+      if (streamStarted) return;
+      streamStarted = true;
+      reply.hijack();
+      reply.raw.writeHead(200, {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive",
+        ...(corsOrigin ? { "Access-Control-Allow-Origin": corsOrigin } : {}),
+      });
+    };
 
     const completionId = `chatcmpl-${randomUUID().replace(/-/g, "")}`;
     const created = Math.floor(Date.now() / 1000);
@@ -946,6 +960,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     let capturedUsage: MeteredUsagePayload | undefined;
 
     const writeChunk = (payload: unknown) => {
+      beginStreamResponse();
       if (!reply.raw.destroyed && !reply.raw.writableEnded) {
         reply.raw.write(formatSseChunk(payload));
       }
@@ -1123,6 +1138,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
           });
         }
       }
+      beginStreamResponse();
       if (!reply.raw.destroyed && !reply.raw.writableEnded) {
         reply.raw.write("data: [DONE]\n\n");
       }
@@ -1145,6 +1161,9 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
           )
           .catch(() => undefined);
         const mapped = this.mapByokProviderError(error);
+        if (!streamStarted) {
+          throw new HttpException({ code: mapped.code }, mapped.status);
+        }
         writeChunk({
           error: {
             message: mapped.code,
@@ -1187,19 +1206,34 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
             )
             .catch(() => undefined);
         }
+        if (!streamStarted) {
+          if (error instanceof ProviderRejected) {
+            const status =
+              error.status && error.status >= 400 && error.status < 600
+                ? error.status
+                : 503;
+            throw new HttpException(
+              { code: "PROVIDER_FAILED", message: error.message },
+              status,
+            );
+          }
+          throw new ServiceUnavailableException({ code: "PROVIDER_FAILED" });
+        }
         writeChunk({
           error: {
             message: "Provider request failed",
             code: "PROVIDER_FAILED",
           },
         });
+      } else if (!streamStarted) {
+        throw error;
       }
     } finally {
       req.raw.off("close", onClose);
       if (!isByok) {
         void this.outbox.flush().catch(() => undefined);
       }
-      if (!reply.raw.destroyed && !reply.raw.writableEnded) {
+      if (streamStarted && !reply.raw.destroyed && !reply.raw.writableEnded) {
         reply.raw.end();
       }
     }

@@ -73,6 +73,12 @@ const actionSchema = z.discriminatedUnion("action", [
     variant: name,
     kind: aiModelKindSchema,
     status: aiModelStatusSchema.optional(),
+    displayName: z.string().trim().max(120).nullable().optional(),
+    contextWindowTokens: z.number().int().positive().nullable().optional(),
+    maxOutputTokens: z.number().int().positive().nullable().optional(),
+    canUseImages: z.boolean().optional(),
+    canUseTools: z.boolean().optional(),
+    supportsReasoning: z.boolean().optional(),
   }),
   z.object({
     action: z.literal("productAiModel"),
@@ -395,6 +401,12 @@ const actionSchema = z.discriminatedUnion("action", [
     variant: name.optional(),
     kind: aiModelKindSchema.optional(),
     status: aiModelStatusSchema.optional(),
+    displayName: z.string().trim().max(120).nullable().optional(),
+    contextWindowTokens: z.number().int().positive().nullable().optional(),
+    maxOutputTokens: z.number().int().positive().nullable().optional(),
+    canUseImages: z.boolean().optional(),
+    canUseTools: z.boolean().optional(),
+    supportsReasoning: z.boolean().optional(),
   }),
   z.object({
     action: z.literal("updateProductAiModel"),
@@ -1666,6 +1678,24 @@ export class AdminController {
               variant: input.variant,
               kind: input.kind,
               ...(input.status ? { status: input.status } : {}),
+              ...(input.displayName !== undefined
+                ? { displayName: input.displayName || null }
+                : {}),
+              ...(input.contextWindowTokens !== undefined
+                ? { contextWindowTokens: input.contextWindowTokens }
+                : {}),
+              ...(input.maxOutputTokens !== undefined
+                ? { maxOutputTokens: input.maxOutputTokens }
+                : {}),
+              ...(input.canUseImages !== undefined
+                ? { canUseImages: input.canUseImages }
+                : {}),
+              ...(input.canUseTools !== undefined
+                ? { canUseTools: input.canUseTools }
+                : {}),
+              ...(input.supportsReasoning !== undefined
+                ? { supportsReasoning: input.supportsReasoning }
+                : {}),
             },
           });
           break;
@@ -2410,6 +2440,24 @@ export class AdminController {
               ...(input.variant ? { variant: input.variant } : {}),
               ...(input.kind ? { kind: input.kind } : {}),
               ...(input.status ? { status: input.status } : {}),
+              ...(input.displayName !== undefined
+                ? { displayName: input.displayName || null }
+                : {}),
+              ...(input.contextWindowTokens !== undefined
+                ? { contextWindowTokens: input.contextWindowTokens }
+                : {}),
+              ...(input.maxOutputTokens !== undefined
+                ? { maxOutputTokens: input.maxOutputTokens }
+                : {}),
+              ...(input.canUseImages !== undefined
+                ? { canUseImages: input.canUseImages }
+                : {}),
+              ...(input.canUseTools !== undefined
+                ? { canUseTools: input.canUseTools }
+                : {}),
+              ...(input.supportsReasoning !== undefined
+                ? { supportsReasoning: input.supportsReasoning }
+                : {}),
             },
           });
           if (input.status === "disabled") {
