@@ -271,7 +271,7 @@
         "features": "Функции",
         "plans": "Тарифы и пакеты",
         "models": "Модели ИИ и наценки",
-        "limits": "Лимиты и квоты",
+        "limits": "Функции и лимиты",
         "accounts": "Клиенты",
         "integrations": "Ключи и вебхуки",
         "settings": "Настройки продукта"
@@ -769,6 +769,13 @@
         "allKinds": "Все типы",
         "allProducts": "Все продукты",
         "reset": "Сбросить"
+      }
+    },
+    "limits": {
+      "tabs": {
+        "entitlements": "Права",
+        "quotas": "Квоты",
+        "policies": "Политики лимитов"
       }
     },
     "pricing": {

@@ -271,7 +271,7 @@
         "features": "Features",
         "plans": "Plans & Packs",
         "models": "AI Models & Markups",
-        "limits": "Limits & Quotas",
+        "limits": "Features & Limits",
         "accounts": "Customers",
         "integrations": "Keys & Webhooks",
         "settings": "Product Settings"
@@ -769,6 +769,13 @@
         "allKinds": "All kinds",
         "allProducts": "All products",
         "reset": "Reset"
+      }
+    },
+    "limits": {
+      "tabs": {
+        "entitlements": "Entitlements",
+        "quotas": "Quotas",
+        "policies": "Limit policies"
       }
     },
     "pricing": {
