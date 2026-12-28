@@ -1,6 +1,7 @@
 <script setup lang="ts">
 defineProps<{
   label: string;
+  value?: string | number;
   icon?: string;
   loading?: boolean;
   hint?: string;
@@ -31,7 +32,7 @@ const COLORS = {
       v-else
       class="mt-2 text-2xl font-semibold tabular-nums text-highlighted"
     >
-      <slot />
+      <slot>{{ value }}</slot>
     </div>
     <p v-if="hint || $slots.hint" class="mt-1 text-xs text-dimmed">
       <slot name="hint">{{ hint }}</slot>
