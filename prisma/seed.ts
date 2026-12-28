@@ -210,6 +210,13 @@ async function main() {
         "TyCo Dev Gateway Key",
       );
       const demoProductId = await seedDemoSandbox(seededRoutes);
+      await grantOnce(
+        tycoProductId,
+        TYCO_CREDIT_RATE_ID,
+        DEV_ACCOUNT_ID,
+        "seed:tyco:dev-account:initial-grant",
+        INITIAL_GRANT_MILLI,
+      );
       console.log(`DEV_PRODUCT_ID=${demoProductId}`);
       console.log(`DEV_ACCOUNT_ID=${DEV_ACCOUNT_ID}`);
       console.log(`BILLING_API_KEY=${TYCO_DEV_BILLING_API_KEY}`);
