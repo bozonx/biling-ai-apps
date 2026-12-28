@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const { t } = useI18n();
+const { t, locale } = useI18n();
 useHead({ title: () => t("nav.dashboard") });
 const auth = useAuthStore();
 const wallet = useWalletStore();
@@ -19,12 +19,52 @@ const selectedProduct = computed({
   },
 });
 
+const hasDebt = computed(
+  () => wallet.wallet != null && BigInt(wallet.wallet.debtMilli) > 0n,
+);
+
+const hasHeld = computed(
+  () => wallet.wallet != null && BigInt(wallet.wallet.heldMilli) > 0n,
+);
+
+const availableHint = computed(() => {
+  if (!wallet.wallet || !hasHeld.value) return undefined;
+  return t("wallet.availableWithHeld", {
+    balance: formatCredits(wallet.wallet.balanceMilli, locale.value),
+    held: formatCredits(wallet.wallet.heldMilli, locale.value),
+  });
+});
+
+const nextExpiringBucket = computed(() => {
+  const buckets = wallet.wallet?.buckets ?? [];
+  return buckets.find((b) => b.expiresAt != null) ?? null;
+});
+
 const entitlementEntries = computed(() =>
   Object.entries(wallet.entitlements?.entitlements ?? {}),
 );
 
+const hasPlanOrEntitlements = computed(
+  () =>
+    (wallet.entitlements?.planGrants?.length ?? 0) > 0 ||
+    entitlementEntries.value.length > 0,
+);
+
+function bucketPercent(remainingMilli: string, grantedMilli: string): number {
+  const granted = BigInt(grantedMilli);
+  if (granted <= 0n) return 0;
+  const remaining = BigInt(remainingMilli);
+  const pct = Number((remaining * 1000n) / granted) / 10;
+  return Math.min(100, Math.max(0, pct));
+}
+
 const columns = computed(() => [
   { key: "kind", label: t("operations.kind") },
+  {
+    key: "deltaMilli",
+    label: t("operations.amount"),
+    align: "right" as const,
+  },
   {
     key: "balanceAfterMilli",
     label: t("operations.balanceAfter"),
@@ -58,12 +98,29 @@ const columns = computed(() => [
             color="neutral"
             variant="outline"
             :label="t('common.refresh')"
-            :loading="wallet.walletLoading || wallet.operationsLoading"
+            :loading="
+              wallet.walletLoading ||
+              wallet.operationsLoading ||
+              wallet.dailyUsageLoading
+            "
             @click="wallet.refresh()"
           />
         </div>
       </template>
     </AppPageHeader>
+
+    <UAlert
+      v-if="hasDebt && wallet.wallet"
+      color="error"
+      variant="subtle"
+      icon="i-lucide-circle-alert"
+      :title="t('dashboard.debtAlertTitle')"
+      :description="
+        t('dashboard.debtAlertDescription', {
+          amount: formatCredits(wallet.wallet.debtMilli, locale),
+        })
+      "
+    />
 
     <AppErrorState
       v-if="wallet.walletError"
@@ -72,67 +129,105 @@ const columns = computed(() => [
       @retry="wallet.fetchWallet()"
     />
 
-    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       <AppStatCard
         :label="t('wallet.available')"
         icon="i-lucide-wallet"
         color="primary"
+        :hint="availableHint"
         :loading="!wallet.wallet && wallet.walletLoading"
       >
         <AppCredits :milli="wallet.available" />
       </AppStatCard>
+
       <AppStatCard
-        :label="t('wallet.balance')"
-        icon="i-lucide-coins"
-        :loading="!wallet.wallet && wallet.walletLoading"
+        :label="t('dashboard.spentInPeriod', { count: wallet.dailyUsageDays })"
+        icon="i-lucide-trending-down"
+        :loading="!wallet.dailyUsage && wallet.dailyUsageLoading"
       >
-        <AppCredits :milli="wallet.wallet?.balanceMilli" />
+        <AppCredits :milli="wallet.dailyUsage?.totalSpentMilli ?? '0'" />
       </AppStatCard>
+
       <AppStatCard
-        :label="t('wallet.held')"
-        icon="i-lucide-lock"
-        color="warning"
-        :hint="t('wallet.heldHint')"
+        :label="t('dashboard.nextExpiry')"
+        icon="i-lucide-clock"
+        :color="nextExpiringBucket ? 'warning' : undefined"
         :loading="!wallet.wallet && wallet.walletLoading"
       >
-        <AppCredits :milli="wallet.wallet?.heldMilli" />
-      </AppStatCard>
-      <AppStatCard
-        :label="t('wallet.debt')"
-        icon="i-lucide-circle-alert"
-        color="error"
-        :loading="!wallet.wallet && wallet.walletLoading"
-      >
-        <AppCredits :milli="wallet.wallet?.debtMilli" />
+        <template v-if="nextExpiringBucket">
+          <AppCredits :milli="nextExpiringBucket.remainingMilli" />
+        </template>
+        <span v-else class="text-base font-medium text-muted">
+          {{ t("dashboard.noExpiringBuckets") }}
+        </span>
+        <template v-if="nextExpiringBucket?.expiresAt" #hint>
+          {{ t("dashboard.expiresAt") }}
+          <AppDateTime :value="nextExpiringBucket.expiresAt" />
+        </template>
       </AppStatCard>
     </div>
 
+    <AppUsageBarChart
+      :points="wallet.dailyUsage?.points ?? []"
+      :total-spent-milli="wallet.dailyUsage?.totalSpentMilli ?? '0'"
+      :days="wallet.dailyUsageDays"
+      :loading="wallet.dailyUsageLoading"
+      @update:days="(days) => wallet.fetchDailyUsage(days)"
+    />
+
     <div
       v-if="wallet.wallet?.buckets?.length"
-      class="grid gap-6 lg:grid-cols-2"
+      class="grid gap-6"
+      :class="hasPlanOrEntitlements ? 'lg:grid-cols-2' : 'lg:grid-cols-1'"
     >
       <AppSection :title="t('dashboard.activeBuckets')">
         <div class="divide-y divide-default text-sm">
           <div
             v-for="bucket in wallet.wallet.buckets"
             :key="bucket.id"
-            class="flex items-center justify-between py-2.5"
+            class="space-y-2 py-3 first:pt-0 last:pb-0"
           >
-            <div class="flex items-center gap-2">
-              <UBadge color="neutral" variant="subtle" size="xs">
-                {{ bucket.kind }}
-              </UBadge>
-              <span v-if="bucket.expiresAt" class="text-xs text-muted">
-                {{ t("dashboard.expiresAt") }}
-                <AppDateTime :value="bucket.expiresAt" />
-              </span>
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <UBadge color="neutral" variant="subtle" size="xs">
+                  {{ bucketKindLabel(bucket.kind) }}
+                </UBadge>
+                <span v-if="bucket.expiresAt" class="text-xs text-muted">
+                  {{ t("dashboard.expiresAt") }}
+                  <AppDateTime :value="bucket.expiresAt" />
+                </span>
+                <span v-else class="text-xs text-muted">
+                  {{ t("dashboard.permanentBucket") }}
+                </span>
+              </div>
+              <div class="flex items-baseline gap-1 font-mono text-sm">
+                <AppCredits
+                  :milli="bucket.remainingMilli"
+                  class="font-medium text-highlighted"
+                />
+                <span class="text-xs text-muted">/</span>
+                <AppCredits
+                  :milli="bucket.grantedMilli"
+                  class="text-xs text-muted"
+                />
+              </div>
             </div>
-            <AppCredits :milli="bucket.remainingMilli" class="font-mono" />
+            <div class="h-1.5 w-full overflow-hidden rounded-full bg-elevated">
+              <div
+                class="h-full rounded-full bg-primary transition-all"
+                :style="{
+                  width: `${bucketPercent(bucket.remainingMilli, bucket.grantedMilli)}%`,
+                }"
+              />
+            </div>
           </div>
         </div>
       </AppSection>
 
-      <AppSection :title="t('dashboard.planAndEntitlements')">
+      <AppSection
+        v-if="hasPlanOrEntitlements"
+        :title="t('dashboard.planAndEntitlements')"
+      >
         <div
           v-if="wallet.entitlements?.planGrants?.length"
           class="flex flex-wrap gap-2 pb-3"
@@ -159,9 +254,6 @@ const columns = computed(() => [
             <span class="font-mono text-xs font-medium">{{ String(val) }}</span>
           </div>
         </div>
-        <p v-else class="text-sm text-muted">
-          {{ t("dashboard.noEntitlements") }}
-        </p>
       </AppSection>
     </div>
 
@@ -192,8 +284,11 @@ const columns = computed(() => [
           <template #cell-kind="{ row }">{{
             operationKindLabel(row.kind)
           }}</template>
+          <template #cell-deltaMilli="{ row }">
+            <AppCredits :milli="row.deltaMilli" signed class="font-medium" />
+          </template>
           <template #cell-balanceAfterMilli="{ row }">
-            <AppCredits :milli="row.balanceAfterMilli" />
+            <AppCredits :milli="row.balanceAfterMilli" class="text-muted" />
           </template>
           <template #cell-createdAt="{ row }"
             ><AppDateTime :value="row.createdAt"

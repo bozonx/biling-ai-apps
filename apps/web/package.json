@@ -10,21 +10,23 @@
     "test": "nuxt prepare && vitest run"
   },
   "dependencies": {
-    "nuxt": "catalog:",
-    "vue": "catalog:",
-    "@nuxt/ui": "catalog:",
-    "tailwindcss": "catalog:",
-    "pinia": "catalog:",
-    "@pinia/nuxt": "catalog:",
-    "@nuxtjs/i18n": "catalog:",
-    "@nuxt/icon": "catalog:",
     "@billing/contracts": "workspace:*",
+    "@nuxt/icon": "catalog:",
+    "@nuxt/ui": "catalog:",
+    "@nuxtjs/i18n": "catalog:",
+    "@pinia/nuxt": "catalog:",
+    "@unovis/ts": "catalog:",
+    "@unovis/vue": "catalog:",
+    "nuxt": "catalog:",
+    "pinia": "catalog:",
+    "tailwindcss": "catalog:",
+    "vue": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@nuxt/test-utils": "catalog:",
     "typescript": "catalog:",
-    "vue-tsc": "catalog:",
     "vitest": "catalog:",
-    "@nuxt/test-utils": "catalog:"
+    "vue-tsc": "catalog:"
   }
 }

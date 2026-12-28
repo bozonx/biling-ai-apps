@@ -57,20 +57,44 @@
     "recentOperations": "Recent operations",
     "activeBuckets": "Active credit buckets",
     "expiresAt": "expires",
+    "permanentBucket": "no expiry",
     "planAndEntitlements": "Plan & entitlements",
-    "noEntitlements": "No active entitlements for this product."
+    "noEntitlements": "No active entitlements for this product.",
+    "spentInPeriod": "Spent in {count}d",
+    "nextExpiry": "Next expiration",
+    "noExpiringBuckets": "No expiring credits",
+    "debtAlertTitle": "Outstanding debt",
+    "debtAlertDescription": "Current wallet debt: {amount} credits. Top up your balance to clear the debt.",
+    "chart": {
+      "title": "Daily credit usage",
+      "days": "{count}d",
+      "totalSpent": "Total spent",
+      "dailyAverage": "Daily average",
+      "empty": "No charges during the selected period.",
+      "operationsCount": "Operations: {count}"
+    }
   },
   "wallet": {
     "available": "Available",
+    "availableWithHeld": "Balance {balance} · held {held}",
     "balance": "Balance",
     "held": "Held",
     "heldHint": "Reserved for requests in progress",
-    "debt": "Debt"
+    "debt": "Debt",
+    "bucketKinds": {
+      "plan": "Plan",
+      "pack": "Pack",
+      "promo": "Promo",
+      "referral": "Referral",
+      "compensation": "Compensation",
+      "trial": "Trial"
+    }
   },
   "operations": {
     "title": "Operations",
     "description": "Balance change history",
     "kind": "Type",
+    "amount": "Amount",
     "balanceAfter": "Balance after",
     "debtAfter": "Debt after",
     "createdAt": "Date",

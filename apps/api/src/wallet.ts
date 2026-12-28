@@ -227,15 +227,74 @@ export class WalletService {
   }
 
   async history(accountId: string, productId: string, before?: string) {
-    return this.db.creditOperation.findMany({
+    const ops = await this.db.creditOperation.findMany({
       where: {
         accountId,
         productId,
         ...(before ? { walletSeq: { lt: BigInt(before) } } : {}),
       },
+      include: {
+        ledgerEntries: { select: { amountMilli: true } },
+      },
       orderBy: { walletSeq: "desc" },
       take: 50,
     });
+    return ops.map(({ ledgerEntries, ...op }) => ({
+      ...op,
+      deltaMilli: ledgerEntries.reduce((sum, e) => sum + e.amountMilli, 0n),
+    }));
+  }
+
+  async dailyUsage(accountId: string, productId: string, days = 30) {
+    const safeDays = Math.min(Math.max(Math.trunc(days), 1), 90);
+    const now = new Date();
+    const startUtc = new Date(
+      Date.UTC(
+        now.getUTCFullYear(),
+        now.getUTCMonth(),
+        now.getUTCDate() - (safeDays - 1),
+      ),
+    );
+    const entries = await this.db.creditLedgerEntry.findMany({
+      where: {
+        accountId,
+        productId,
+        createdAt: { gte: startUtc },
+        amountMilli: { lt: 0n },
+      },
+      select: {
+        operationId: true,
+        amountMilli: true,
+        createdAt: true,
+      },
+    });
+    const byDate = new Map<string, { spentMilli: bigint; ops: Set<string> }>();
+    for (let i = 0; i < safeDays; i++) {
+      const d = new Date(startUtc.getTime() + i * 86_400_000);
+      byDate.set(d.toISOString().slice(0, 10), {
+        spentMilli: 0n,
+        ops: new Set(),
+      });
+    }
+    let totalSpentMilli = 0n;
+    for (const entry of entries) {
+      const key = entry.createdAt.toISOString().slice(0, 10);
+      const bucket = byDate.get(key);
+      if (!bucket) continue;
+      const spent = -entry.amountMilli;
+      bucket.spentMilli += spent;
+      bucket.ops.add(entry.operationId);
+      totalSpentMilli += spent;
+    }
+    return {
+      days: safeDays,
+      totalSpentMilli,
+      points: Array.from(byDate.entries()).map(([date, data]) => ({
+        date,
+        spentMilli: data.spentMilli,
+        operationsCount: data.ops.size,
+      })),
+    };
   }
   async authorizeByok(
     productId: string,

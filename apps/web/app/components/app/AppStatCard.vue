@@ -33,6 +33,8 @@ const COLORS = {
     >
       <slot />
     </div>
-    <p v-if="hint" class="mt-1 text-xs text-dimmed">{{ hint }}</p>
+    <p v-if="hint || $slots.hint" class="mt-1 text-xs text-dimmed">
+      <slot name="hint">{{ hint }}</slot>
+    </p>
   </UCard>
 </template>

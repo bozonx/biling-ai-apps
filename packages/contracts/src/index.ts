@@ -6,6 +6,7 @@ export const healthSchema = z.object({
 export type Health = z.infer<typeof healthSchema>;
 
 const unsignedInteger = z.string().regex(/^(0|[1-9][0-9]{0,39})$/);
+const signedInteger = z.string().regex(/^-?(0|[1-9][0-9]{0,39})$/);
 export const estimateRequestSchema = z
   .object({
     costNanoUsd: unsignedInteger,
@@ -39,11 +40,25 @@ export const operationSchema = z.object({
   id: z.uuid(),
   kind: z.string(),
   walletSeq: unsignedInteger,
+  deltaMilli: signedInteger.optional(),
   balanceAfterMilli: unsignedInteger,
   debtAfterMilli: unsignedInteger,
   createdAt: z.iso.datetime(),
 });
 export const operationsSchema = z.array(operationSchema);
+
+export const dailyUsagePointSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  spentMilli: unsignedInteger,
+  operationsCount: z.number().int().nonnegative(),
+});
+export const dailyUsageSchema = z.object({
+  days: z.number().int().min(1).max(90),
+  totalSpentMilli: unsignedInteger,
+  points: z.array(dailyUsagePointSchema),
+});
+export type DailyUsagePoint = z.infer<typeof dailyUsagePointSchema>;
+export type DailyUsage = z.infer<typeof dailyUsageSchema>;
 
 export const accountProductWalletSchema = z.object({
   productId: z.uuid(),

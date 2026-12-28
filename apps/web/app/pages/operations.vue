@@ -8,6 +8,11 @@ const columns = computed(() => [
   { key: "walletSeq", label: "#", class: "w-16 text-dimmed" },
   { key: "kind", label: t("operations.kind") },
   {
+    key: "deltaMilli",
+    label: t("operations.amount"),
+    align: "right" as const,
+  },
+  {
     key: "balanceAfterMilli",
     label: t("operations.balanceAfter"),
     align: "right" as const,
@@ -62,8 +67,11 @@ const columns = computed(() => [
             operationKindLabel(row.kind)
           }}</UBadge>
         </template>
+        <template #cell-deltaMilli="{ row }">
+          <AppCredits :milli="row.deltaMilli" signed class="font-medium" />
+        </template>
         <template #cell-balanceAfterMilli="{ row }">
-          <AppCredits :milli="row.balanceAfterMilli" />
+          <AppCredits :milli="row.balanceAfterMilli" class="text-muted" />
         </template>
         <template #cell-debtAfterMilli="{ row }"
           ><AppCredits :milli="row.debtAfterMilli"

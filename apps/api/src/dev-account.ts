@@ -16,6 +16,7 @@ import { z } from "zod";
 import {
   accountContextSchema,
   accountProviderCredentialSummarySchema,
+  dailyUsageSchema,
   meEntitlementsSchema,
   operationsSchema,
   providerCredentialConfigSchema,
@@ -257,6 +258,30 @@ export class DevAccountController {
     }
     return usageSchema.parse(
       json(await this.wallets.usage(accountId, productId, cursor)),
+    );
+  }
+
+  @Get("usage/daily")
+  async dailyUsage(
+    @Query("productId") productIdQuery?: string,
+    @Query("days") daysQuery?: string,
+  ) {
+    const { accountId, productId: defaultProductId } = this.context();
+    const productId = this.resolveProductId(productIdQuery, defaultProductId);
+    let days = 30;
+    if (daysQuery !== undefined) {
+      const parsed = z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(90)
+        .safeParse(daysQuery);
+      if (!parsed.success)
+        throw new BadRequestException({ code: "INVALID_REQUEST" });
+      days = parsed.data;
+    }
+    return dailyUsageSchema.parse(
+      json(await this.wallets.dailyUsage(accountId, productId, days)),
     );
   }
 

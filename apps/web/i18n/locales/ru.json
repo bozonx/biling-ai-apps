@@ -57,20 +57,44 @@
     "recentOperations": "Последние операции",
     "activeBuckets": "Активные партии кредитов",
     "expiresAt": "истекает",
+    "permanentBucket": "бессрочно",
     "planAndEntitlements": "Тариф и права",
-    "noEntitlements": "Нет активных прав для этого продукта."
+    "noEntitlements": "Нет активных прав для этого продукта.",
+    "spentInPeriod": "Расход за {count} дн.",
+    "nextExpiry": "Ближайшее сгорание",
+    "noExpiringBuckets": "Нет сгорающих",
+    "debtAlertTitle": "Есть задолженность",
+    "debtAlertDescription": "Текущий долг по кошельку: {amount} кредитов. Пополните баланс, чтобы погасить задолженность.",
+    "chart": {
+      "title": "Расход кредитов по дням",
+      "days": "{count} дн.",
+      "totalSpent": "Потрачено за период",
+      "dailyAverage": "В среднем в день",
+      "empty": "За выбранный период списаний не было.",
+      "operationsCount": "Операций: {count}"
+    }
   },
   "wallet": {
     "available": "Доступно",
+    "availableWithHeld": "Баланс {balance} · в резерве {held}",
     "balance": "Баланс",
     "held": "В резерве",
     "heldHint": "Зарезервировано под выполняемые запросы",
-    "debt": "Долг"
+    "debt": "Долг",
+    "bucketKinds": {
+      "plan": "Тариф",
+      "pack": "Пакет",
+      "promo": "Промо",
+      "referral": "Реферальный",
+      "compensation": "Компенсация",
+      "trial": "Пробный"
+    }
   },
   "operations": {
     "title": "Операции",
     "description": "История изменений баланса",
     "kind": "Тип",
+    "amount": "Сумма",
     "balanceAfter": "Баланс после",
     "debtAfter": "Долг после",
     "createdAt": "Дата",

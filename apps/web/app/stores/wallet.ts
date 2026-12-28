@@ -1,8 +1,10 @@
 import { defineStore } from "pinia";
 import {
+  dailyUsageSchema,
   meEntitlementsSchema,
   operationsSchema,
   walletSchema,
+  type DailyUsage,
   type MeEntitlements,
   type Operation,
   type Wallet,
@@ -17,6 +19,10 @@ export const useWalletStore = defineStore("wallet", {
     walletError: null as unknown,
     entitlements: null as MeEntitlements | null,
     entitlementsLoading: false,
+    dailyUsage: null as DailyUsage | null,
+    dailyUsageDays: 30,
+    dailyUsageLoading: false,
+    dailyUsageError: null as unknown,
     operations: [] as Operation[],
     operationsLoading: false,
     operationsLoadingMore: false,
@@ -126,10 +132,33 @@ export const useWalletStore = defineStore("wallet", {
         if (version === auth.generation) this.operationsLoadingMore = false;
       }
     },
+    async fetchDailyUsage(days?: number) {
+      const targetDays = days ?? this.dailyUsageDays;
+      this.dailyUsageDays = targetDays;
+      const auth = useAuthStore();
+      const version = auth.generation;
+      this.dailyUsageLoading = true;
+      this.dailyUsageError = null;
+      try {
+        const productId = this.activeProductId;
+        const result = await useApi().get("/me/usage/daily", dailyUsageSchema, {
+          ...(productId ? { productId } : {}),
+          days: String(targetDays),
+        });
+        if (version !== auth.generation) return;
+        this.dailyUsage = result;
+      } catch (error) {
+        if (version !== auth.generation) return;
+        this.dailyUsageError = error;
+      } finally {
+        if (version === auth.generation) this.dailyUsageLoading = false;
+      }
+    },
     refresh() {
       return Promise.all([
         this.fetchWallet(),
         this.fetchEntitlements(),
+        this.fetchDailyUsage(),
         this.fetchOperations(),
       ]);
     },
