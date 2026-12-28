@@ -64,6 +64,15 @@ const activeVersion = computed(() => {
   })[0];
 });
 
+const addonRequiredBasePlan = computed(() => {
+  if (plan.value?.kind !== "addon") return null;
+  const ver = activeVersion.value ?? planVersions.value[0] ?? null;
+  const baseId = ver?.requiresBasePlanId;
+  if (!baseId) return null;
+  const list = (admin.catalog.plans ?? []) as Array<Record<string, any>>;
+  return list.find((p) => p.id === baseId) ?? null;
+});
+
 const hasPublishedVersions = computed(() =>
   planVersions.value.some((v) => Boolean(v.publishedAt)),
 );
@@ -555,6 +564,20 @@ async function confirmDelete() {
                 ? plan.productScope.length
                 : 0,
             })
+          "
+          class="mt-4"
+        />
+        <UAlert
+          v-else-if="plan.kind === 'addon'"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-puzzle"
+          :description="
+            addonRequiredBasePlan
+              ? t('admin.planDetail.addonHintSpecific', {
+                  plan: `${addonRequiredBasePlan.name} (${addonRequiredBasePlan.code})`,
+                })
+              : t('admin.planDetail.addonHintAny')
           "
           class="mt-4"
         />
@@ -1145,6 +1168,7 @@ async function confirmDelete() {
       <AdminPlanVersionModal
         v-model:open="isVersionModalOpen"
         :plan-id="plan.id"
+        :plan-kind="plan.kind"
         :product-scope="
           Array.isArray(plan.productScope) ? plan.productScope : []
         "

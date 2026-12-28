@@ -22,6 +22,7 @@ interface ProductVersionDraft {
 
 const props = defineProps<{
   planId: string;
+  planKind?: string;
   productScope: string[];
   nextVersion: number;
   editVersionId?: string | null;
@@ -40,9 +41,29 @@ const isSubmitting = ref(false);
 const formError = ref("");
 const publishImmediately = ref(false);
 
+const ANY_BASE_PLAN = "__any__";
 const creditGrantInterval = ref<"day" | "week" | "month" | "year">("month");
 const creditGrantIntervalCount = ref<number>(1);
+const requiresBasePlanId = ref<string>(ANY_BASE_PLAN);
 const drafts = reactive<Record<string, ProductVersionDraft>>({});
+
+const basePlanOptions = computed(() => {
+  const plans = (admin.catalog.plans ?? []) as Array<Record<string, any>>;
+  const matching = plans.filter(
+    (p) =>
+      p.kind === "base" &&
+      p.id !== props.planId &&
+      Array.isArray(p.productScope) &&
+      props.productScope.some((code) => p.productScope.includes(code)),
+  );
+  return [
+    { value: ANY_BASE_PLAN, label: t("admin.planDetail.anyBasePlan") },
+    ...matching.map((p) => ({
+      value: String(p.id),
+      label: `${p.name} (${p.code})`,
+    })),
+  ];
+});
 
 const intervalOptions = computed(() =>
   (["day", "week", "month", "year"] as const).map((val) => ({
@@ -118,6 +139,9 @@ function initForm() {
   creditGrantInterval.value =
     (src?.creditGrantInterval as "day" | "week" | "month" | "year") || "month";
   creditGrantIntervalCount.value = Number(src?.creditGrantIntervalCount) || 1;
+  requiresBasePlanId.value = src?.requiresBasePlanId
+    ? String(src.requiresBasePlanId)
+    : ANY_BASE_PLAN;
 
   const srcGrants = (src?.creditGrants ?? {}) as Record<string, unknown>;
   const srcTrialGrants = (src?.trialCreditGrants ?? {}) as Record<
@@ -351,6 +375,7 @@ async function onSubmit() {
             "entitlements",
             "creditGrantInterval",
             "creditGrantIntervalCount",
+            ...(props.planKind === "addon" ? ["requiresBasePlanId"] : []),
           ],
           {
             id: props.editVersionId,
@@ -360,6 +385,14 @@ async function onSubmit() {
             entitlements,
             creditGrantInterval: creditGrantInterval.value,
             creditGrantIntervalCount: intervalCount,
+            ...(props.planKind === "addon"
+              ? {
+                  requiresBasePlanId:
+                    requiresBasePlanId.value === ANY_BASE_PLAN
+                      ? null
+                      : requiresBasePlanId.value,
+                }
+              : {}),
           },
         )
       : await admin.executeAction(
@@ -373,6 +406,7 @@ async function onSubmit() {
             "entitlements",
             "creditGrantInterval",
             "creditGrantIntervalCount",
+            ...(props.planKind === "addon" ? ["requiresBasePlanId"] : []),
           ],
           {
             planId: props.planId,
@@ -383,6 +417,14 @@ async function onSubmit() {
             entitlements,
             creditGrantInterval: creditGrantInterval.value,
             creditGrantIntervalCount: intervalCount,
+            ...(props.planKind === "addon"
+              ? {
+                  requiresBasePlanId:
+                    requiresBasePlanId.value === ANY_BASE_PLAN
+                      ? null
+                      : requiresBasePlanId.value,
+                }
+              : {}),
           },
         );
 
@@ -454,6 +496,21 @@ async function onSubmit() {
           />
         </UFormField>
       </div>
+
+      <!-- Add-on base plan requirement -->
+      <UFormField
+        v-if="planKind === 'addon'"
+        :label="t('admin.planDetail.requiresBasePlan')"
+        :help="t('admin.planDetail.requiresBasePlanHelp')"
+      >
+        <USelect
+          v-model="requiresBasePlanId"
+          :items="basePlanOptions"
+          value-key="value"
+          label-key="label"
+          class="w-full"
+        />
+      </UFormField>
 
       <!-- Per-product configuration -->
       <div

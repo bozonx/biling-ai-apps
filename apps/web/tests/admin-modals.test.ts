@@ -79,8 +79,8 @@ describe("admin modals and entity mappings", () => {
     expect(adminActionDefinitions.plan).toEqual([
       "code",
       "name",
-      "productScope",
       "kind",
+      "productScope",
       "visibility",
       "sortOrder",
     ]);

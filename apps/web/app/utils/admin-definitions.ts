@@ -49,7 +49,7 @@ export const adminActionDefinitions: Record<string, string[]> = {
   quotaKey: ["productId", "key", "unit", "overPolicy"],
   webhookEndpoint: ["productId", "url", "events"],
   rate: ["productId", "version", "creditValueMicros"],
-  plan: ["code", "name", "productScope", "kind", "visibility", "sortOrder"],
+  plan: ["code", "name", "kind", "productScope", "visibility", "sortOrder"],
   version: [
     "planId",
     "version",

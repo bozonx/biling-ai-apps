@@ -162,6 +162,9 @@ export function getFieldConfig(
   if (["minChargeMilli", "max"].includes(field)) {
     return { control: "number", min: 0, step: 1 };
   }
+  if (field === "sortOrder") {
+    return { control: "number", min: 0, step: 1, defaultValue: 0 };
+  }
   if (field === "creditValueMicros") {
     return {
       control: "number",

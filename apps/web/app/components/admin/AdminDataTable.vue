@@ -625,6 +625,12 @@ async function confirmDelete() {
                       name="i-lucide-boxes"
                       class="size-3"
                     />
+                    <UIcon
+                      v-else-if="(row as any)[col] === 'addon'"
+                      name="i-lucide-puzzle"
+                      class="size-3"
+                    />
+                    <UIcon v-else name="i-lucide-layers" class="size-3" />
                     <span>{{ formatEnum((row as any)[col]) }}</span>
                   </UBadge>
                 </template>
@@ -993,7 +999,9 @@ async function confirmDelete() {
                     size="xs"
                     icon="i-lucide-send"
                     :title="t('admin.lifecycle.sendTestWebhook')"
-                    :disabled="(row as Record<string, any>)?.status !== 'active'"
+                    :disabled="
+                      (row as Record<string, any>)?.status !== 'active'
+                    "
                     :loading="admin.busy"
                     @click="triggerTestWebhook(row)"
                   >

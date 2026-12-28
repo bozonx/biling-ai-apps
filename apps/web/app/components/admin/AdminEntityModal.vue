@@ -173,6 +173,24 @@ watch(
         values.provider = availableProviders[0];
       }
     }
+    if (
+      props.action === "plan" &&
+      newKind &&
+      isOpen.value &&
+      props.scope?.productCode
+    ) {
+      if (newKind !== "bundle") {
+        values.productScope = [props.scope.productCode];
+      } else {
+        const current = Array.isArray(values.productScope)
+          ? [...values.productScope]
+          : [];
+        if (!current.includes(props.scope.productCode)) {
+          current.unshift(props.scope.productCode);
+        }
+        values.productScope = current;
+      }
+    }
   },
 );
 
@@ -222,7 +240,9 @@ function getSelectOptions(field: string): SelectOption[] {
       value: opt,
       label: te(`admin.enums.${config.enumKey}.${opt}`)
         ? t(`admin.enums.${config.enumKey}.${opt}`)
-        : opt,
+        : te(`admin.enums.${opt}`)
+          ? t(`admin.enums.${opt}`)
+          : opt,
     }));
   }
   if (config.options) {
@@ -244,7 +264,9 @@ function getMultiselectOptions(field: string): SelectOption[] {
       value: opt,
       label: te(`admin.enums.${config.enumKey}.${opt}`)
         ? t(`admin.enums.${config.enumKey}.${opt}`)
-        : opt,
+        : te(`admin.enums.${opt}`)
+          ? t(`admin.enums.${opt}`)
+          : opt,
     }));
   }
   return [];
@@ -300,6 +322,14 @@ const visibleFields = computed(() => {
       return false;
     }
     if (
+      props.action === "plan" &&
+      f === "productScope" &&
+      values.kind !== "bundle" &&
+      Boolean(props.scope?.productCode)
+    ) {
+      return false;
+    }
+    if (
       locked &&
       locked.has(f) &&
       values[f] !== undefined &&
@@ -322,6 +352,7 @@ function isOptionalField(field: string): boolean {
     "displayName",
     "contextWindowTokens",
     "maxOutputTokens",
+    "sortOrder",
   ].includes(field);
 }
 
@@ -338,6 +369,22 @@ async function onSubmit() {
   const submitValues: Record<string, any> = { ...values };
   if (props.action === "feature" && submitValues.pricing === "fixed") {
     submitValues.defaultModelId = "";
+  }
+  if (props.action === "plan") {
+    const scopeList = Array.isArray(submitValues.productScope)
+      ? submitValues.productScope
+      : [];
+    if (submitValues.kind === "bundle") {
+      if (scopeList.length < 2) {
+        formError.value = t("admin.plans.bundleMinProducts");
+        return;
+      }
+    } else if (props.scope?.productCode) {
+      submitValues.productScope = [props.scope.productCode];
+    } else if (scopeList.length !== 1) {
+      formError.value = t("admin.plans.singleProductRequired");
+      return;
+    }
   }
   for (const field of fields.value) {
     const config = getFieldConfig(props.action, field);
