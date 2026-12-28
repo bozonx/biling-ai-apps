@@ -3,7 +3,11 @@ import { priceUsage, type MeteredUsage } from "./metering.js";
 import { reserveLimits, closeLimits, consumeRequestLimits } from "./limits.js";
 import { accrueGrants } from "./accrual.js";
 import { effectiveEntitlements } from "./entitlements.js";
-import { satisfiesEntitlements } from "@billing/core";
+import {
+  allocateCredits,
+  applyCreditGrant,
+  satisfiesEntitlements,
+} from "@billing/core";
 import {
   BadRequestException,
   ConflictException,
@@ -15,7 +19,45 @@ import {
 } from "@nestjs/common";
 import { Database } from "./database.js";
 import type { Prisma } from "./generated/prisma/client.js";
-import { allocateCredits } from "@billing/core";
+
+function parseWelcomeGrant(
+  settings: unknown,
+): { creditsMilli: bigint; validityDays: number | null } | null {
+  if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
+    return null;
+  }
+  const raw = (settings as Record<string, unknown>).welcomeGrant;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+  const config = raw as Record<string, unknown>;
+  const rawCredits = config.creditsMilli;
+  let creditsMilli: bigint;
+  if (typeof rawCredits === "string" && /^[1-9][0-9]*$/.test(rawCredits)) {
+    creditsMilli = BigInt(rawCredits);
+  } else if (
+    typeof rawCredits === "number" &&
+    Number.isSafeInteger(rawCredits) &&
+    rawCredits > 0
+  ) {
+    creditsMilli = BigInt(rawCredits);
+  } else {
+    return null;
+  }
+  const rawValidityDays = config.validityDays;
+  let validityDays: number | null = null;
+  if (rawValidityDays !== undefined && rawValidityDays !== null) {
+    if (
+      typeof rawValidityDays !== "number" ||
+      !Number.isSafeInteger(rawValidityDays) ||
+      rawValidityDays <= 0
+    ) {
+      return null;
+    }
+    validityDays = rawValidityDays;
+  }
+  return { creditsMilli, validityDays };
+}
 
 type Transaction = Prisma.TransactionClient;
 const fail = (code: string): never => {
@@ -42,8 +84,139 @@ export class WalletService {
     });
     await this.ensureDefaultPlanGrant(tx, accountId, productId);
     await tx.$queryRaw`SELECT "accountId" FROM "CreditWallet" WHERE "accountId" = ${accountId}::uuid AND "productId" = ${productId}::uuid FOR UPDATE`;
+    await this.ensureWelcomeGrant(tx, accountId, productId);
     return tx.creditWallet.findUniqueOrThrow({
       where: { accountId_productId: { accountId, productId } },
+    });
+  }
+
+  private async ensureWelcomeGrant(
+    tx: Transaction,
+    accountId: string,
+    productId: string,
+  ) {
+    const [product, account] = await Promise.all([
+      tx.product.findUnique({
+        where: { id: productId },
+        select: { status: true, settings: true },
+      }),
+      tx.billingAccount.findUnique({
+        where: { id: accountId },
+        select: { status: true },
+      }),
+    ]);
+    if (
+      !product ||
+      product.status !== "active" ||
+      !account ||
+      account.status !== "active"
+    ) {
+      return;
+    }
+    const welcome = parseWelcomeGrant(product.settings);
+    if (!welcome) return;
+    const operationKey = `welcome:${accountId}`;
+    const existing = await tx.creditOperation.findUnique({
+      where: { productId_operationKey: { productId, operationKey } },
+      select: { id: true },
+    });
+    if (existing) return;
+    const now = new Date();
+    const rate = await tx.creditRateVersion.findFirst({
+      where: {
+        productId,
+        publishedAt: { not: null },
+        effectiveFrom: { lte: now },
+      },
+      orderBy: [{ effectiveFrom: "desc" }, { version: "desc" }],
+    });
+    if (!rate) return;
+    const wallet = await tx.creditWallet.findUniqueOrThrow({
+      where: { accountId_productId: { accountId, productId } },
+    });
+    const { repayment, available } = applyCreditGrant(
+      welcome.creditsMilli,
+      wallet.debtMilli,
+    );
+    if (available > 9223372036854775807n - wallet.balanceMilli) return;
+    const expiresAt =
+      welcome.validityDays !== null
+        ? new Date(now.getTime() + welcome.validityDays * 86_400_000)
+        : null;
+    const operation = await tx.creditOperation.create({
+      data: {
+        accountId,
+        productId,
+        kind: "grant",
+        operationKey,
+        walletSeq: wallet.lastOperationSeq + 1n,
+        balanceAfterMilli: wallet.balanceMilli + available,
+        debtAfterMilli: wallet.debtMilli - repayment,
+        meta: {
+          kind: "welcome",
+          creditsMilli: welcome.creditsMilli.toString(),
+          validityDays: welcome.validityDays,
+        },
+      },
+    });
+    const bucket = await tx.creditBucket.create({
+      data: {
+        accountId,
+        productId,
+        kind: "trial",
+        grantedMilli: welcome.creditsMilli,
+        remainingMilli: available,
+        expiresAt,
+        creditRateVersionId: rate.id,
+        sourceType: "promotion",
+        sourceId: operation.id,
+        operationId: operation.id,
+      },
+    });
+    await tx.creditLedgerEntry.create({
+      data: {
+        accountId,
+        productId,
+        operationId: operation.id,
+        bucketId: bucket.id,
+        amountMilli: welcome.creditsMilli,
+        reason: "promo",
+      },
+    });
+    if (repayment > 0n) {
+      await tx.creditLedgerEntry.createMany({
+        data: [
+          {
+            accountId,
+            productId,
+            operationId: operation.id,
+            bucketId: bucket.id,
+            amountMilli: -repayment,
+            reason: "debt_repayment",
+          },
+          {
+            accountId,
+            productId,
+            operationId: operation.id,
+            amountMilli: -repayment,
+            reason: "debt",
+          },
+        ],
+      });
+    }
+    const nextExpiryAt =
+      expiresAt && (!wallet.nextExpiryAt || expiresAt < wallet.nextExpiryAt)
+        ? expiresAt
+        : wallet.nextExpiryAt;
+    await tx.creditWallet.update({
+      where: { accountId_productId: { accountId, productId } },
+      data: {
+        balanceMilli: { increment: available },
+        debtMilli: { decrement: repayment },
+        lastOperationSeq: { increment: 1 },
+        version: { increment: 1 },
+        nextExpiryAt,
+      },
     });
   }
 
@@ -76,6 +249,14 @@ export class WalletService {
       select: { id: true },
     });
     if (existing) return;
+    await tx.$queryRaw`SELECT "id" FROM "BillingAccount" WHERE "id" = ${accountId}::uuid FOR UPDATE`;
+    const lockedExisting = await tx.planGrant.findUnique({
+      where: {
+        productId_idempotencyKey: { productId, idempotencyKey },
+      },
+      select: { id: true },
+    });
+    if (lockedExisting) return;
     const plan = await tx.plan.findUnique({
       where: { id: defaultPlanId },
       select: { id: true, productScope: true },
@@ -179,11 +360,10 @@ export class WalletService {
   }
 
   async entitlements(accountId: string, productId: string) {
-    return this.db.$transaction(
-      async (tx) =>
-        (await effectiveEntitlements(tx, accountId, productId)).values,
-      { isolationLevel: "RepeatableRead" },
-    );
+    return this.db.$transaction(async (tx) => {
+      await this.ensureDefaultPlanGrant(tx, accountId, productId);
+      return (await effectiveEntitlements(tx, accountId, productId)).values;
+    });
   }
 
   async maintainWallets() {
@@ -332,6 +512,7 @@ export class WalletService {
       });
       if (!access?.isActive || access.aiModel.status === "disabled")
         fail("MODEL_UNAVAILABLE");
+      await this.ensureDefaultPlanGrant(tx, input.accountId, productId);
       const rights = await effectiveEntitlements(
         tx,
         input.accountId,
@@ -601,6 +782,7 @@ export class WalletService {
       });
       if (!access?.isActive || access.aiModel.status === "disabled")
         fail("MODEL_UNAVAILABLE");
+      await this.lock(tx, input.accountId, productId);
       const rights = await effectiveEntitlements(
         tx,
         input.accountId,
@@ -637,6 +819,7 @@ export class WalletService {
           markupPolicyVersionId: snapshot.markup.id,
         },
         rights,
+        true,
       );
       return { hold, model: snapshot.model };
     });
@@ -678,8 +861,11 @@ export class WalletService {
       markupPolicyVersionId?: string;
     },
     precomputedRights?: Awaited<ReturnType<typeof effectiveEntitlements>>,
+    alreadyLocked = false,
   ) {
-    await this.lock(tx, input.accountId, productId);
+    if (!alreadyLocked) {
+      await this.lock(tx, input.accountId, productId);
+    }
     await this.expireBuckets(tx, input.accountId, productId);
     await accrueGrants(tx, input.accountId, productId);
     const wallet = await this.expireBuckets(tx, input.accountId, productId);

@@ -9,6 +9,12 @@ const TYCO_CREDIT_RATE_ID = "0193a000-0000-7000-8000-000000000003";
 const TYCO_LLM_FEATURE_ID = "0193a000-0000-7000-8000-000000000005";
 const TYCO_MARKUP_ID = "0193a000-0000-7000-8000-000000000006";
 const TYCO_STT_FEATURE_ID = "0193a000-0000-7000-8000-000000000007";
+const TYCO_PLAN_FREE_ID = "0193a000-0000-7000-8000-000000000031";
+const TYCO_PLAN_PRO_ID = "0193a000-0000-7000-8000-000000000032";
+const TYCO_OFFER_PRO_MONTHLY_ID = "0193a000-0000-7000-8000-000000000033";
+const TYCO_OFFER_PRO_YEARLY_ID = "0193a000-0000-7000-8000-000000000034";
+const TYCO_PACK_900_OFFER_ID = "0193a000-0000-7000-8000-000000000035";
+const TYCO_PACK_2500_OFFER_ID = "0193a000-0000-7000-8000-000000000036";
 
 // Fixed IDs for local dev admin & demo sandbox product (non-production only).
 const DEV_ACCOUNT_ID = "0193a000-0000-7000-8000-000000000002";
@@ -403,11 +409,14 @@ async function seedTycoProduct(
       id: TYCO_LLM_FEATURE_ID,
       productId,
       key: "llm.chat",
+      requires: { "ai.enabled": true },
       pricing: "metered",
       status: "active",
       defaultModelId: defaultLlmRoute?.id,
     },
-    update: {},
+    update: {
+      requires: { "ai.enabled": true },
+    },
   });
 
   await db.productFeature.upsert({
@@ -416,12 +425,242 @@ async function seedTycoProduct(
       id: TYCO_STT_FEATURE_ID,
       productId,
       key: "stt.live",
+      requires: { "ai.enabled": true, "stt.live": true },
       pricing: "metered",
       status: "active",
       defaultModelId: defaultSttRoute?.id,
     },
+    update: {
+      requires: { "ai.enabled": true, "stt.live": true },
+    },
+  });
+
+  const entitlementKeys = [
+    {
+      key: "ai.enabled",
+      type: "bool" as const,
+      merge: "or" as const,
+      enumValues: [],
+      description: "Access to cloud AI features",
+    },
+    {
+      key: "ai.model_tier",
+      type: "enum" as const,
+      merge: "max" as const,
+      enumValues: ["basic", "pro", "top"],
+      description: "Maximum AI model tier available to the account",
+    },
+    {
+      key: "stt.live",
+      type: "bool" as const,
+      merge: "or" as const,
+      enumValues: [],
+      description: "Access to live speech-to-text",
+    },
+    {
+      key: "byok.allowed",
+      type: "bool" as const,
+      merge: "or" as const,
+      enumValues: [],
+      description: "Allows using customer-supplied AI provider keys (BYOK)",
+    },
+    {
+      key: "sync.enabled",
+      type: "bool" as const,
+      merge: "or" as const,
+      enumValues: [],
+      description: "Access to cloud sync",
+    },
+  ];
+  for (const item of entitlementKeys) {
+    await db.productEntitlementKey.upsert({
+      where: { productId_key: { productId, key: item.key } },
+      create: { productId, ...item },
+      update: {
+        type: item.type,
+        merge: item.merge,
+        enumValues: item.enumValues,
+        description: item.description,
+      },
+    });
+  }
+
+  const freePlan = await db.plan.upsert({
+    where: { code: "tyco-free" },
+    create: {
+      id: TYCO_PLAN_FREE_ID,
+      code: "tyco-free",
+      name: "Free",
+      kind: "base",
+      visibility: "unlisted",
+      productScope: ["tyco"],
+      sortOrder: 0,
+    },
     update: {},
   });
+  await db.planVersion.upsert({
+    where: { planId_version: { planId: freePlan.id, version: 1 } },
+    create: {
+      planId: freePlan.id,
+      version: 1,
+      creditGrants: { tyco: 0 },
+      entitlements: {
+        tyco: {
+          "ai.enabled": true,
+          "ai.model_tier": "top",
+          "stt.live": true,
+          "byok.allowed": true,
+          "sync.enabled": false,
+        },
+      },
+      limits: {
+        tyco: [
+          {
+            scope: "account",
+            window: "minute",
+            meter: "requests",
+            max: "20",
+          },
+        ],
+      },
+      effectiveFrom: EFFECTIVE_FROM,
+      publishedAt: EFFECTIVE_FROM,
+    },
+    update: {},
+  });
+
+  await db.product.update({
+    where: { id: productId },
+    data: {
+      settings: {
+        defaultPlanId: freePlan.id,
+        welcomeGrant: {
+          creditsMilli: "100000", // 100 credits ($1.00 nominal)
+          validityDays: 90,
+        },
+      },
+    },
+  });
+
+  const proPlan = await db.plan.upsert({
+    where: { code: "tyco-pro" },
+    create: {
+      id: TYCO_PLAN_PRO_ID,
+      code: "tyco-pro",
+      name: "Pro",
+      kind: "base",
+      visibility: "public",
+      productScope: ["tyco"],
+      sortOrder: 1,
+    },
+    update: {},
+  });
+  const proVersion = await db.planVersion.upsert({
+    where: { planId_version: { planId: proPlan.id, version: 1 } },
+    create: {
+      planId: proPlan.id,
+      version: 1,
+      creditGrants: { tyco: 1_200_000 },
+      entitlements: {
+        tyco: {
+          "ai.enabled": true,
+          "ai.model_tier": "top",
+          "stt.live": true,
+          "byok.allowed": true,
+          "sync.enabled": true,
+        },
+      },
+      limits: {
+        tyco: [
+          {
+            scope: "account",
+            window: "minute",
+            meter: "requests",
+            max: "60",
+          },
+          {
+            scope: "account",
+            window: "day",
+            meter: "credits",
+            max: "300000",
+          },
+        ],
+      },
+      effectiveFrom: EFFECTIVE_FROM,
+      publishedAt: EFFECTIVE_FROM,
+    },
+    update: {},
+  });
+
+  const proOffers = [
+    {
+      id: TYCO_OFFER_PRO_MONTHLY_ID,
+      interval: "month" as const,
+      amountMicros: 9_000_000n,
+    },
+    {
+      id: TYCO_OFFER_PRO_YEARLY_ID,
+      interval: "year" as const,
+      amountMicros: 89_000_000n,
+    },
+  ];
+  for (const offer of proOffers) {
+    await db.offer.upsert({
+      where: { id: offer.id },
+      create: {
+        id: offer.id,
+        planVersionId: proVersion.id,
+        source: "manual",
+        interval: offer.interval,
+        amountMicros: offer.amountMicros,
+        currency: "USD",
+        isActive: true,
+      },
+      update: {},
+    });
+  }
+
+  const tycoPacks = [
+    {
+      code: "tyco-pack-900",
+      creditsMilli: 900_000n,
+      validityDays: 365,
+      offerId: TYCO_PACK_900_OFFER_ID,
+      amountMicros: 9_000_000n,
+    },
+    {
+      code: "tyco-pack-2500",
+      creditsMilli: 2_500_000n,
+      validityDays: 365,
+      offerId: TYCO_PACK_2500_OFFER_ID,
+      amountMicros: 22_000_000n,
+    },
+  ];
+  for (const pack of tycoPacks) {
+    const createdPack = await db.creditPack.upsert({
+      where: { productId_code: { productId, code: pack.code } },
+      create: {
+        productId,
+        code: pack.code,
+        creditsMilli: pack.creditsMilli,
+        validityDays: pack.validityDays,
+        visibility: "public",
+      },
+      update: {},
+    });
+    await db.creditPackOffer.upsert({
+      where: { id: pack.offerId },
+      create: {
+        id: pack.offerId,
+        creditPackId: createdPack.id,
+        source: "manual",
+        amountMicros: pack.amountMicros,
+        currency: "USD",
+        isActive: true,
+      },
+      update: {},
+    });
+  }
 
   return productId;
 }
