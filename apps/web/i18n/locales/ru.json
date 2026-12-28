@@ -303,7 +303,7 @@
     },
     "analytics": {
       "days": "{count} дн.",
-      "revenue": "Выручка",
+      "revenue": "Расчётная выручка",
       "cost": "Себестоимость",
       "margin": "Маржа",
       "credits": "Кредиты",

@@ -303,7 +303,7 @@
     },
     "analytics": {
       "days": "{count}d",
-      "revenue": "Revenue",
+      "revenue": "Estimated revenue",
       "cost": "Cost",
       "margin": "Margin",
       "credits": "Credits",
