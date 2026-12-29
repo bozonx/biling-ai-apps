@@ -1091,6 +1091,19 @@
       "addVersion": "Создать версию",
       "createVersionTitle": "Новая версия тарифа v{version}",
       "editVersionTitle": "Редактирование версии v{version}",
+      "accrualSchedule": "Периодичность начисления",
+      "accrualEveryOne": {
+        "day": "Каждый день",
+        "week": "Каждую неделю",
+        "month": "Каждый месяц",
+        "year": "Каждый год"
+      },
+      "accrualEveryN": {
+        "day": "Раз в {count} дн.",
+        "week": "Раз в {count} нед.",
+        "month": "Раз в {count} мес.",
+        "year": "Раз в {count} г."
+      },
       "creditsPerPeriod": "Кредиты за период",
       "creditsPerPeriodHelp": "Сколько кредитов начисляется за один интервал (оставьте пустым или 0, если без начисления).",
       "addonCreditsOnlyHint": "Дополнения начисляют кредиты и не переопределяют права и лимиты базового тарифа.",

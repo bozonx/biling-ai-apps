@@ -1091,6 +1091,19 @@
       "addVersion": "Create version",
       "createVersionTitle": "New plan version v{version}",
       "editVersionTitle": "Edit plan version v{version}",
+      "accrualSchedule": "Accrual schedule",
+      "accrualEveryOne": {
+        "day": "Every day",
+        "week": "Every week",
+        "month": "Every month",
+        "year": "Every year"
+      },
+      "accrualEveryN": {
+        "day": "Every {count} days",
+        "week": "Every {count} weeks",
+        "month": "Every {count} months",
+        "year": "Every {count} years"
+      },
       "creditsPerPeriod": "Credits per period",
       "creditsPerPeriodHelp": "Credits granted per accrual interval (leave empty or 0 for none).",
       "addonCreditsOnlyHint": "Add-ons grant credits and do not override base plan entitlements or limits.",

@@ -106,6 +106,35 @@ const boolOptions = computed(() => [
   { value: "false", label: t("admin.enums.false") },
 ]);
 
+const accrualSummary = computed(() => {
+  const n = Math.max(
+    1,
+    Math.min(120, Math.round(Number(creditGrantIntervalCount.value) || 1)),
+  );
+  if (n === 1) {
+    switch (creditGrantInterval.value) {
+      case "day":
+        return t("admin.planDetail.accrualEveryOne.day");
+      case "week":
+        return t("admin.planDetail.accrualEveryOne.week");
+      case "month":
+        return t("admin.planDetail.accrualEveryOne.month");
+      case "year":
+        return t("admin.planDetail.accrualEveryOne.year");
+    }
+  }
+  switch (creditGrantInterval.value) {
+    case "day":
+      return t("admin.planDetail.accrualEveryN.day", { count: n });
+    case "week":
+      return t("admin.planDetail.accrualEveryN.week", { count: n });
+    case "month":
+      return t("admin.planDetail.accrualEveryN.month", { count: n });
+    case "year":
+      return t("admin.planDetail.accrualEveryN.year", { count: n });
+  }
+});
+
 function findProductByCode(code: string): Record<string, any> | null {
   const list = (admin.catalog.products ?? []) as Array<Record<string, any>>;
   return list.find((p) => p.code === code) ?? null;
@@ -524,44 +553,54 @@ async function onSubmit() {
 <template>
   <AppModal v-model:open="isOpen" :title="modalTitle" size="xl">
     <form id="plan-version-form" class="space-y-5" @submit.prevent="onSubmit">
-      <!-- Accrual interval -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <UFormField>
-          <template #label>
-            <span class="inline-flex items-center gap-1.5">
-              <span>{{ t("admin.fields.creditGrantInterval") }}</span>
-              <CommonInfoTooltip
-                :text="t('admin.fieldHints.creditGrantInterval')"
-                wide
-              />
-            </span>
-          </template>
-          <USelect
-            v-model="creditGrantInterval"
-            :items="intervalOptions"
-            value-key="value"
-            label-key="label"
-            class="w-full"
-          />
-        </UFormField>
+      <!-- Accrual schedule -->
+      <div class="rounded-lg border border-default bg-muted/10 p-3.5 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-sm font-medium">
+            {{ t("admin.planDetail.accrualSchedule") }}
+          </span>
+          <UBadge color="primary" variant="subtle" size="sm">
+            {{ accrualSummary }}
+          </UBadge>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <UFormField>
+            <template #label>
+              <span class="inline-flex items-center gap-1.5">
+                <span>{{ t("admin.fields.creditGrantInterval") }}</span>
+                <CommonInfoTooltip
+                  :text="t('admin.fieldHints.creditGrantInterval')"
+                  wide
+                />
+              </span>
+            </template>
+            <USelect
+              v-model="creditGrantInterval"
+              :items="intervalOptions"
+              value-key="value"
+              label-key="label"
+              class="w-full"
+            />
+          </UFormField>
 
-        <UFormField>
-          <template #label>
-            <span class="inline-flex items-center gap-1.5">
-              <span>{{ t("admin.fields.creditGrantIntervalCount") }}</span>
-              <CommonInfoTooltip
-                :text="t('admin.fieldHints.creditGrantIntervalCount')"
-                wide
-              />
-            </span>
-          </template>
-          <AppNumberInput
-            v-model="creditGrantIntervalCount"
-            :min="1"
-            :max="120"
-            :step="1"
-          />
-        </UFormField>
+          <UFormField>
+            <template #label>
+              <span class="inline-flex items-center gap-1.5">
+                <span>{{ t("admin.fields.creditGrantIntervalCount") }}</span>
+                <CommonInfoTooltip
+                  :text="t('admin.fieldHints.creditGrantIntervalCount')"
+                  wide
+                />
+              </span>
+            </template>
+            <AppNumberInput
+              v-model="creditGrantIntervalCount"
+              :min="1"
+              :max="120"
+              :step="1"
+            />
+          </UFormField>
+        </div>
       </div>
 
       <!-- Add-on base plan requirement -->
@@ -661,7 +700,7 @@ async function onSubmit() {
                 </span>
                 <NuxtLink
                   v-if="findProductByCode(code)?.id"
-                  :to="`/admin/products/${findProductByCode(code)!.id}`"
+                  :to="`/admin/products/${findProductByCode(code)!.id}/entitlements`"
                   class="text-xs text-primary hover:underline inline-flex items-center gap-1"
                   @click="isOpen = false"
                 >
@@ -689,14 +728,36 @@ async function onSubmit() {
                       />
                     </span>
                   </template>
-                  <USelect
+                  <div
                     v-if="ek.type === 'bool'"
-                    v-model="drafts[code]!.knownEntitlements[ek.key]"
-                    :items="boolOptions"
-                    value-key="value"
-                    label-key="label"
-                    class="w-full"
-                  />
+                    class="grid grid-cols-3 rounded-md border border-default bg-muted/20 p-0.5 gap-0.5"
+                    role="radiogroup"
+                  >
+                    <button
+                      v-for="opt in boolOptions"
+                      :key="opt.value"
+                      type="button"
+                      role="radio"
+                      :aria-checked="
+                        drafts[code]!.knownEntitlements[ek.key] === opt.value
+                      "
+                      class="px-2 py-1.5 text-xs font-medium rounded transition-colors cursor-pointer"
+                      :class="
+                        drafts[code]!.knownEntitlements[ek.key] === opt.value
+                          ? opt.value === 'true'
+                            ? 'bg-success/15 text-success ring-1 ring-success/30'
+                            : opt.value === 'false'
+                              ? 'bg-error/15 text-error ring-1 ring-error/30'
+                              : 'bg-default text-highlighted shadow-xs ring-1 ring-default'
+                          : 'text-muted hover:text-default'
+                      "
+                      @click="
+                        drafts[code]!.knownEntitlements[ek.key] = opt.value
+                      "
+                    >
+                      {{ opt.label }}
+                    </button>
+                  </div>
                   <USelect
                     v-else-if="ek.type === 'enum'"
                     v-model="drafts[code]!.knownEntitlements[ek.key]"
