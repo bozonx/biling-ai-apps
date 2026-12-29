@@ -160,7 +160,6 @@ export class OidcJwtVerifier {
         headers: { accept: "application/json" },
       });
       if (!response.ok) {
-        this.userinfoEndpointCache.set(config.issuer, null);
         return null;
       }
       const data = (await response.json()) as Record<string, unknown>;

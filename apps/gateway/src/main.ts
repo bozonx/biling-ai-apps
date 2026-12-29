@@ -57,6 +57,14 @@ async function main() {
       rateLimitRedis.disconnect();
     });
   });
+  fastify.addHook("onRoute", (routeOptions) => {
+    if (routeOptions.url === "/api/v1/ws-ticket") {
+      routeOptions.config = {
+        ...routeOptions.config,
+        rateLimit: { max: 30, timeWindow: 60_000 },
+      };
+    }
+  });
   await fastify.register(rateLimit, {
     global: false,
     redis: rateLimitRedis,
@@ -68,14 +76,6 @@ async function main() {
       return req.ip;
     },
     errorResponseBuilder: () => ({ statusCode: 429, code: "RATE_LIMITED" }),
-  });
-  fastify.addHook("onRoute", (routeOptions) => {
-    if (routeOptions.url === "/api/v1/ws-ticket") {
-      routeOptions.config = {
-        ...routeOptions.config,
-        rateLimit: { max: 30, timeWindow: 60_000 },
-      };
-    }
   });
 
   const corsOrigin =

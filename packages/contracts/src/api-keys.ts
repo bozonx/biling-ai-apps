@@ -1,3 +1,5 @@
+export const API_KEYS_INVALIDATION_CHANNEL = "billing:api-keys:invalidate";
+
 export const API_KEY_PREFIXES = {
   product: "bill_prod_",
   pat: "bill_pat_",

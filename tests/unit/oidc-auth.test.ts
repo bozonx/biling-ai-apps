@@ -755,3 +755,133 @@ describe("logging redaction", () => {
     expect(source).toContain("req.headers['x-api-key']");
   });
 });
+
+describe("OIDC discovery caching and email verification enforcement", () => {
+  test("does not permanently cache transient discovery HTTP failure", async () => {
+    const prevFetch = globalThis.fetch;
+    let discoveryCalls = 0;
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/.well-known/openid-configuration")) {
+        discoveryCalls += 1;
+        if (discoveryCalls === 1) {
+          return new Response("unavailable", { status: 503 });
+        }
+        return new Response(
+          JSON.stringify({ userinfo_endpoint: "https://idp.example/userinfo" }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({ email: "ok@example.com", email_verified: true }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }) as typeof fetch;
+    try {
+      const verifier = new OidcJwtVerifier();
+      const cfg = {
+        issuer: "https://idp-transient.example",
+        audience: "billing-api",
+        jwksUrl: "https://idp-transient.example/jwks",
+      };
+      expect(await verifier.fetchUserInfo("tok", cfg)).toBeNull();
+      const recovered = await verifier.fetchUserInfo("tok", cfg);
+      expect(recovered).toEqual({
+        email: "ok@example.com",
+        emailVerified: true,
+      });
+      expect(discoveryCalls).toBe(2);
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  test("grants default PlanGrant only after email is verified and clears verification on email change", async () => {
+    let grantCalls = 0;
+    const account = {
+      id: "acc-1",
+      ownerIdentityId: "id-1",
+      personalOwnerId: "id-1",
+      status: "active" as "active" | "suspended" | "deleted",
+      email: "a@example.com" as string | null,
+      emailVerifiedAt: null as Date | null,
+    };
+    const binding = {
+      id: "bind-1",
+      identityId: "id-1",
+      issuer: "https://idp.example",
+      subject: "sub-verify",
+      deletedAt: null,
+      identity: {
+        id: "id-1",
+        deletedAt: null,
+        get personalAccount() {
+          return account;
+        },
+      },
+    };
+    const db = {
+      identityBinding: {
+        findUnique: async () => binding,
+      },
+      billingAccount: {
+        update: async (args: {
+          data: { email?: string | null; emailVerifiedAt?: Date | null };
+        }) => {
+          if (args.data.email !== undefined) account.email = args.data.email;
+          if (args.data.emailVerifiedAt !== undefined) {
+            account.emailVerifiedAt = args.data.emailVerifiedAt;
+          }
+          return account;
+        },
+      },
+    } as unknown as Database;
+    const wallets = {
+      ensureDefaultPlanGrantForAccount: async () => {
+        grantCalls += 1;
+      },
+      ensureDefaultPlanGrant: async () => {
+        grantCalls += 1;
+      },
+    } as unknown as WalletService;
+
+    const resolver = new IdentityResolverService(
+      db,
+      new OidcJwtVerifier(),
+      wallets,
+    );
+
+    // Unverified: no welcome grant
+    await resolver.resolveOrCreate({
+      issuer: "https://idp.example",
+      subject: "sub-verify",
+      email: "a@example.com",
+      emailVerified: false,
+      productId: "prod-1",
+    });
+    expect(grantCalls).toBe(0);
+    expect(account.emailVerifiedAt).toBeNull();
+
+    // Verified: sets emailVerifiedAt and triggers welcome grant
+    await resolver.resolveOrCreate({
+      issuer: "https://idp.example",
+      subject: "sub-verify",
+      email: "a@example.com",
+      emailVerified: true,
+      productId: "prod-1",
+    });
+    expect(grantCalls).toBe(1);
+    expect(account.emailVerifiedAt).toBeInstanceOf(Date);
+
+    // Email changed without verification: clears emailVerifiedAt and does not grant
+    await resolver.resolveOrCreate({
+      issuer: "https://idp.example",
+      subject: "sub-verify",
+      email: "b@example.com",
+      productId: "prod-1",
+    });
+    expect(account.email).toBe("b@example.com");
+    expect(account.emailVerifiedAt).toBeNull();
+    expect(grantCalls).toBe(1);
+  });
+});

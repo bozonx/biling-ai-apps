@@ -334,7 +334,10 @@ test("gateway enforces three-mode auth (User JWT, PAT, S2S), ignores spoofed acc
         results: { channels: [{ alternatives: [{ transcript: "hello" }] }] },
       });
 
-    const userJwt = await new SignJWT({ azp: "tyco-desktop" })
+    const userJwt = await new SignJWT({
+      azp: "tyco-desktop",
+      email_verified: true,
+    })
       .setProtectedHeader({ alg: "RS256", kid: "it-kid" })
       .setIssuer(issuer)
       .setAudience("billing-api")
@@ -342,6 +345,27 @@ test("gateway enforces three-mode auth (User JWT, PAT, S2S), ignores spoofed acc
       .setIssuedAt()
       .setExpirationTime("1h")
       .sign(keyPair.privateKey);
+
+    const unverifiedJwt = await new SignJWT({
+      azp: "tyco-desktop",
+      email_verified: false,
+    })
+      .setProtectedHeader({ alg: "RS256", kid: "it-kid" })
+      .setIssuer(issuer)
+      .setAudience("billing-api")
+      .setSubject("jwt-unverified-user")
+      .setIssuedAt()
+      .setExpirationTime("1h")
+      .sign(keyPair.privateKey);
+
+    // 0. Mode A rejects unverified email
+    const unverifiedRes = await fetch(`${gwUrl}/api/v1/models`, {
+      headers: { authorization: `Bearer ${unverifiedJwt}` },
+    });
+    expect(unverifiedRes.status).toBe(403);
+    expect(await unverifiedRes.json()).toMatchObject({
+      code: "EMAIL_NOT_VERIFIED",
+    });
 
     // 1. Mode A (User JWT) LLM & STT ignore spoofed x-billing-account-id
     const jwtLlmRes = await fetch(`${gwUrl}/api/v1/chat/completions`, {

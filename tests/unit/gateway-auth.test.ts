@@ -243,6 +243,47 @@ describe("GatewayAuthService", () => {
     });
   });
 
+  test("rejects unverified User JWT with EMAIL_NOT_VERIFIED and retries after verification", async () => {
+    let emailVerified = false;
+    const auth = new GatewayAuthService({
+      resolveIdentity: async () => ({
+        identityId: IDENTITY_ID,
+        accountId: ACCOUNT_ID,
+        status: "active" as const,
+        emailVerified,
+      }),
+      resolvePat: async () => {
+        throw new Error("unexpected");
+      },
+      resolveProductApiKey: async () => {
+        throw new Error("unexpected");
+      },
+      productByCode: async (code: string) => ({
+        productId: PRODUCT_ID,
+        code,
+        name: "TyCo",
+        status: "active",
+      }),
+    });
+    const jwt = await new SignJWT({ azp: "tyco-desktop" })
+      .setProtectedHeader({ alg: "RS256", kid: "test-kid" })
+      .setIssuer(issuer)
+      .setAudience("billing-api")
+      .setSubject("unverified-sub")
+      .setIssuedAt()
+      .setExpirationTime("1h")
+      .sign(privateKey);
+
+    await expect(auth.authenticate(jwt)).rejects.toMatchObject({
+      response: { code: "EMAIL_NOT_VERIFIED" },
+    });
+
+    emailVerified = true;
+    const ctx = await auth.authenticate(jwt);
+    expect(ctx.mode).toBe("user_jwt");
+    expect(ctx.accountId).toBe(ACCOUNT_ID);
+  });
+
   test("Mode B: authenticates bound and cross-product PAT and enforces scope", async () => {
     const boundPat = formatPrefixedApiKey("pat", "BoundSecret1234567890");
     const crossPat = formatPrefixedApiKey("pat", "CrossSecret1234567890");
@@ -472,5 +513,63 @@ describe("WsTicketService and gateway log redaction", () => {
     expect(gatewayLoggerOptions.redact.paths).toContain(
       "req.headers['x-api-key']",
     );
+  });
+
+  test("rate limit hook registered before @fastify/rate-limit enforces 429 on /api/v1/ws-ticket", async () => {
+    const { createRequire } = await import("node:module");
+    const req = createRequire(
+      new URL("../../apps/gateway/package.json", import.meta.url),
+    );
+    const Fastify = req("fastify") as (opts?: unknown) => {
+      addHook: (
+        name: "onRoute",
+        handler: (routeOptions: {
+          url: string;
+          config?: Record<string, unknown>;
+        }) => void,
+      ) => void;
+      register: (plugin: unknown, opts: unknown) => Promise<void>;
+      post: (
+        url: string,
+        handler: () => Promise<Record<string, unknown>>,
+      ) => void;
+      ready: () => Promise<void>;
+      inject: (opts: { method: string; url: string }) => Promise<{
+        statusCode: number;
+        json: () => unknown;
+      }>;
+      close: () => Promise<void>;
+    };
+    const rateLimit = req("@fastify/rate-limit") as unknown;
+    const app = Fastify();
+    app.addHook("onRoute", (routeOptions) => {
+      if (routeOptions.url === "/api/v1/ws-ticket") {
+        routeOptions.config = {
+          ...routeOptions.config,
+          rateLimit: { max: 1, timeWindow: 60_000 },
+        };
+      }
+    });
+    await app.register(rateLimit, {
+      global: false,
+      errorResponseBuilder: () => ({ statusCode: 429, code: "RATE_LIMITED" }),
+    });
+    app.post("/api/v1/ws-ticket", async () => ({ ticket: "ok" }));
+    await app.ready();
+    try {
+      const first = await app.inject({
+        method: "POST",
+        url: "/api/v1/ws-ticket",
+      });
+      const second = await app.inject({
+        method: "POST",
+        url: "/api/v1/ws-ticket",
+      });
+      expect(first.statusCode).toBe(200);
+      expect(second.statusCode).toBe(429);
+      expect(second.json()).toEqual({ statusCode: 429, code: "RATE_LIMITED" });
+    } finally {
+      await app.close();
+    }
   });
 });

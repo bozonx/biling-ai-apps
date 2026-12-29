@@ -3,7 +3,10 @@ import { createHash } from "node:crypto";
 import { Redis } from "ioredis";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { BillingHttpError } from "@billing/client";
-import { classifyGatewayToken } from "@billing/contracts";
+import {
+  API_KEYS_INVALIDATION_CHANNEL,
+  classifyGatewayToken,
+} from "@billing/contracts";
 import { parseOidcProductClients } from "./config.js";
 import type {
   InternalBillingClient,
@@ -13,7 +16,7 @@ import type {
   ResolvedProductApiKey,
 } from "./internal-client.js";
 
-export const API_KEYS_INVALIDATION_CHANNEL = "billing:api-keys:invalidate";
+export { API_KEYS_INVALIDATION_CHANNEL };
 const DEFAULT_CACHE_TTL_MS = 45_000;
 
 export type ApiKeyInvalidationMessage =
@@ -311,6 +314,10 @@ export class GatewayAuthService {
 
     if (!identity || identity.status !== "active") {
       throw new ForbiddenException({ code: "ACCOUNT_SUSPENDED" });
+    }
+    if (!identity.emailVerified) {
+      this.identityCache.delete(cacheKey);
+      throw new ForbiddenException({ code: "EMAIL_NOT_VERIFIED" });
     }
 
     return {

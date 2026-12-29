@@ -5,6 +5,7 @@ import { Database } from "./database.js";
 import { WalletService } from "./wallet.js";
 import { ProviderCredentialsService } from "./provider-credentials.js";
 import { WebhookOutboxService } from "./webhooks.js";
+import { ApiKeyInvalidationPublisher } from "./api-key-invalidation.js";
 import { BillingController } from "./billing-controller.js";
 import { EstimateController } from "./estimate.js";
 import { OidcJwtVerifier } from "./oidc.js";
@@ -28,6 +29,7 @@ export class HealthController {
     StaffAccess,
     ProviderCredentialsService,
     WebhookOutboxService,
+    ApiKeyInvalidationPublisher,
   ],
   controllers: [
     AdminController,

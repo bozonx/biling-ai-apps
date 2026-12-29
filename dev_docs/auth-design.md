@@ -243,7 +243,9 @@ SaaS-продукты с собственным сервером — это **co
 
 ### Бесплатный уровень и антиабьюз
 
-- До любых AI-трат и начисления приветственных кредитов требуется `email_verified = true` из IdP.
+- До любых AI-трат и начисления приветственных кредитов требуется `email_verified = true` из IdP:
+  - `IdentityResolverService` выдаёт `default` `PlanGrant` только при `emailVerifiedAt !== null` и сбрасывает `emailVerifiedAt` при смене `email` на неподтверждённый (как при синхронизации из OIDC, так и при `POST /api/v1/me/profile`).
+  - В `apps/gateway` (режим User JWT) запросы с `emailVerified === false` отклоняются с `403 EMAIL_NOT_VERIFIED` и не кэшируются, чтобы после подтверждения почты доступ открывался сразу.
 - Ограничения числа регистраций с одного устройства/IP и защита от ботов настраиваются на стороне IdP и клиента продукта.
 - Для снижения злоупотреблений на бесплатном уровне дополнительно работают оценка риска по `UsageEvent` и лимиты частоты (подробнее в [billing-service-design.md](./billing-service-design.md), §19 и §8.8).
 
@@ -325,8 +327,8 @@ SaaS-продукты с собственным сервером — это **co
 ### Фаза 1. Единый OIDC-слой в `apps/api` ✅
 
 - ✅ Вынести общий `OidcJwtVerifier` (на базе уже используемого в `apps/api/src/staff.ts` пакета `jose`) с кэшированием JWKS и валидацией `issuer`, `audience`, `exp`, алгоритмов `RS256`/`ES256`.
-- ✅ Реализовать сервис резолва `(issuer, subject) → { identityId, accountId, status }` с ленивым созданием `Identity`, `IdentityBinding` и личного `BillingAccount` (с обработкой гонки `P2002` при параллельных первых запросах и выдачей `default` `PlanGrant`, если включена).
-- ✅ Зафиксировать получение `email` / `email_verified` (Custom JWT Claims в Logto или fallback-запрос `/oidc/me` с кэшированием в БД).
+- ✅ Реализовать сервис резолва `(issuer, subject) → { identityId, accountId, status }` с ленивым созданием `Identity`, `IdentityBinding` и личного `BillingAccount` (с обработкой гонки `P2002` при параллельных первых запросах и выдачей `default` `PlanGrant` только при `emailVerifiedAt !== null`, если она включена).
+- ✅ Зафиксировать получение `email` / `email_verified` (Custom JWT Claims в Logto или fallback-запрос `/oidc/me` с кэшированием в БД; транзиентные ошибки discovery не кэшируются навсегда; смена `email` сбрасывает `emailVerifiedAt`).
 - ✅ Перевести `/api/v1/me/*` с заглушки `DevAccountController` на проверку Bearer JWT (оставив `DEV_ACCOUNT_ENABLED` как fallback только для локального dev).
 - ✅ Добавить изолированный внутренний контур (`/api/v1/internal/*`) с авторизацией по `GATEWAY_SERVICE_API_KEYS` (для `apps/gateway`).
 - ✅ Добавить `x-api-key` в `redact` Pino-логгера (`apps/api/src/logging.ts`), локальный mock-OIDC в `compose.yaml` и документировать `.env.example`.
@@ -337,10 +339,10 @@ SaaS-продукты с собственным сервером — это **co
 
 - ✅ Перевести вызовы `apps/gateway → billing-api` на изолированный внутренний контур (`/api/v1/internal/*`) с `GATEWAY_SERVICE_API_KEYS` (ротация `current` + `previous`).
 - ✅ Поддержать на всех клиентских эндпоинтах (`GET /api/v1/models`, `POST /api/v1/chat/completions`, `POST/WS /api/v1/stt/*`, `WS /api/v1/live/*`, будущий `/api/v1/translate/*`) детерминированную маршрутизацию и все **три режима**:
-  - ✅ **User JWT:** проверка по `USER_OIDC_*`, определение `productCode` по `azp`/`client_id`, резолв `accountId`, принудительное игнорирование `x-billing-account-id`.
+  - ✅ **User JWT:** проверка по `USER_OIDC_*`, определение `productCode` по `azp`/`client_id`, резолв `accountId`, проверка `emailVerified === true` (`403 EMAIL_NOT_VERIFIED` без кэширования), принудительное игнорирование `x-billing-account-id`.
   - ✅ **PAT `UserApiKey` (`bill_pat_...`):** проверка CRC32/хеша и scope `ai:invoke`, принудительное игнорирование `x-billing-account-id`, определение `productCode` из привязки ключа. *(Хранилище Prisma `UserApiKey` и UI выпуска/отзыва — в фазе 5.)*
-  - ✅ **S2S `ProductApiKey` (`bill_prod_...`):** сохранение текущего поведения для бэкендов SaaS с кэшем TTL 30–60 сек (+ опциональная инвалидация через Redis Pub/Sub).
-- ✅ Реализовать `POST /api/v1/ws-ticket` (одноразовый тикет в Redis с энтропией ≥ 128–256 бит и TTL ≤ 30 сек, с rate limit) для WebView WebSocket-клиентов; убедиться, что query string обрезается в логах `apps/gateway`.
+  - ✅ **S2S `ProductApiKey` (`bill_prod_...`):** сохранение текущего поведения для бэкендов SaaS с кэшем TTL 30–60 сек и публикацией инвалидации в Redis Pub/Sub канал `billing:api-keys:invalidate` из `apps/api` при отзыве/обновлении ключа и смене статуса продукта.
+- ✅ Реализовать `POST /api/v1/ws-ticket` (одноразовый тикет в Redis с энтропией ≥ 128–256 бит и TTL ≤ 30 сек, с rate limit через `onRoute`, зарегистрированный до `@fastify/rate-limit`) для WebView WebSocket-клиентов; убедиться, что query string обрезается в логах `apps/gateway`.
 
 **Критерий готовности:** ✅ интеграционный тест подтверждает, что User JWT и PAT работают для LLM и STT, чужой `x-billing-account-id` в заголовке игнорируется в режимах A и B, а S2S `ProductApiKey` продолжает работать.
 
@@ -350,7 +352,7 @@ SaaS-продукты с собственным сервером — это **co
 - ✅ Поддержан как wildcard-порт loopback (`127.0.0.1:0`, RFC 8252 §7.3), так и опциональный пул фиксированных портов через `TYCO_OIDC_REDIRECT_PORTS`.
 - ✅ `refresh_token` хранится в системном keyring ОС отдельно от `SecretStore` (`auth.billing.refresh_token`), `access_token` — только в памяти с single-flight тихим обновлением (запас 60 сек); при **Logout** вызывается OIDC token revocation (`POST <revocation_endpoint>`) и очищаются память и keyring.
 - ✅ Убран ручной ввод `ProductApiKey` для провайдера `billing` в UI настроек (`LlmConnectionCard.vue`); заменён на блок аккаунта с кнопками «Войти / Выйти», отменой входа, обновлением профиля и отображением баланса.
-- ✅ Единый `access_token` прозрачно подставляется Rust-прокси (`commands/net.rs`) для LLM, STT (Deepgram и Gemini Live) и синхронизации моделей без передачи токена в WebView; `GET /api/v1/me` используется для отображения аккаунта и баланса.
+- ✅ Единый `access_token` прозрачно подставляется Rust-прокси (`commands/net.rs`) для LLM, STT (Deepgram и Gemini Live) и синхронизации моделей без передачи токена в WebView; `GET /api/v1/me` используется для отображения аккаунта и баланса (при старте профиль догружается автоматически, если в keyring есть `refresh_token`). В `exchange_code` передаётся RFC 8707 параметр `resource` для совместимости с Logto Cloud.
 
 **Критерий готовности:** ✅ пользователь в `../tyco` один раз логинится в системном браузере и без ввода ключей сразу пользуется LLM и STT; logout отзывает токен и очищает keyring. *(Проверка против боевого Logto Cloud — в фазе 4.)*
 

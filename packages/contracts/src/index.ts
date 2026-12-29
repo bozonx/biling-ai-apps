@@ -587,6 +587,7 @@ export const wsTicketResponseSchema = z.object({
 export type WsTicketResponse = z.infer<typeof wsTicketResponseSchema>;
 
 export {
+  API_KEYS_INVALIDATION_CHANNEL,
   API_KEY_PREFIXES,
   classifyGatewayToken,
   computeCrc32Hex,

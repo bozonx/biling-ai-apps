@@ -30,6 +30,10 @@ import { Database } from "./database.js";
 import { StaffAccess } from "./staff.js";
 import { ProviderCredentialsService } from "./provider-credentials.js";
 import {
+  ApiKeyInvalidationPublisher,
+  type ApiKeyInvalidationPayload,
+} from "./api-key-invalidation.js";
+import {
   CredentialsCryptoError,
   encryptSecret,
   makeKeyHint,
@@ -484,6 +488,9 @@ export class AdminController {
     @Optional()
     @Inject(WebhookOutboxService)
     private readonly webhooks?: WebhookOutboxService,
+    @Optional()
+    @Inject(ApiKeyInvalidationPublisher)
+    private readonly apiKeyInvalidation?: ApiKeyInvalidationPublisher,
   ) {}
 
   private requireCredentialsService(): ProviderCredentialsService {
@@ -1968,7 +1975,8 @@ export class AdminController {
     if (!parsed.success)
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     const input = parsed.data;
-    return this.db.$transaction(async (tx) => {
+    let invalidation: ApiKeyInvalidationPayload | undefined;
+    const response = await this.db.$transaction(async (tx) => {
       const now = new Date();
       let result: { id: string };
       let secret: string | undefined;
@@ -2537,12 +2545,19 @@ export class AdminController {
           });
           break;
         }
-        case "revokeKey":
-          result = await tx.productApiKey.update({
+        case "revokeKey": {
+          const updatedKey = await tx.productApiKey.update({
             where: { id: input.id },
             data: { status: "revoked", revokedAt: now },
           });
+          result = updatedKey;
+          invalidation = {
+            scope: "product_api_key",
+            keyHash: updatedKey.keyHash,
+            productId: updatedKey.productId,
+          };
           break;
+        }
         case "updateProduct":
           result = await tx.product.update({
             where: { id: input.id },
@@ -2560,6 +2575,12 @@ export class AdminController {
                 : {}),
             },
           });
+          if (input.status) {
+            invalidation = {
+              scope: "product_api_key",
+              productId: input.id,
+            };
+          }
           break;
         case "updatePlan": {
           const current = await tx.plan.findUnique({
@@ -2837,7 +2858,7 @@ export class AdminController {
           if (existing.status !== "active" || existing.revokedAt) {
             throw new ConflictException({ code: "KEY_REVOKED" });
           }
-          result = await tx.productApiKey.update({
+          const updatedKey = await tx.productApiKey.update({
             where: { id: input.id },
             data: {
               ...(input.name ? { name: input.name } : {}),
@@ -2853,6 +2874,12 @@ export class AdminController {
                 : {}),
             },
           });
+          result = updatedKey;
+          invalidation = {
+            scope: "product_api_key",
+            keyHash: updatedKey.keyHash,
+            productId: updatedKey.productId,
+          };
           break;
         }
         case "updatePrice":
@@ -3028,6 +3055,10 @@ export class AdminController {
       });
       return { id: result.id, ...(secret ? { secret } : {}) };
     });
+    if (invalidation) {
+      await this.apiKeyInvalidation?.publish(invalidation);
+    }
+    return response;
   }
 
   private async validateRequires(

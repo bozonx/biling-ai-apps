@@ -84,22 +84,26 @@ export class IdentityResolverService {
     emailVerified: boolean | undefined,
   ): Promise<{ email: string | null; emailVerifiedAt: Date | null }> {
     const nextEmail = email ?? account.email;
-    const shouldVerify =
-      emailVerified === true && account.emailVerifiedAt === null;
     const emailChanged = email !== undefined && email !== account.email;
+    const shouldVerify =
+      !emailChanged &&
+      emailVerified === true &&
+      account.emailVerifiedAt === null;
 
     if (!shouldVerify && !emailChanged) {
       return { email: account.email, emailVerifiedAt: account.emailVerifiedAt };
     }
 
-    const nextEmailVerifiedAt = shouldVerify
-      ? new Date()
-      : account.emailVerifiedAt;
+    const nextEmailVerifiedAt = emailChanged
+      ? emailVerified === true
+        ? new Date()
+        : null
+      : new Date();
     await this.db.billingAccount.update({
       where: { id: account.id },
       data: {
         ...(emailChanged ? { email: nextEmail } : {}),
-        ...(shouldVerify ? { emailVerifiedAt: nextEmailVerifiedAt } : {}),
+        emailVerifiedAt: nextEmailVerifiedAt,
       },
     });
     return { email: nextEmail, emailVerifiedAt: nextEmailVerifiedAt };
@@ -141,7 +145,12 @@ export class IdentityResolverService {
       }
 
       const synced = await this.syncAccountEmail(account, email, emailVerified);
-      if (input.productId && account.status === "active" && this.wallets) {
+      if (
+        input.productId &&
+        account.status === "active" &&
+        synced.emailVerifiedAt !== null &&
+        this.wallets
+      ) {
         await this.wallets.ensureDefaultPlanGrantForAccount(
           account.id,
           input.productId,
@@ -191,7 +200,12 @@ export class IdentityResolverService {
         ) {
           if (txExisting.identity.personalAccount) {
             const acc = txExisting.identity.personalAccount;
-            if (input.productId && acc.status === "active" && this.wallets) {
+            if (
+              input.productId &&
+              acc.status === "active" &&
+              acc.emailVerifiedAt !== null &&
+              this.wallets
+            ) {
               await this.wallets.ensureDefaultPlanGrant(
                 tx,
                 acc.id,
@@ -218,7 +232,7 @@ export class IdentityResolverService {
               emailVerifiedAt,
             },
           });
-          if (input.productId && this.wallets) {
+          if (input.productId && emailVerifiedAt !== null && this.wallets) {
             await this.wallets.ensureDefaultPlanGrant(
               tx,
               account.id,
@@ -262,7 +276,7 @@ export class IdentityResolverService {
             emailVerifiedAt,
           },
         });
-        if (input.productId && this.wallets) {
+        if (input.productId && emailVerifiedAt !== null && this.wallets) {
           await this.wallets.ensureDefaultPlanGrant(
             tx,
             account.id,
@@ -293,7 +307,12 @@ export class IdentityResolverService {
         throw error;
       }
       const account = raced.identity.personalAccount;
-      if (input.productId && account.status === "active" && this.wallets) {
+      if (
+        input.productId &&
+        account.status === "active" &&
+        account.emailVerifiedAt !== null &&
+        this.wallets
+      ) {
         await this.wallets.ensureDefaultPlanGrantForAccount(
           account.id,
           input.productId,

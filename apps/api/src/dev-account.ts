@@ -245,6 +245,10 @@ export class DevAccountController {
         where: { id: accountId },
         data: {
           ...(input.email !== undefined ? { email: input.email || null } : {}),
+          ...(input.email !== undefined &&
+          (input.email || null) !== existing.email
+            ? { emailVerifiedAt: null }
+            : {}),
           ...(input.country !== undefined
             ? { country: input.country || null }
             : {}),
