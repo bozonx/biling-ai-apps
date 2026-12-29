@@ -1,7 +1,10 @@
 import { describe, expect, test } from "vitest";
-import type { CatalogPlan } from "@billing/contracts";
+import type { CatalogOffer, CatalogPlan } from "@billing/contracts";
 import {
+  computeYearlySavings,
+  formatEntitlementEntry,
   formatOfferPrice,
+  getMaxYearlySavings,
   getPlanCreditsMilli,
   getPlanEntitlementsEntries,
   readLocalizedDisplay,
@@ -86,5 +89,78 @@ describe("storefront helpers", () => {
       ["ai", true],
       ["tier", "pro"],
     ]);
+  });
+
+  test("formatEntitlementEntry localizes known keys and falls back for unknown", () => {
+    const t = (key: string, params?: Record<string, unknown>) =>
+      params ? `${key}:${JSON.stringify(params)}` : key;
+
+    expect(formatEntitlementEntry("ai.enabled", true, t)).toBe(
+      "storefront.entitlements.aiEnabled",
+    );
+    expect(formatEntitlementEntry("byok.allowed", true, t)).toBe(
+      "storefront.entitlements.byokAllowed",
+    );
+    expect(formatEntitlementEntry("ai.model_tier", "pro", t)).toBe(
+      'storefront.entitlements.aiModelTier:{"tier":"storefront.entitlements.tiers.pro"}',
+    );
+    expect(formatEntitlementEntry("custom.flag", true, t)).toBe("custom.flag");
+    expect(formatEntitlementEntry("custom.limit", 42, t)).toBe(
+      "custom.limit: 42",
+    );
+  });
+
+  test("computeYearlySavings and getMaxYearlySavings calculate discounts", () => {
+    const monthlyOffer: CatalogOffer = {
+      id: "019a85e0-1111-7111-8111-111111111120",
+      source: "manual",
+      currency: "USD",
+      amountMicros: "29000000",
+      interval: "month",
+      intervalCount: 1,
+      trialDays: 0,
+    };
+    const yearlyOffer: CatalogOffer = {
+      id: "019a85e0-1111-7111-8111-111111111121",
+      source: "manual",
+      currency: "USD",
+      amountMicros: "290000000",
+      interval: "year",
+      intervalCount: 1,
+      trialDays: 0,
+    };
+    const plan: CatalogPlan = {
+      id: "019a85e0-1111-7111-8111-111111111122",
+      code: "pro",
+      name: "Pro",
+      kind: "base",
+      productScope: ["demo"],
+      sortOrder: 0,
+      display: {},
+      activeVersion: {
+        id: "019a85e0-1111-7111-8111-111111111123",
+        version: 1,
+        creditGrantInterval: "month",
+        creditGrantIntervalCount: 1,
+        creditGrants: {},
+        trialCreditGrants: {},
+        entitlements: {},
+        quotas: {},
+        limits: {},
+        effectiveFrom: "2026-01-01T00:00:00.000Z",
+        offers: [monthlyOffer, yearlyOffer],
+      },
+    };
+
+    expect(computeYearlySavings(plan, yearlyOffer)).toEqual({
+      monthlyAmountMicros: "29000000",
+      monthlyEquivalentMicros: "24170000",
+      savingsPercent: 17,
+    });
+    expect(computeYearlySavings(plan, monthlyOffer)).toBeNull();
+    expect(getMaxYearlySavings([plan])).toEqual({
+      maxPercent: 17,
+      varies: false,
+    });
   });
 });

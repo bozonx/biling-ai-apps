@@ -96,7 +96,9 @@
     "checkoutNoticeDescription": "Каталог уже доступен для просмотра. Переход к оплате через платёжного провайдера будет подключён на следующем этапе.",
     "plansTitle": "Тарифные планы",
     "creditPacksTitle": "Пакеты кредитов",
-    "allIntervals": "Все периоды",
+    "savePercent": "−{percent}%",
+    "saveUpToPercent": "до −{percent}%",
+    "billedYearly": "{amount} при оплате за год",
     "currentPlan": "Текущий тариф",
     "active": "Активен",
     "checkoutComingSoon": "Оплата скоро",
@@ -121,6 +123,23 @@
       "week": "неделя",
       "month": "месяц",
       "year": "год"
+    },
+    "intervalTabs": {
+      "day": "День",
+      "week": "Неделя",
+      "month": "Месяц",
+      "year": "Год"
+    },
+    "entitlements": {
+      "aiEnabled": "Доступ к AI-функциям",
+      "byokAllowed": "Свои API-ключи (BYOK)",
+      "sttLive": "Распознавание речи в реальном времени",
+      "aiModelTier": "Уровень моделей AI: {tier}",
+      "tiers": {
+        "basic": "Базовый",
+        "pro": "Pro",
+        "enterprise": "Enterprise"
+      }
     },
     "sources": {
       "paddle": "Paddle",

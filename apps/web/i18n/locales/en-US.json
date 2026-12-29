@@ -96,7 +96,9 @@
     "checkoutNoticeDescription": "You can already browse the catalog. Payment provider checkout will be enabled in the next step.",
     "plansTitle": "Plans",
     "creditPacksTitle": "Credit packs",
-    "allIntervals": "All periods",
+    "savePercent": "−{percent}%",
+    "saveUpToPercent": "up to −{percent}%",
+    "billedYearly": "{amount} billed yearly",
     "currentPlan": "Current plan",
     "active": "Active",
     "checkoutComingSoon": "Checkout soon",
@@ -121,6 +123,23 @@
       "week": "week",
       "month": "month",
       "year": "year"
+    },
+    "intervalTabs": {
+      "day": "Day",
+      "week": "Week",
+      "month": "Month",
+      "year": "Year"
+    },
+    "entitlements": {
+      "aiEnabled": "AI features access",
+      "byokAllowed": "Bring your own API keys (BYOK)",
+      "sttLive": "Real-time speech-to-text",
+      "aiModelTier": "AI model tier: {tier}",
+      "tiers": {
+        "basic": "Basic",
+        "pro": "Pro",
+        "enterprise": "Enterprise"
+      }
     },
     "sources": {
       "paddle": "Paddle",

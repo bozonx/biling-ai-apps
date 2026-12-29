@@ -10,7 +10,14 @@ useHead({ title: () => t("nav.storefront") });
 const auth = useAuthStore();
 const wallet = useWalletStore();
 
-const selectedInterval = ref<string>("all");
+const INTERVAL_ORDER: Record<string, number> = {
+  day: 0,
+  week: 1,
+  month: 2,
+  year: 3,
+};
+
+const selectedInterval = ref<string>("month");
 
 onMounted(() => void wallet.fetchCatalog());
 
@@ -25,7 +32,7 @@ const selectedProduct = computed({
   get: () => wallet.activeProductId ?? "",
   set: (val: string) => {
     if (val) {
-      selectedInterval.value = "all";
+      selectedInterval.value = "month";
       wallet.selectProduct(val);
     }
   },
@@ -46,16 +53,33 @@ const availableIntervals = computed(() => {
       seen.add(offer.interval);
     }
   }
-  return Array.from(seen);
+  return Array.from(seen).sort(
+    (a, b) => (INTERVAL_ORDER[a] ?? 99) - (INTERVAL_ORDER[b] ?? 99),
+  );
 });
 
-const intervalFilterItems = computed(() => [
-  { label: t("storefront.allIntervals"), value: "all" },
-  ...availableIntervals.value.map((interval) => ({
-    label: billingIntervalLabel(interval),
-    value: interval,
-  })),
-]);
+watch(
+  availableIntervals,
+  (intervals) => {
+    if (intervals.length === 0) return;
+    if (!intervals.includes(selectedInterval.value)) {
+      selectedInterval.value = intervals.includes("month")
+        ? "month"
+        : (intervals[0] ?? "month");
+    }
+  },
+  { immediate: true },
+);
+
+const maxYearlySavings = computed(() => getMaxYearlySavings(plans.value));
+
+const yearlyBadgeLabel = computed(() => {
+  const savings = maxYearlySavings.value;
+  if (!savings) return null;
+  return savings.varies
+    ? t("storefront.saveUpToPercent", { percent: savings.maxPercent })
+    : t("storefront.savePercent", { percent: savings.maxPercent });
+});
 
 const hasOffers = computed(
   () =>
@@ -75,8 +99,13 @@ const isEmpty = computed(
 function pickPlanOffer(plan: CatalogPlan): CatalogOffer | null {
   const offers = plan.activeVersion.offers;
   if (offers.length === 0) return null;
-  if (selectedInterval.value === "all") return offers[0] ?? null;
   return offers.find((o) => o.interval === selectedInterval.value) ?? null;
+}
+
+function getPlanYearlySavings(plan: CatalogPlan) {
+  const offer = pickPlanOffer(plan);
+  if (!offer) return null;
+  return computeYearlySavings(plan, offer);
 }
 
 function getPlanTitle(plan: CatalogPlan): string {
@@ -95,7 +124,7 @@ function getPlanFeatures(plan: CatalogPlan): string[] {
   const custom = readLocalizedList(plan.display, "features", locale.value);
   if (custom.length > 0) return custom;
   return getPlanEntitlementsEntries(plan, productCode.value).map(
-    ([key, value]) => (value === true ? key : `${key}: ${String(value)}`),
+    ([key, value]) => formatEntitlementEntry(key, value, t),
   );
 }
 
@@ -202,12 +231,35 @@ function formatOfferIntervalSuffix(offer: CatalogOffer): string {
     <template v-else-if="catalog">
       <AppSection v-if="plans.length > 0" :title="t('storefront.plansTitle')">
         <template v-if="availableIntervals.length > 1" #actions>
-          <USelect
-            v-model="selectedInterval"
-            :items="intervalFilterItems"
-            size="xs"
-            class="w-40"
-          />
+          <div
+            role="tablist"
+            class="inline-flex items-center gap-0.5 rounded-lg border border-default bg-elevated/50 p-0.5"
+          >
+            <button
+              v-for="interval in availableIntervals"
+              :key="interval"
+              type="button"
+              role="tab"
+              :aria-selected="selectedInterval === interval"
+              class="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors"
+              :class="
+                selectedInterval === interval
+                  ? 'bg-default text-highlighted shadow-xs'
+                  : 'text-muted hover:text-highlighted'
+              "
+              @click="selectedInterval = interval"
+            >
+              <span>{{ billingIntervalTabLabel(interval) }}</span>
+              <UBadge
+                v-if="interval === 'year' && yearlyBadgeLabel"
+                color="success"
+                variant="subtle"
+                size="xs"
+              >
+                {{ yearlyBadgeLabel }}
+              </UBadge>
+            </button>
+          </div>
         </template>
 
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -252,7 +304,47 @@ function formatOfferIntervalSuffix(offer: CatalogOffer): string {
 
             <div class="space-y-1">
               <template v-if="pickPlanOffer(plan)">
-                <div class="flex flex-wrap items-baseline gap-1.5">
+                <template v-if="getPlanYearlySavings(plan)">
+                  <div class="flex flex-wrap items-baseline gap-2">
+                    <span class="text-2xl font-semibold text-highlighted">
+                      {{
+                        formatOfferPriceLabel(
+                          getPlanYearlySavings(plan)!.monthlyEquivalentMicros,
+                          pickPlanOffer(plan)!.currency,
+                        )
+                      }}
+                    </span>
+                    <span class="text-sm text-muted">
+                      / {{ billingIntervalLabel("month") }}
+                    </span>
+                    <span class="text-sm text-muted line-through">
+                      {{
+                        formatOfferPriceLabel(
+                          getPlanYearlySavings(plan)!.monthlyAmountMicros,
+                          pickPlanOffer(plan)!.currency,
+                        )
+                      }}
+                    </span>
+                    <UBadge color="success" variant="subtle" size="xs">
+                      {{
+                        t("storefront.savePercent", {
+                          percent: getPlanYearlySavings(plan)!.savingsPercent,
+                        })
+                      }}
+                    </UBadge>
+                  </div>
+                  <div class="text-xs text-muted">
+                    {{
+                      t("storefront.billedYearly", {
+                        amount: formatOfferPriceLabel(
+                          pickPlanOffer(plan)!.amountMicros,
+                          pickPlanOffer(plan)!.currency,
+                        ),
+                      })
+                    }}
+                  </div>
+                </template>
+                <div v-else class="flex flex-wrap items-baseline gap-1.5">
                   <span class="text-2xl font-semibold text-highlighted">
                     {{
                       formatOfferPriceLabel(

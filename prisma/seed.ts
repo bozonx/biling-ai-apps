@@ -980,6 +980,12 @@ async function seedDemoPlansAndPacks(productId: string) {
       sortOrder: 1,
       creditsMilli: 500_000,
       entitlements: { "ai.enabled": true, "ai.model_tier": "basic" },
+      display: {
+        features: {
+          ru: ["Доступ к AI-функциям", "Базовые AI-модели"],
+          "en-US": ["AI features access", "Basic AI models"],
+        },
+      },
       offers: [
         {
           id: DEMO_OFFER_IDS.starterMonthly,
@@ -1003,6 +1009,20 @@ async function seedDemoPlansAndPacks(productId: string) {
         "ai.enabled": true,
         "ai.model_tier": "pro",
         "byok.allowed": true,
+      },
+      display: {
+        features: {
+          ru: [
+            "Доступ к AI-функциям",
+            "Свои API-ключи (BYOK)",
+            "Продвинутые модели уровня Pro",
+          ],
+          "en-US": [
+            "AI features access",
+            "Bring your own API keys (BYOK)",
+            "Pro-tier AI models",
+          ],
+        },
       },
       offers: [
         {
@@ -1028,6 +1048,20 @@ async function seedDemoPlansAndPacks(productId: string) {
         "ai.model_tier": "enterprise",
         "byok.allowed": true,
       },
+      display: {
+        features: {
+          ru: [
+            "Доступ к AI-функциям",
+            "Свои API-ключи (BYOK)",
+            "Корпоративные модели уровня Enterprise",
+          ],
+          "en-US": [
+            "AI features access",
+            "Bring your own API keys (BYOK)",
+            "Enterprise-tier AI models",
+          ],
+        },
+      },
       offers: [
         {
           id: DEMO_OFFER_IDS.teamMonthly,
@@ -1050,8 +1084,11 @@ async function seedDemoPlansAndPacks(productId: string) {
         kind: "base",
         productScope: ["demo"],
         sortOrder: spec.sortOrder,
+        display: spec.display,
       },
-      update: {},
+      update: {
+        display: spec.display,
+      },
     });
     const planVersion = await db.planVersion.upsert({
       where: { planId_version: { planId: plan.id, version: 1 } },

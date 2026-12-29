@@ -1,4 +1,4 @@
-import type { CatalogPlan } from "@billing/contracts";
+import type { CatalogOffer, CatalogPlan } from "@billing/contracts";
 import { defineLocaleKeys, localeKeyFor } from "./locale-keys";
 
 export const PLAN_KIND_KEYS = defineLocaleKeys({
@@ -12,6 +12,13 @@ export const BILLING_INTERVAL_KEYS = defineLocaleKeys({
   week: "storefront.intervals.week",
   month: "storefront.intervals.month",
   year: "storefront.intervals.year",
+});
+
+export const BILLING_INTERVAL_TAB_KEYS = defineLocaleKeys({
+  day: "storefront.intervalTabs.day",
+  week: "storefront.intervalTabs.week",
+  month: "storefront.intervalTabs.month",
+  year: "storefront.intervalTabs.year",
 });
 
 export const PAYMENT_SOURCE_KEYS = defineLocaleKeys({
@@ -41,6 +48,11 @@ export function planKindLabel(kind: unknown): string {
 export function billingIntervalLabel(interval: unknown): string {
   const { $i18n } = useNuxtApp();
   return $i18n.t(localeKeyFor(BILLING_INTERVAL_KEYS, interval));
+}
+
+export function billingIntervalTabLabel(interval: unknown): string {
+  const { $i18n } = useNuxtApp();
+  return $i18n.t(localeKeyFor(BILLING_INTERVAL_TAB_KEYS, interval));
 }
 
 export function paymentSourceLabel(source: unknown): string {
@@ -169,4 +181,111 @@ export function getPlanEntitlementsEntries(
   return Object.entries(raw as Record<string, unknown>).filter(
     ([, value]) => value !== false && value !== null && value !== undefined,
   );
+}
+
+/** Formats a known entitlement entry into a localized human-readable label. */
+export function formatEntitlementEntry(
+  key: string,
+  value: unknown,
+  t: (i18nKey: string, params?: Record<string, unknown>) => string,
+): string {
+  if (value === true) {
+    switch (key) {
+      case "ai.enabled":
+        return t("storefront.entitlements.aiEnabled");
+      case "byok.allowed":
+        return t("storefront.entitlements.byokAllowed");
+      case "stt.live":
+        return t("storefront.entitlements.sttLive");
+      default:
+        return key;
+    }
+  }
+  if (key === "ai.model_tier" && typeof value === "string") {
+    switch (value) {
+      case "basic":
+        return t("storefront.entitlements.aiModelTier", {
+          tier: t("storefront.entitlements.tiers.basic"),
+        });
+      case "pro":
+        return t("storefront.entitlements.aiModelTier", {
+          tier: t("storefront.entitlements.tiers.pro"),
+        });
+      case "enterprise":
+        return t("storefront.entitlements.aiModelTier", {
+          tier: t("storefront.entitlements.tiers.enterprise"),
+        });
+    }
+  }
+  return `${key}: ${String(value)}`;
+}
+
+export interface YearlySavings {
+  monthlyAmountMicros: string;
+  monthlyEquivalentMicros: string;
+  savingsPercent: number;
+}
+
+/** Computes savings for a yearly offer compared to the matching monthly offer. */
+export function computeYearlySavings(
+  plan: CatalogPlan,
+  yearlyOffer: CatalogOffer,
+): YearlySavings | null {
+  if (yearlyOffer.interval !== "year" || yearlyOffer.intervalCount !== 1) {
+    return null;
+  }
+  const currency = yearlyOffer.currency.trim().toUpperCase();
+  const monthlyOffer = plan.activeVersion.offers.find(
+    (offer) =>
+      offer.interval === "month" &&
+      offer.intervalCount === 1 &&
+      offer.currency.trim().toUpperCase() === currency,
+  );
+  if (!monthlyOffer) return null;
+
+  const monthlyMicros = BigInt(monthlyOffer.amountMicros);
+  const yearlyMicros = BigInt(yearlyOffer.amountMicros);
+  if (monthlyMicros <= 0n || yearlyMicros <= 0n) return null;
+
+  const fullYearMicros = monthlyMicros * 12n;
+  if (yearlyMicros >= fullYearMicros) return null;
+
+  const savingsPercent = Math.round(
+    (1 - Number(yearlyMicros) / Number(fullYearMicros)) * 100,
+  );
+  if (savingsPercent <= 0) return null;
+
+  // Round monthly equivalent to nearest cent (10_000 micros) for clean display.
+  const monthlyEquivalentMicros =
+    ((yearlyMicros / 12n + 5_000n) / 10_000n) * 10_000n;
+
+  return {
+    monthlyAmountMicros: monthlyOffer.amountMicros,
+    monthlyEquivalentMicros: monthlyEquivalentMicros.toString(),
+    savingsPercent,
+  };
+}
+
+export interface MaxYearlySavings {
+  maxPercent: number;
+  varies: boolean;
+}
+
+/** Finds the maximum yearly discount percentage across all plans. */
+export function getMaxYearlySavings(
+  plans: CatalogPlan[],
+): MaxYearlySavings | null {
+  const percents: number[] = [];
+  for (const plan of plans) {
+    const yearlyOffer = plan.activeVersion.offers.find(
+      (o) => o.interval === "year" && o.intervalCount === 1,
+    );
+    if (!yearlyOffer) continue;
+    const savings = computeYearlySavings(plan, yearlyOffer);
+    if (savings) percents.push(savings.savingsPercent);
+  }
+  if (percents.length === 0) return null;
+  const maxPercent = Math.max(...percents);
+  const minPercent = Math.min(...percents);
+  return { maxPercent, varies: maxPercent !== minPercent };
 }
