@@ -4,7 +4,7 @@
 
 Основной дизайн биллинг-сервиса — [billing-service-design.md](./billing-service-design.md).
 
-**Статус:** дизайн принят, требуется реализация фаз 1–6 (см. раздел 9). На 28.12.2026 в коде реализованы проверка `STAFF_OIDC` (JWKS) и `ProductApiKey` (S2S), а `apps/gateway` принимает только `ProductApiKey` + `x-billing-account-id`; перевод публичных клиентов на OIDC/PKCE и многорежимную аутентификацию шлюза — ближайшие шаги.
+**Статус:** дизайн принят; фазы 1 и 2 реализованы (см. раздел 9). `apps/api` поддерживает единый OIDC-слой и внутренний контур `/api/v1/internal/*`, а `apps/gateway` переведён на трёхрежимную аутентификацию (User JWT, PAT `bill_pat_...`, S2S `ProductApiKey`), внутренний канал и одноразовые `ws-ticket`. Следующие шаги — фазы 3–6.
 
 ---
 
@@ -27,7 +27,7 @@
 | Уровень | Клиенты | Механизм | Срок жизни | Область действия | Статус |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **1. Публичные клиентские приложения** | `../tyco` (Tauri), мобильные/веб-приложения, расширения | OAuth 2.0 Authorization Code + PKCE (RFC 7636, RFC 8252) → JWT `access_token` + `refresh_token` | `access`: 1–24 ч; `refresh`: недели (с ротацией) | Конкретный `Identity` → его `BillingAccount` | ⏳ План (фаза 3) |
-| **2. AI-шлюз (`apps/gateway`)** | Вход: User JWT (публичные клиенты), PAT `UserApiKey` (`bill_pat_...`) или `ProductApiKey` (S2S, `bill_prod_...`). Выход в `billing-api`: внутренний сервисный ключ | Трёхрежимная аутентификация на входе (маршрутизация по префиксу ключа / JWT) + сервисный ключ на изолированном канале `gateway → billing-api` | По типу входного токена; внутренний ключ — постоянный с ротацией без простоя (`GATEWAY_SERVICE_API_KEYS`) | User JWT / PAT: только владелец токена (игнор `x-billing-account-id`); S2S: `accountId` в рамках продукта | 🔄 Только S2S |
+| **2. AI-шлюз (`apps/gateway`)** | Вход: User JWT (публичные клиенты), PAT `UserApiKey` (`bill_pat_...`) или `ProductApiKey` (S2S, `bill_prod_...`). Выход в `billing-api`: внутренний сервисный ключ | Трёхрежимная аутентификация на входе (маршрутизация по префиксу ключа / JWT) + сервисный ключ на изолированном канале `gateway → billing-api` | По типу входного токена; внутренний ключ — постоянный с ротацией без простоя (`GATEWAY_SERVICE_API_KEYS`) | User JWT / PAT: только владелец токена (игнор `x-billing-account-id`); S2S: `accountId` в рамках продукта | ✅ Реализовано (фаза 2) |
 | **3. SaaS-продукты со своим бэкендом** | Сервер `../bloggerdog` и будущие SaaS | Постоянный `ProductApiKey` (S2S, `Authorization: Bearer`) | Долгоживущий, ротация без простоя (2 активных ключа) | Весь `Product` + `scopes` | ✅ Реализовано |
 | **4. Веб-портал (кабинет и админка)** | `apps/web` (личный кабинет, админка) | Тот же OIDC IdP + Nuxt BFF (серверная сессия в Redis + `HttpOnly; Secure; SameSite=Lax` cookie с `sessionId`); для админки — `StaffRole` + `AdminAuditLog` | Сессия в Redis + refresh на стороне BFF; мгновенный отзыв при logout | Кабинет: свой `BillingAccount`; админка: права по `StaffRole` | 🔄 Админка `STAFF_OIDC`, кабинет dev-заглушка |
 | **5. Программный доступ (MCP, аналитика, CLI)** | MCP-серверы, дашборды, скрипты, автоматизации | `UserApiKey` (PAT, `bill_pat_...`) и `StaffApiKey` (`bill_adm_...`) | Обязательный `expiresAt` + мгновенный отзыв | PAT: свой `accountId` (и `productId` для `ai:invoke`) + узкие `scopes`; Admin Key: `StaffRole` + узкие `scopes` | ⏳ План (фаза 5) |
@@ -322,27 +322,27 @@ SaaS-продукты с собственным сервером — это **co
 
 Внедрение разбито на 6 последовательных фаз, чтобы не ломать существующий dev-поток и последовательно перевести продукты на правильную модель.
 
-### Фаза 1. Единый OIDC-слой в `apps/api`
+### Фаза 1. Единый OIDC-слой в `apps/api` ✅
 
-- Вынести общий `OidcJwtVerifier` (на базе уже используемого в `apps/api/src/staff.ts` пакета `jose`) с кэшированием JWKS и валидацией `issuer`, `audience`, `exp`, алгоритмов `RS256`/`ES256`.
-- Реализовать сервис резолва `(issuer, subject) → { identityId, accountId, status }` с ленивым созданием `Identity`, `IdentityBinding` и личного `BillingAccount` (с обработкой гонки `P2002` при параллельных первых запросах и выдачей `default` `PlanGrant`, если включена).
-- Зафиксировать получение `email` / `email_verified` (Custom JWT Claims в Logto или fallback-запрос `/oidc/me` с кэшированием в БД).
-- Перевести `/api/v1/me/*` с заглушки `DevAccountController` на проверку Bearer JWT (оставив `DEV_ACCOUNT_ENABLED` как fallback только для локального dev).
-- Добавить изолированный внутренний контур (`/api/v1/internal/*`) с авторизацией по `GATEWAY_SERVICE_API_KEYS` (для `apps/gateway`).
-- Добавить `x-api-key` в `redact` Pino-логгера (`apps/api/src/logging.ts`), локальный mock-OIDC в `compose.yaml` и документировать `.env.example`.
+- ✅ Вынести общий `OidcJwtVerifier` (на базе уже используемого в `apps/api/src/staff.ts` пакета `jose`) с кэшированием JWKS и валидацией `issuer`, `audience`, `exp`, алгоритмов `RS256`/`ES256`.
+- ✅ Реализовать сервис резолва `(issuer, subject) → { identityId, accountId, status }` с ленивым созданием `Identity`, `IdentityBinding` и личного `BillingAccount` (с обработкой гонки `P2002` при параллельных первых запросах и выдачей `default` `PlanGrant`, если включена).
+- ✅ Зафиксировать получение `email` / `email_verified` (Custom JWT Claims в Logto или fallback-запрос `/oidc/me` с кэшированием в БД).
+- ✅ Перевести `/api/v1/me/*` с заглушки `DevAccountController` на проверку Bearer JWT (оставив `DEV_ACCOUNT_ENABLED` как fallback только для локального dev).
+- ✅ Добавить изолированный внутренний контур (`/api/v1/internal/*`) с авторизацией по `GATEWAY_SERVICE_API_KEYS` (для `apps/gateway`).
+- ✅ Добавить `x-api-key` в `redact` Pino-логгера (`apps/api/src/logging.ts`), локальный mock-OIDC в `compose.yaml` и документировать `.env.example`.
 
-**Критерий готовности:** тесты на валидный/просроченный/поддельный JWT, гонку при ленивом создании аккаунта (`P2002`), блокировку `suspended` аккаунта; `/api/v1/me` работает через mock-OIDC.
+**Критерий готовности:** ✅ тесты на валидный/просроченный/поддельный JWT, гонку при ленивом создании аккаунта (`P2002`), блокировку `suspended` аккаунта; `/api/v1/me` работает через mock-OIDC.
 
-### Фаза 2. Трёхрежимная аутентификация в `apps/gateway`
+### Фаза 2. Трёхрежимная аутентификация в `apps/gateway` ✅
 
-- Перевести вызовы `apps/gateway → billing-api` на изолированный внутренний контур (`/api/v1/internal/*`) с `GATEWAY_SERVICE_API_KEYS` (ротация `current` + `previous`).
-- Поддержать на всех клиентских эндпоинтах (`GET /api/v1/models`, `POST /api/v1/chat/completions`, `POST/WS /api/v1/stt/*`, `WS /api/v1/live/*`, будущий `/api/v1/translate/*`) детерминированную маршрутизацию и все **три режима**:
-  - **User JWT:** проверка по `USER_OIDC_*`, определение `productCode` по `azp`/`client_id`, резолв `accountId`, принудительное игнорирование `x-billing-account-id`.
-  - **PAT `UserApiKey` (`bill_pat_...`):** проверка CRC32/хеша и scope `ai:invoke`, принудительное игнорирование `x-billing-account-id`, определение `productCode` из привязки ключа.
-  - **S2S `ProductApiKey` (`bill_prod_...`):** сохранение текущего поведения для бэкендов SaaS с кэшем TTL 30–60 сек (+ опциональная инвалидация через Redis Pub/Sub).
-- Реализовать `POST /api/v1/ws-ticket` (одноразовый тикет в Redis с энтропией ≥ 128–256 бит и TTL ≤ 30 сек, с rate limit) для WebView WebSocket-клиентов; убедиться, что query string обрезается в логах `apps/gateway`.
+- ✅ Перевести вызовы `apps/gateway → billing-api` на изолированный внутренний контур (`/api/v1/internal/*`) с `GATEWAY_SERVICE_API_KEYS` (ротация `current` + `previous`).
+- ✅ Поддержать на всех клиентских эндпоинтах (`GET /api/v1/models`, `POST /api/v1/chat/completions`, `POST/WS /api/v1/stt/*`, `WS /api/v1/live/*`, будущий `/api/v1/translate/*`) детерминированную маршрутизацию и все **три режима**:
+  - ✅ **User JWT:** проверка по `USER_OIDC_*`, определение `productCode` по `azp`/`client_id`, резолв `accountId`, принудительное игнорирование `x-billing-account-id`.
+  - ✅ **PAT `UserApiKey` (`bill_pat_...`):** проверка CRC32/хеша и scope `ai:invoke`, принудительное игнорирование `x-billing-account-id`, определение `productCode` из привязки ключа. *(Хранилище Prisma `UserApiKey` и UI выпуска/отзыва — в фазе 5.)*
+  - ✅ **S2S `ProductApiKey` (`bill_prod_...`):** сохранение текущего поведения для бэкендов SaaS с кэшем TTL 30–60 сек (+ опциональная инвалидация через Redis Pub/Sub).
+- ✅ Реализовать `POST /api/v1/ws-ticket` (одноразовый тикет в Redis с энтропией ≥ 128–256 бит и TTL ≤ 30 сек, с rate limit) для WebView WebSocket-клиентов; убедиться, что query string обрезается в логах `apps/gateway`.
 
-**Критерий готовности:** интеграционный тест подтверждает, что User JWT и PAT работают для LLM и STT, чужой `x-billing-account-id` в заголовке игнорируется в режимах A и B, а S2S `ProductApiKey` продолжает работать.
+**Критерий готовности:** ✅ интеграционный тест подтверждает, что User JWT и PAT работают для LLM и STT, чужой `x-billing-account-id` в заголовке игнорируется в режимах A и B, а S2S `ProductApiKey` продолжает работать.
 
 ### Фаза 3. Переключение `../tyco` на OAuth 2.0 + PKCE
 

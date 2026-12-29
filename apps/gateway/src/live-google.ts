@@ -10,6 +10,7 @@ import { createHash, randomUUID } from "node:crypto";
 import WebSocket, { type WebSocketServer } from "ws";
 import { BillingHttpError } from "@billing/client";
 import { byokModeSchema, type ByokMode } from "@billing/contracts";
+import type { GatewayAuthContext } from "./auth.js";
 import type { GatewayService } from "./module.js";
 import type { MeteredUsagePayload } from "./provider-usage.js";
 import { writeWsHttpError } from "./stt-deepgram.js";
@@ -387,15 +388,33 @@ export async function handleGeminiLiveUpgrade(
   options?: { upstreamUrl?: string; heartbeatIntervalMs?: number },
 ): Promise<void> {
   const url = new URL(req.url ?? "/", "http://localhost");
-  let apiKey: string;
+  if (
+    url.searchParams.has("token") ||
+    url.searchParams.has("jwt") ||
+    url.searchParams.has("access_token")
+  ) {
+    writeWsHttpError(socket, 401, "TOKEN_IN_QUERY_FORBIDDEN");
+    return;
+  }
+
+  let authContext: GatewayAuthContext;
   let accountId: string;
   let headerFeatureId: string | undefined;
   let byokMode: ByokMode | undefined;
   let byokApiKey: string | undefined;
 
   try {
-    apiKey = extractGoogleLiveApiKey(req.headers);
+    const ticket = url.searchParams.get("ticket")?.trim();
+    if (ticket) {
+      authContext = await service.wsTickets.consume(ticket, "live");
+    } else {
+      const token = extractGoogleLiveApiKey(req.headers);
+      authContext = await service.auth.authenticate(token, {
+        productCodeHeader: headerValue(req.headers, "x-billing-product-code"),
+      });
+    }
     accountId = service.resolveAccountId(
+      authContext,
       headerValue(req.headers, "x-billing-account-id"),
     );
     headerFeatureId = headerValue(req.headers, "x-billing-feature-id");
@@ -426,7 +445,7 @@ export async function handleGeminiLiveUpgrade(
 
   const prepareBilling = async (requestedModel: string) => {
     const resolved = await service.resolveSttTarget(
-      apiKey,
+      authContext,
       "google",
       requestedModel,
       accountId,
@@ -436,7 +455,7 @@ export async function handleGeminiLiveUpgrade(
     featureId = resolved.featureId;
     targetModel = resolved.model;
     execCtx = await service.resolveExecutionContext(
-      apiKey,
+      authContext,
       accountId,
       "google",
       byokMode,
@@ -445,15 +464,17 @@ export async function handleGeminiLiveUpgrade(
     isByok = execCtx.mode === "byok";
     if (isByok) {
       await service.billing
-        .authorizeByok(
-          { accountId, featureId, modelId: targetModel.id },
-          apiKey,
-        )
+        .authorizeByok(authContext.productId, {
+          accountId,
+          featureId,
+          modelId: targetModel.id,
+          ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
+        })
         .catch((error) => service.rethrowBilling(error));
     } else {
       const fingerprint = hashValue(
         JSON.stringify({
-          keyHash: hashValue(apiKey),
+          productId: authContext.productId,
           accountId,
           featureId,
           modelId: targetModel.id,
@@ -461,16 +482,17 @@ export async function handleGeminiLiveUpgrade(
       );
       const reserved = await service.billing
         .reserveMetered(
+          authContext.productId,
           {
             accountId,
             featureId,
             modelId: targetModel.id,
+            ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
             meters: {
               audio_input_tokens: INITIAL_HOLD_AUDIO_INPUT_TOKENS,
               output_tokens: INITIAL_HOLD_OUTPUT_TOKENS,
             },
           },
-          apiKey,
           requestKey,
         )
         .catch((error) => service.rethrowBilling(error));
@@ -479,7 +501,7 @@ export async function handleGeminiLiveUpgrade(
         requestKey,
         fingerprint,
         hold.id,
-        apiKey,
+        authContext.productId,
       );
       if (!prior.created) {
         throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
@@ -490,14 +512,6 @@ export async function handleGeminiLiveUpgrade(
   if (preRequestedModel) {
     try {
       await prepareBilling(preRequestedModel);
-    } catch (error) {
-      const info = toHttpErrorInfo(error);
-      writeWsHttpError(socket, info.status, info.code);
-      return;
-    }
-  } else {
-    try {
-      await service.validateApiKey?.(apiKey);
     } catch (error) {
       const info = toHttpErrorInfo(error);
       writeWsHttpError(socket, info.status, info.code);
@@ -546,7 +560,7 @@ export async function handleGeminiLiveUpgrade(
       const hasMeters = Object.keys(usage.meters).length > 0;
       if (isByok) {
         if (!hasMeters && status === "ok") return;
-        await service.recordByokUsageDurable(apiKey, requestKey, {
+        await service.recordByokUsageDurable(authContext, requestKey, {
           accountId,
           featureId,
           modelId: targetModel.id,
@@ -666,8 +680,8 @@ export async function handleGeminiLiveUpgrade(
             void service.outbox.heartbeat(requestKey).catch(() => undefined);
             void service.billing
               .extendHold(
+                authContext.productId,
                 hold!.id,
-                apiKey,
                 EXTEND_HOLD_SECONDS,
                 tracker.toExtendMeters(
                   Number(INITIAL_HOLD_AUDIO_INPUT_TOKENS),

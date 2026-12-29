@@ -24,15 +24,19 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import { createHash, randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { z } from "zod";
-import { BillingClient, BillingHttpError } from "@billing/client";
+import { BillingHttpError } from "@billing/client";
 import {
   byokModeSchema,
   getAiProviderCostMode,
   isGatewayModelExecutable,
+  wsTicketChannelSchema,
   type ByokMode,
   type GatewayCatalog,
 } from "@billing/contracts";
-import { getGatewayConfig } from "./config.js";
+import { getGatewayConfig, parseGatewayServiceApiKeys } from "./config.js";
+import { GatewayAuthService, type GatewayAuthContext } from "./auth.js";
+import { InternalBillingClient } from "./internal-client.js";
+import { WsTicketService } from "./ws-ticket.js";
 import { CommitOutbox } from "./outbox.js";
 import { CredentialCache } from "./credential-cache.js";
 import {
@@ -63,10 +67,6 @@ import {
 const DEFAULT_CHAT_MAX_OUTPUT_TOKENS = 4096;
 
 const CATALOG_CACHE_TTL_MS = 30_000;
-
-function hashApiKey(apiKey: string): string {
-  return createHash("sha256").update(apiKey).digest("hex");
-}
 
 function rethrowBillingError(error: unknown): never {
   if (error instanceof HttpException) throw error;
@@ -115,7 +115,17 @@ function rethrowBillingError(error: unknown): never {
 @Injectable()
 export class GatewayService implements OnModuleInit, OnModuleDestroy {
   readonly cfg = getGatewayConfig();
-  readonly billing = new BillingClient(this.cfg.BILLING_API_URL);
+  readonly billing = new InternalBillingClient(this.cfg.BILLING_API_URL, () =>
+    parseGatewayServiceApiKeys(),
+  );
+  readonly auth = new GatewayAuthService(this.billing, {
+    host: this.cfg.REDIS_HOST,
+    port: this.cfg.REDIS_PORT,
+  });
+  readonly wsTickets = new WsTicketService({
+    host: this.cfg.REDIS_HOST,
+    port: this.cfg.REDIS_PORT,
+  });
   readonly pool = new Pool({ connectionString: this.cfg.DATABASE_URL });
   readonly outbox = new CommitOutbox(this.pool, this.billing);
   readonly credentialCache = new CredentialCache(this.billing, {
@@ -128,21 +138,16 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     { data: GatewayCatalog; expiresAt: number }
   >();
 
-  async validateApiKey(apiKey: string): Promise<void> {
-    await this.getCatalog(apiKey);
-  }
-
-  private async getCatalog(apiKey: string): Promise<GatewayCatalog> {
-    const keyHash = hashApiKey(apiKey);
+  private async getCatalog(productId: string): Promise<GatewayCatalog> {
     const now = Date.now();
-    const cached = this.catalogCache.get(keyHash);
+    const cached = this.catalogCache.get(productId);
     if (cached && cached.expiresAt > now) {
       return cached.data;
     }
     const data = await this.billing
-      .catalogModels(apiKey)
+      .catalogModels(productId)
       .catch(rethrowBillingError);
-    this.catalogCache.set(keyHash, {
+    this.catalogCache.set(productId, {
       data,
       expiresAt: now + CATALOG_CACHE_TTL_MS,
     });
@@ -151,6 +156,8 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleInit() {
     await this.outbox.initialize();
+    await this.auth.start();
+    await this.wsTickets.start();
     await this.credentialCache.start();
     this.timer = setInterval(() => {
       void this.outbox.flush().catch(() => undefined);
@@ -159,6 +166,8 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleDestroy() {
     if (this.timer) clearInterval(this.timer);
+    await this.auth.close();
+    await this.wsTickets.close();
     await this.credentialCache.close();
     await this.pool.end();
   }
@@ -180,7 +189,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
   }
 
   async resolveExecutionContext(
-    apiKey: string,
+    authContext: GatewayAuthContext,
     accountId: string,
     provider: string,
     byokMode?: ByokMode,
@@ -196,7 +205,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
 
     if (effectiveMode === "byok" || effectiveMode === "auto") {
       const { entitlements } = await this.billing
-        .entitlements(accountId, apiKey)
+        .entitlements(authContext.productId, accountId)
         .catch(rethrowBillingError);
       const allowed = entitlements["byok.allowed"] === true;
       if (!allowed) {
@@ -212,7 +221,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
           };
         }
         const stored = await this.credentialCache
-          .getAccountCredential(apiKey, accountId, provider)
+          .getAccountCredential(authContext.productId, accountId, provider)
           .catch(rethrowBillingError);
         if (stored) {
           const safeConfig = stored.config
@@ -241,7 +250,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     }
 
     const platform = await this.credentialCache.getPlatformCredentials(
-      apiKey,
+      authContext.productId,
       this.envProviderKeys(),
     );
     if (!platform.keys[provider]) {
@@ -272,34 +281,52 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
   }
 
   async recordByokUsageDurable(
-    apiKey: string,
+    authContext: GatewayAuthContext,
     key: string,
-    payload: Parameters<BillingClient["recordByokUsage"]>[0],
+    payload: Parameters<InternalBillingClient["recordByokUsage"]>[1],
   ) {
     const outboxKey = `byok:${key}`;
+    const enrichedPayload = {
+      ...payload,
+      ...(authContext.actorId && !payload.actorId
+        ? { actorId: authContext.actorId }
+        : {}),
+    };
     const fingerprint = createHash("sha256")
-      .update(JSON.stringify({ keyHash: hashApiKey(apiKey), payload }))
+      .update(
+        JSON.stringify({
+          productId: authContext.productId,
+          payload: enrichedPayload,
+        }),
+      )
       .digest("hex");
     try {
       await this.outbox.enqueueStandalone(
         outboxKey,
         fingerprint,
-        { action: "byok_usage", idempotencyKey: key, payload },
+        {
+          action: "byok_usage",
+          idempotencyKey: key,
+          payload: enrichedPayload,
+        },
         { recorded: true },
-        apiKey,
+        authContext.productId,
       );
       void this.outbox.flush().catch(() => undefined);
     } catch {
       await this.billing
-        .recordByokUsage(payload, apiKey, key)
+        .recordByokUsage(authContext.productId, enrichedPayload, key)
         .catch(() => undefined);
     }
   }
 
-  async listModels(apiKey: string, kindFilter: "llm" | "stt" | "all" = "llm") {
-    const catalog = await this.getCatalog(apiKey);
+  async listModels(
+    authContext: GatewayAuthContext,
+    kindFilter: "llm" | "stt" | "all" = "llm",
+  ) {
+    const catalog = await this.getCatalog(authContext.productId);
     const { keys } = await this.credentialCache.getPlatformCredentials(
-      apiKey,
+      authContext.productId,
       this.envProviderKeys(),
     );
     const created = Math.floor(Date.now() / 1000);
@@ -337,7 +364,15 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  resolveAccountId(headerAccountId?: string): string {
+  resolveAccountId(
+    authContext: GatewayAuthContext,
+    headerAccountId?: string,
+  ): string {
+    // In User JWT, PAT, and WS-ticket modes the account is strictly bound to
+    // the verified credential; client-supplied x-billing-account-id is ignored.
+    if (authContext.accountId) {
+      return authContext.accountId;
+    }
     if (headerAccountId) {
       const parsed = z.uuid().safeParse(headerAccountId);
       if (!parsed.success)
@@ -360,7 +395,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
   }
 
   async resolveSttTarget(
-    apiKey: string,
+    authContext: GatewayAuthContext,
     provider: string,
     requestedModel: string | undefined,
     headerAccountId?: string,
@@ -370,8 +405,8 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       preferredFeatureKey?: "stt.live" | "stt.transcribe";
     },
   ) {
-    const accountId = this.resolveAccountId(headerAccountId);
-    const catalog = await this.getCatalog(apiKey);
+    const accountId = this.resolveAccountId(authContext, headerAccountId);
+    const catalog = await this.getCatalog(authContext.productId);
     const normalizedRequested = requestedModel?.trim().replace(/^models\//, "");
 
     const eligible = catalog.models.filter(
@@ -449,14 +484,14 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async resolveChatTarget(
-    apiKey: string,
+    authContext: GatewayAuthContext,
     requestedModel: string,
     headerAccountId?: string,
     headerFeatureId?: string,
   ) {
-    const accountId = this.resolveAccountId(headerAccountId);
+    const accountId = this.resolveAccountId(authContext, headerAccountId);
 
-    const catalog = await this.getCatalog(apiKey);
+    const catalog = await this.getCatalog(authContext.productId);
     const llmModels = catalog.models.filter(
       (m) => m.hasActivePrice && isGatewayModelExecutable(m),
     );
@@ -508,7 +543,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
   }
 
   async call(
-    apiKey: string,
+    authContext: GatewayAuthContext,
     key: string,
     input: {
       accountId: string;
@@ -520,8 +555,12 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     },
     headers?: { byokMode?: ByokMode; byokApiKey?: string },
   ) {
-    const keyHash = hashApiKey(apiKey);
-    const catalog = await this.getCatalog(apiKey);
+    const productId = authContext.productId;
+    // In User JWT / PAT / WS-ticket modes, body accountId cannot override the
+    // account bound to the verified credential.
+    const accountId = authContext.accountId ?? input.accountId;
+    const effectiveInput = { ...input, accountId };
+    const catalog = await this.getCatalog(productId);
 
     const requestedByokMode = input.byokMode ?? headers?.byokMode;
     const requestedByokKey = headers?.byokApiKey;
@@ -545,22 +584,20 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
         throw new BadRequestException({ code: "MODEL_NOT_FOUND" });
       }
       const execCtx = await this.resolveExecutionContext(
-        apiKey,
-        input.accountId,
+        authContext,
+        accountId,
         targetModel.provider,
         requestedByokMode,
         requestedByokKey,
       );
       if (execCtx.mode === "byok") {
         await this.billing
-          .authorizeByok(
-            {
-              accountId: input.accountId,
-              featureId: input.featureId,
-              modelId: targetModel.id,
-            },
-            apiKey,
-          )
+          .authorizeByok(productId, {
+            accountId,
+            featureId: input.featureId,
+            modelId: targetModel.id,
+            ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
+          })
           .catch(rethrowBillingError);
         let result;
         try {
@@ -574,8 +611,8 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
             execCtx.configs,
           );
         } catch (error) {
-          await this.recordByokUsageDurable(apiKey, key, {
-            accountId: input.accountId,
+          await this.recordByokUsageDurable(authContext, key, {
+            accountId,
             featureId: input.featureId,
             modelId: targetModel.id,
             meters: {},
@@ -584,8 +621,8 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
           const mapped = this.mapByokProviderError(error);
           throw new HttpException({ code: mapped.code }, mapped.status);
         }
-        await this.recordByokUsageDurable(apiKey, key, {
-          accountId: input.accountId,
+        await this.recordByokUsageDurable(authContext, key, {
+          accountId,
           featureId: input.featureId,
           modelId: targetModel.id,
           meters: result.usage.meters,
@@ -597,7 +634,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     }
 
     const fingerprint = createHash("sha256")
-      .update(JSON.stringify({ keyHash, input }))
+      .update(JSON.stringify({ productId, input: effectiveInput }))
       .digest("hex");
     const existing = await this.pool.query(
       `SELECT fingerprint,response FROM gateway.commit_outbox WHERE request_key=$1`,
@@ -618,24 +655,25 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       input.messages.length * 32;
     const { hold, model } = await this.billing
       .reserveMetered(
+        productId,
         {
-          accountId: input.accountId,
+          accountId,
           featureId: input.featureId,
           ...(input.modelId ? { modelId: input.modelId } : {}),
+          ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
           meters: {
             input_tokens: String(estimatedInput),
             output_tokens: String(input.maxOutputTokens),
           },
         },
-        apiKey,
         key,
       )
       .catch(rethrowBillingError);
     const platform = await this.credentialCache.getPlatformCredentials(
-      apiKey,
+      productId,
       this.envProviderKeys(),
     );
-    const prior = await this.outbox.begin(key, fingerprint, hold.id, apiKey);
+    const prior = await this.outbox.begin(key, fingerprint, hold.id, productId);
     if (!prior.created) {
       if (prior.response) {
         if ((prior.response as { error?: unknown }).error)
@@ -698,7 +736,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
         );
       else if (!captured)
         await this.billing
-          .reportDiscrepancy(hold.id, apiKey, "provider_outcome_unknown")
+          .reportDiscrepancy(productId, hold.id, "provider_outcome_unknown")
           .catch(() => undefined);
       throw new ServiceUnavailableException({ code: "PROVIDER_FAILED" });
     }
@@ -712,7 +750,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
   }
 
   async chatCompletion(
-    apiKey: string,
+    authContext: GatewayAuthContext,
     key: string,
     input: OpenAiChatRequest,
     headers: {
@@ -722,20 +760,20 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       byokApiKey?: string;
     },
   ) {
-    const keyHash = hashApiKey(apiKey);
+    const productId = authContext.productId;
     const {
       accountId,
       featureId,
       modelId,
       model: targetModel,
     } = await this.resolveChatTarget(
-      apiKey,
+      authContext,
       input.model,
       headers.accountId,
       headers.featureId,
     );
     const execCtx = await this.resolveExecutionContext(
-      apiKey,
+      authContext,
       accountId,
       targetModel.provider,
       headers.byokMode,
@@ -751,10 +789,12 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
 
     if (execCtx.mode === "byok") {
       await this.billing
-        .authorizeByok(
-          { accountId, featureId, modelId: targetModel.id },
-          apiKey,
-        )
+        .authorizeByok(productId, {
+          accountId,
+          featureId,
+          modelId: targetModel.id,
+          ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
+        })
         .catch(rethrowBillingError);
       let result;
       try {
@@ -781,7 +821,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
           execCtx.configs,
         );
       } catch (error) {
-        await this.recordByokUsageDurable(apiKey, key, {
+        await this.recordByokUsageDurable(authContext, key, {
           accountId,
           featureId,
           modelId,
@@ -825,7 +865,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
         usage: formatOpenAiUsage(result.usage.meters),
       };
 
-      await this.recordByokUsageDurable(apiKey, key, {
+      await this.recordByokUsageDurable(authContext, key, {
         accountId,
         featureId,
         modelId,
@@ -837,7 +877,9 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     }
 
     const fingerprint = createHash("sha256")
-      .update(JSON.stringify({ keyHash, accountId, featureId, modelId, input }))
+      .update(
+        JSON.stringify({ productId, accountId, featureId, modelId, input }),
+      )
       .digest("hex");
     const existing = await this.pool.query(
       `SELECT fingerprint,response FROM gateway.commit_outbox WHERE request_key=$1`,
@@ -860,21 +902,22 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
 
     const { hold, model } = await this.billing
       .reserveMetered(
+        productId,
         {
           accountId,
           featureId,
           modelId,
+          ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
           meters: {
             input_tokens: String(estimatedInput),
             output_tokens: String(reserveOutputTokens),
           },
         },
-        apiKey,
         key,
       )
       .catch(rethrowBillingError);
 
-    const prior = await this.outbox.begin(key, fingerprint, hold.id, apiKey);
+    const prior = await this.outbox.begin(key, fingerprint, hold.id, productId);
     if (!prior.created) {
       if (prior.response) {
         if ((prior.response as { error?: unknown }).error)
@@ -947,7 +990,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
         );
       } else if (!captured) {
         await this.billing
-          .reportDiscrepancy(hold.id, apiKey, "provider_outcome_unknown")
+          .reportDiscrepancy(productId, hold.id, "provider_outcome_unknown")
           .catch(() => undefined);
       }
       void this.outbox.flush().catch(() => undefined);
@@ -997,7 +1040,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
   }
 
   async streamChatCompletion(
-    apiKey: string,
+    authContext: GatewayAuthContext,
     key: string,
     input: OpenAiChatRequest,
     headers: {
@@ -1009,20 +1052,20 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     req: FastifyRequest,
     reply: FastifyReply,
   ) {
-    const keyHash = hashApiKey(apiKey);
+    const productId = authContext.productId;
     const {
       accountId,
       featureId,
       modelId,
       model: targetModel,
     } = await this.resolveChatTarget(
-      apiKey,
+      authContext,
       input.model,
       headers.accountId,
       headers.featureId,
     );
     const execCtx = await this.resolveExecutionContext(
-      apiKey,
+      authContext,
       accountId,
       targetModel.provider,
       headers.byokMode,
@@ -1030,7 +1073,9 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     );
     const isByok = execCtx.mode === "byok";
     const fingerprint = createHash("sha256")
-      .update(JSON.stringify({ keyHash, accountId, featureId, modelId, input }))
+      .update(
+        JSON.stringify({ productId, accountId, featureId, modelId, input }),
+      )
       .digest("hex");
 
     const maxOutputTokens =
@@ -1049,31 +1094,39 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     } = targetModel;
     if (isByok) {
       await this.billing
-        .authorizeByok(
-          { accountId, featureId, modelId: targetModel.id },
-          apiKey,
-        )
+        .authorizeByok(productId, {
+          accountId,
+          featureId,
+          modelId: targetModel.id,
+          ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
+        })
         .catch(rethrowBillingError);
     } else {
       const reserved = await this.billing
         .reserveMetered(
+          productId,
           {
             accountId,
             featureId,
             modelId,
+            ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
             meters: {
               input_tokens: String(estimatedInput),
               output_tokens: String(reserveOutputTokens),
             },
           },
-          apiKey,
           key,
         )
         .catch(rethrowBillingError);
       hold = reserved.hold;
       model = reserved.model;
 
-      const prior = await this.outbox.begin(key, fingerprint, hold.id, apiKey);
+      const prior = await this.outbox.begin(
+        key,
+        fingerprint,
+        hold.id,
+        productId,
+      );
       if (!prior.created) {
         throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
       }
@@ -1261,7 +1314,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
 
       if (finalUsage) {
         if (isByok) {
-          await this.recordByokUsageDurable(apiKey, key, {
+          await this.recordByokUsageDurable(authContext, key, {
             accountId,
             featureId,
             modelId,
@@ -1293,7 +1346,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       }
     } catch (error) {
       if (isByok) {
-        await this.recordByokUsageDurable(apiKey, key, {
+        await this.recordByokUsageDurable(authContext, key, {
           accountId,
           featureId,
           modelId,
@@ -1342,7 +1395,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
           );
         } else if (!captured) {
           await this.billing
-            .reportDiscrepancy(hold.id, apiKey, "provider_outcome_unknown")
+            .reportDiscrepancy(productId, hold.id, "provider_outcome_unknown")
             .catch(() => undefined);
         }
         if (!streamStarted) {
@@ -1379,19 +1432,33 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
   }
 }
 
+const wsTicketRequestSchema = z
+  .object({
+    channel: wsTicketChannelSchema,
+  })
+  .strict();
+
 @Controller()
 export class GatewayController {
   constructor(@Inject(GatewayService) readonly service: GatewayService) {}
 
-  private extractApiKey(auth: string | undefined): string {
+  private extractBearerToken(auth: string | undefined): string {
     if (!auth?.startsWith("Bearer ")) {
       throw new UnauthorizedException({ code: "INVALID_API_KEY" });
     }
-    const apiKey = auth.slice(7).trim();
-    if (!apiKey) {
+    const token = auth.slice(7).trim();
+    if (!token) {
       throw new UnauthorizedException({ code: "INVALID_API_KEY" });
     }
-    return apiKey;
+    return token;
+  }
+
+  private async authenticate(
+    auth: string | undefined,
+    productCodeHeader?: string,
+  ): Promise<GatewayAuthContext> {
+    const token = this.extractBearerToken(auth);
+    return this.service.auth.authenticate(token, { productCodeHeader });
   }
 
   @Get("health")
@@ -1399,12 +1466,37 @@ export class GatewayController {
     return { status: "ok", service: "gateway" };
   }
 
-  @Get("models")
-  models(
+  @Post("ws-ticket")
+  @HttpCode(200)
+  async createWsTicket(
     @Headers("authorization") auth: string | undefined,
+    @Headers("x-billing-account-id") accountIdHeader: string | undefined,
+    @Headers("x-billing-product-code") productCodeHeader: string | undefined,
+    @Body() body: unknown,
+  ) {
+    const authContext = await this.authenticate(auth, productCodeHeader);
+    const parsed = wsTicketRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    const accountId = this.service.resolveAccountId(
+      authContext,
+      accountIdHeader,
+    );
+    return this.service.wsTickets.issue(
+      authContext,
+      accountId,
+      parsed.data.channel,
+    );
+  }
+
+  @Get("models")
+  async models(
+    @Headers("authorization") auth: string | undefined,
+    @Headers("x-billing-product-code") productCodeHeader: string | undefined,
     @Query("kind") kindRaw: string | undefined,
   ) {
-    const apiKey = this.extractApiKey(auth);
+    const authContext = await this.authenticate(auth, productCodeHeader);
     let kindFilter: "llm" | "stt" | "all" = "llm";
     if (kindRaw !== undefined && kindRaw.trim() !== "") {
       const parsed = z
@@ -1415,7 +1507,7 @@ export class GatewayController {
       }
       kindFilter = parsed.data;
     }
-    return this.service.listModels(apiKey, kindFilter);
+    return this.service.listModels(authContext, kindFilter);
   }
 
   @Post("stt/deepgram/v1/listen")
@@ -1425,13 +1517,17 @@ export class GatewayController {
     @Headers("idempotency-key") idempotencyKey: string | undefined,
     @Headers("x-billing-account-id") accountId: string | undefined,
     @Headers("x-billing-feature-id") featureId: string | undefined,
+    @Headers("x-billing-product-code") productCodeHeader: string | undefined,
     @Headers("x-billing-byok-mode") byokModeRaw: string | undefined,
     @Headers("x-byok-api-key") byokApiKey: string | undefined,
     @Headers("content-type") contentType: string | undefined,
     @Query() query: Record<string, string | string[] | undefined>,
     @Body() body: unknown,
   ) {
-    const apiKey = extractDeepgramApiKey(auth);
+    const token = extractDeepgramApiKey(auth);
+    const authContext = await this.service.auth.authenticate(token, {
+      productCodeHeader,
+    });
     if (
       idempotencyKey !== undefined &&
       !/^[a-zA-Z0-9_-]{1,120}$/.test(idempotencyKey)
@@ -1440,7 +1536,7 @@ export class GatewayController {
     const byokMode = this.parseByokMode(byokModeRaw);
     const key = idempotencyKey ?? `dg_batch_${randomUUID().replace(/-/g, "")}`;
     return handleDeepgramBatchHttp(this.service, {
-      apiKey,
+      authContext,
       idempotencyKey: key,
       query,
       contentType,
@@ -1468,13 +1564,14 @@ export class GatewayController {
     @Headers("idempotency-key") idempotencyKey: string | undefined,
     @Headers("x-billing-account-id") accountId: string | undefined,
     @Headers("x-billing-feature-id") featureId: string | undefined,
+    @Headers("x-billing-product-code") productCodeHeader: string | undefined,
     @Headers("x-billing-byok-mode") byokModeRaw: string | undefined,
     @Headers("x-byok-api-key") byokApiKey: string | undefined,
     @Body() body: unknown,
     @Req() req: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
-    const apiKey = this.extractApiKey(auth);
+    const authContext = await this.authenticate(auth, productCodeHeader);
     const parsed = openAiChatRequestSchema.safeParse(body);
     if (!parsed.success)
       throw new BadRequestException({ code: "INVALID_REQUEST" });
@@ -1487,7 +1584,7 @@ export class GatewayController {
     const key = idempotencyKey ?? `chat_${randomUUID().replace(/-/g, "")}`;
     if (parsed.data.stream) {
       await this.service.streamChatCompletion(
-        apiKey,
+        authContext,
         key,
         parsed.data,
         { accountId, featureId, byokMode, byokApiKey },
@@ -1496,7 +1593,7 @@ export class GatewayController {
       );
       return;
     }
-    return this.service.chatCompletion(apiKey, key, parsed.data, {
+    return this.service.chatCompletion(authContext, key, parsed.data, {
       accountId,
       featureId,
       byokMode,
@@ -1508,11 +1605,12 @@ export class GatewayController {
   async generate(
     @Headers("authorization") auth: string | undefined,
     @Headers("idempotency-key") key: string | undefined,
+    @Headers("x-billing-product-code") productCodeHeader: string | undefined,
     @Headers("x-billing-byok-mode") byokModeRaw: string | undefined,
     @Headers("x-byok-api-key") byokApiKey: string | undefined,
     @Body() body: unknown,
   ) {
-    const apiKey = this.extractApiKey(auth);
+    const authContext = await this.authenticate(auth, productCodeHeader);
     const parsed = z
       .object({
         accountId: z.uuid(),
@@ -1537,7 +1635,7 @@ export class GatewayController {
     if (!parsed.success || !key || !/^[a-zA-Z0-9_-]{1,120}$/.test(key))
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     const byokMode = this.parseByokMode(byokModeRaw);
-    return this.service.call(apiKey, key, parsed.data, {
+    return this.service.call(authContext, key, parsed.data, {
       byokMode,
       byokApiKey,
     });

@@ -96,14 +96,14 @@ test("CredentialCache isolates product caches by API key and invalidates only ma
   const productB = "019a85e0-2222-7222-8222-222222222222";
   const counts: Record<string, number> = { "key-a": 0, "key-b": 0 };
   const billing = {
-    productCredentials: async (apiKey: string) => {
-      counts[apiKey] = (counts[apiKey] ?? 0) + 1;
+    productCredentials: async (productId: string) => {
+      counts[productId] = (counts[productId] ?? 0) + 1;
       return {
-        productId: apiKey === "key-a" ? productA : productB,
+        productId,
         credentials: [
           {
             provider: "openai",
-            apiKey: apiKey === "key-a" ? "openai-a" : "openai-b",
+            apiKey: productId === productA ? "openai-a" : "openai-b",
             config: null,
             source: "product" as const,
           },
@@ -111,13 +111,13 @@ test("CredentialCache isolates product caches by API key and invalidates only ma
       };
     },
     accountCredential: async (
+      productId: string,
       _accountId: string,
       provider: string,
-      apiKey: string,
     ) => ({
       credential: {
         provider,
-        apiKey: `${apiKey}-acc`,
+        apiKey: `${productId}-acc`,
         config: null,
         source: "account" as const,
       },
@@ -125,26 +125,33 @@ test("CredentialCache isolates product caches by API key and invalidates only ma
   } as unknown as BillingClientLike;
 
   const cache = new CredentialCache(billing);
-  const resA = await cache.getPlatformCredentials("key-a", {});
-  const resB = await cache.getPlatformCredentials("key-b", {});
+  const resA = await cache.getPlatformCredentials(productA, {});
+  const resB = await cache.getPlatformCredentials(productB, {});
   expect(resA.keys.openai).toBe("openai-a");
   expect(resB.keys.openai).toBe("openai-b");
-  expect(counts["key-a"]).toBe(1);
-  expect(counts["key-b"]).toBe(1);
+  expect(counts[productA]).toBe(1);
+  expect(counts[productB]).toBe(1);
 
   cache.handleInvalidationMessage(
     JSON.stringify({ scope: "product", productId: productA }),
   );
-  await cache.getPlatformCredentials("key-a", {});
-  await cache.getPlatformCredentials("key-b", {});
-  expect(counts["key-a"]).toBe(2);
-  expect(counts["key-b"]).toBe(1);
+  await cache.getPlatformCredentials(productA, {});
+  await cache.getPlatformCredentials(productB, {});
+  expect(counts[productA]).toBe(2);
+  expect(counts[productB]).toBe(1);
 });
 
 test("gateway BYOK skips reserveMetered, uses transient/stored key, records zero-cost usage, and never falls back on 401/429", async () => {
   const accountId = "019a85e0-1111-7111-8111-111111111111";
   const featureId = "019a85e0-2222-7222-8222-222222222222";
   const modelId = "019a85e0-3333-7333-8333-333333333333";
+  const productId = "019a85e0-4444-7444-8444-444444444444";
+  const authCtx = {
+    mode: "s2s" as const,
+    productId,
+    productCode: "tyco",
+    principalKey: "s2s:test",
+  };
 
   let entitlementsResult: Record<string, boolean | number | string> = {
     "byok.allowed": true,
@@ -195,7 +202,7 @@ test("gateway BYOK skips reserveMetered, uses transient/stored key, records zero
       credentials: [],
     }),
     accountCredential: async () => ({ credential: null }),
-    recordByokUsage: async (payload: unknown) => {
+    recordByokUsage: async (_productId: string, payload: unknown) => {
       recordedByok.push(payload);
       return {
         id: "019a85e0-5555-7555-8555-555555555555",
@@ -222,28 +229,28 @@ test("gateway BYOK skips reserveMetered, uses transient/stored key, records zero
             payload?: unknown;
           },
           _response: unknown,
-          _apiKey: string,
+          _productId: string,
         ) => Promise<void>;
         flush: () => Promise<void>;
       };
     }
   ).outbox = {
-    enqueueStandalone: async (_key, _fp, delivery, _response, apiKey) => {
+    enqueueStandalone: async (_key, _fp, delivery, _response, pId) => {
       enqueuedByok.push(delivery);
       if (delivery.action === "byok_usage") {
         await (
           service as unknown as {
             billing: {
               recordByokUsage: (
+                productId: string,
                 payload: unknown,
-                apiKey: string,
                 idempotencyKey: string,
               ) => Promise<unknown>;
             };
           }
         ).billing.recordByokUsage(
+          pId,
           delivery.payload,
-          apiKey,
           delivery.idempotencyKey ?? "k",
         );
       }
@@ -255,7 +262,7 @@ test("gateway BYOK skips reserveMetered, uses transient/stored key, records zero
   entitlementsResult = {};
   await expect(
     service.chatCompletion(
-      "prod-key",
+      authCtx,
       "k1",
       {
         model: "openai/gpt-4o-mini",
@@ -269,7 +276,7 @@ test("gateway BYOK skips reserveMetered, uses transient/stored key, records zero
   entitlementsResult = { "byok.allowed": true };
   await expect(
     service.chatCompletion(
-      "prod-key",
+      authCtx,
       "k2",
       {
         model: "openai/gpt-4o-mini",
@@ -303,7 +310,7 @@ test("gateway BYOK skips reserveMetered, uses transient/stored key, records zero
     });
 
   const ok = (await service.chatCompletion(
-    "prod-key",
+    authCtx,
     "k3",
     {
       model: "openai/gpt-4o-mini",
@@ -327,7 +334,7 @@ test("gateway BYOK skips reserveMetered, uses transient/stored key, records zero
     .reply(401, { error: { message: "bad key" } });
   await expect(
     service.chatCompletion(
-      "prod-key",
+      authCtx,
       "k4",
       {
         model: "openai/gpt-4o-mini",
@@ -344,7 +351,7 @@ test("gateway BYOK skips reserveMetered, uses transient/stored key, records zero
     .reply(429, { error: { message: "rate limit" } });
   await expect(
     service.chatCompletion(
-      "prod-key",
+      authCtx,
       "k5",
       {
         model: "openai/gpt-4o-mini",
@@ -362,7 +369,7 @@ test("gateway BYOK skips reserveMetered, uses transient/stored key, records zero
   authorizeError = new HttpException({ code: "ENTITLEMENT_DENIED" }, 403);
   await expect(
     service.chatCompletion(
-      "prod-key",
+      authCtx,
       "k6",
       {
         model: "openai/gpt-4o-mini",
@@ -375,7 +382,7 @@ test("gateway BYOK skips reserveMetered, uses transient/stored key, records zero
   authorizeError = new HttpException({ code: "LIMIT_EXCEEDED" }, 429);
   await expect(
     service.chatCompletion(
-      "prod-key",
+      authCtx,
       "k7",
       {
         model: "openai/gpt-4o-mini",
@@ -392,13 +399,13 @@ test("gateway BYOK skips reserveMetered, uses transient/stored key, records zero
 test("CommitOutbox delivers byok_usage entries without hold_id", async () => {
   const queries: string[] = [];
   const delivered: Array<{
+    productId: string;
     payload: unknown;
-    apiKey: string;
     idempotencyKey: string;
   }> = [];
   const pendingRow = {
     request_key: "byok:k1",
-    api_key: "prod-key",
+    product_id: "019a85e0-4444-7444-8444-444444444444",
     payload: {
       action: "byok_usage" as const,
       idempotencyKey: "k1",
@@ -429,11 +436,11 @@ test("CommitOutbox delivers byok_usage entries without hold_id", async () => {
   };
   const billing = {
     recordByokUsage: async (
+      productId: string,
       payload: unknown,
-      apiKey: string,
       idempotencyKey: string,
     ) => {
-      delivered.push({ payload, apiKey, idempotencyKey });
+      delivered.push({ productId, payload, idempotencyKey });
       return {
         id: "019a85e0-5555-7555-8555-555555555555",
         byok: true as const,
@@ -453,7 +460,7 @@ test("CommitOutbox delivers byok_usage entries without hold_id", async () => {
   await outbox.flush();
 
   expect(delivered).toHaveLength(1);
-  expect(delivered[0]?.apiKey).toBe("prod-key");
+  expect(delivered[0]?.productId).toBe("019a85e0-4444-7444-8444-444444444444");
   expect(delivered[0]?.idempotencyKey).toBe("k1");
   expect(queries.some((q) => q.includes("hold_id IS NOT NULL"))).toBe(true);
   expect(

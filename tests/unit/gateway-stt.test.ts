@@ -49,6 +49,13 @@ process.env.BILLING_API_URL ??= "http://billing.local";
 const { GatewayService } = await import("../../apps/gateway/src/module.js");
 
 const ACCOUNT_ID = "0193a000-0000-7000-8000-000000000002";
+const PRODUCT_ID = "0193a000-0000-7000-8000-000000000001";
+const TEST_AUTH_CTX = {
+  mode: "s2s" as const,
+  productId: PRODUCT_ID,
+  productCode: "tyco",
+  principalKey: "s2s:test",
+};
 const FEATURE_ID = "0193a000-0000-7000-8000-000000000007";
 const DG_MODEL_ID = "0193a000-0000-7000-8000-000000000201";
 const GEMINI_MODEL_ID = "0193a000-0000-7000-8000-000000000202";
@@ -109,6 +116,16 @@ function createMockService(overrides: Partial<Record<string, unknown>> = {}) {
   }));
 
   const service = {
+    auth: {
+      authenticate: makeSpy(async () => TEST_AUTH_CTX),
+    },
+    wsTickets: {
+      consume: makeSpy(async () => ({
+        ...TEST_AUTH_CTX,
+        mode: "ws_ticket" as const,
+        accountId: ACCOUNT_ID,
+      })),
+    },
     billing: {
       reserveMetered,
       authorizeByok,
@@ -386,7 +403,7 @@ describe("Deepgram helpers & batch HTTP", () => {
       );
 
     const res = await handleDeepgramBatchHttp(service, {
-      apiKey: "gw-key",
+      authContext: TEST_AUTH_CTX,
       idempotencyKey: "batch_1",
       query: { model: "nova-3", language: "en" },
       contentType: "audio/wav",
@@ -416,7 +433,7 @@ describe("Deepgram helpers & batch HTTP", () => {
       }),
     });
     await handleDeepgramBatchHttp(byokService, {
-      apiKey: "gw-key",
+      authContext: TEST_AUTH_CTX,
       idempotencyKey: "batch_2",
       query: { model: "nova-3" },
       contentType: "application/json",
@@ -426,7 +443,9 @@ describe("Deepgram helpers & batch HTTP", () => {
       fetchImpl: fetchMock,
     });
     expect(byokMocks.authorizeByok.mock.calls).toHaveLength(1);
-    expect(byokMocks.recordByokUsageDurable.mock.calls[0]?.[0]).toBe("gw-key");
+    expect(byokMocks.recordByokUsageDurable.mock.calls[0]?.[0]).toEqual(
+      TEST_AUTH_CTX,
+    );
     expect(byokMocks.recordByokUsageDurable.mock.calls[0]?.[1]).toBe("batch_2");
     expect(byokMocks.recordByokUsageDurable.mock.calls[0]?.[2]).toEqual(
       expect.objectContaining({
@@ -1298,10 +1317,12 @@ describe("Gemini Live UsageTracker & WebSocket proxy", () => {
     });
   });
 
-  test("rejects Gemini Live pre-upgrade with 401 when validateApiKey fails without ?model=", async () => {
+  test("rejects Gemini Live pre-upgrade with 401 when auth fails without ?model=", async () => {
     const { service } = createMockService({
-      validateApiKey: async () => {
-        throw new HttpException({ code: "INVALID_API_KEY" }, 401);
+      auth: {
+        authenticate: async () => {
+          throw new HttpException({ code: "INVALID_API_KEY" }, 401);
+        },
       },
     });
     const gwWss = new WebSocketServer({ noServer: true });

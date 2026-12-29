@@ -11,6 +11,7 @@ import { createHash, randomUUID } from "node:crypto";
 import WebSocket, { type WebSocketServer } from "ws";
 import { BillingHttpError } from "@billing/client";
 import { byokModeSchema, type ByokMode } from "@billing/contracts";
+import type { GatewayAuthContext } from "./auth.js";
 import type { GatewayService } from "./module.js";
 
 const DEFAULT_DEEPGRAM_HTTP_BASE_URL = "https://api.deepgram.com";
@@ -203,7 +204,7 @@ export function parseDeepgramMetadata(
 export async function handleDeepgramBatchHttp(
   service: GatewayService,
   options: {
-    apiKey: string;
+    authContext: GatewayAuthContext;
     idempotencyKey: string;
     query: Record<string, string | string[] | undefined>;
     contentType?: string;
@@ -215,6 +216,7 @@ export async function handleDeepgramBatchHttp(
     fetchImpl?: typeof fetch;
   },
 ): Promise<unknown> {
+  const { authContext } = options;
   const searchParams = new URLSearchParams();
   for (const [k, v] of Object.entries(options.query)) {
     if (Array.isArray(v)) {
@@ -231,7 +233,7 @@ export async function handleDeepgramBatchHttp(
     featureId,
     model: targetModel,
   } = await service.resolveSttTarget(
-    options.apiKey,
+    authContext,
     "deepgram",
     requestedModel,
     options.accountId,
@@ -239,7 +241,7 @@ export async function handleDeepgramBatchHttp(
     { preferredFeatureKey: "stt.transcribe" },
   );
   const execCtx = await service.resolveExecutionContext(
-    options.apiKey,
+    authContext,
     accountId,
     "deepgram",
     options.byokMode,
@@ -247,7 +249,6 @@ export async function handleDeepgramBatchHttp(
   );
   const isByok = execCtx.mode === "byok";
   const key = options.idempotencyKey;
-  const keyHash = hashValue(options.apiKey);
 
   const isJsonBody =
     typeof options.contentType === "string" &&
@@ -268,15 +269,17 @@ export async function handleDeepgramBatchHttp(
   let hold: { id: string } | undefined;
   if (isByok) {
     await service.billing
-      .authorizeByok(
-        { accountId, featureId, modelId: targetModel.id },
-        options.apiKey,
-      )
+      .authorizeByok(authContext.productId, {
+        accountId,
+        featureId,
+        modelId: targetModel.id,
+        ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
+      })
       .catch((error) => service.rethrowBilling(error));
   } else {
     const fingerprint = hashValue(
       JSON.stringify({
-        keyHash,
+        productId: authContext.productId,
         accountId,
         featureId,
         modelId: targetModel.id,
@@ -286,13 +289,14 @@ export async function handleDeepgramBatchHttp(
     );
     const reserved = await service.billing
       .reserveMetered(
+        authContext.productId,
         {
           accountId,
           featureId,
           modelId: targetModel.id,
+          ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
           meters: { audio_seconds: INITIAL_HOLD_AUDIO_SECONDS },
         },
-        options.apiKey,
         key,
       )
       .catch((error) => service.rethrowBilling(error));
@@ -301,7 +305,7 @@ export async function handleDeepgramBatchHttp(
       key,
       fingerprint,
       hold.id,
-      options.apiKey,
+      authContext.productId,
     );
     if (!prior.created) {
       throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
@@ -327,7 +331,7 @@ export async function handleDeepgramBatchHttp(
     });
   } catch {
     if (isByok) {
-      await service.recordByokUsageDurable(options.apiKey, key, {
+      await service.recordByokUsageDurable(authContext, key, {
         accountId,
         featureId,
         modelId: targetModel.id,
@@ -351,7 +355,7 @@ export async function handleDeepgramBatchHttp(
 
   if (!response.ok) {
     if (isByok) {
-      await service.recordByokUsageDurable(options.apiKey, key, {
+      await service.recordByokUsageDurable(authContext, key, {
         accountId,
         featureId,
         modelId: targetModel.id,
@@ -401,7 +405,7 @@ export async function handleDeepgramBatchHttp(
   };
 
   if (isByok) {
-    await service.recordByokUsageDurable(options.apiKey, key, {
+    await service.recordByokUsageDurable(authContext, key, {
       accountId,
       featureId,
       modelId: targetModel.id,
@@ -452,14 +456,33 @@ export async function handleDeepgramLiveUpgrade(
   options?: { upstreamBaseUrl?: string; heartbeatIntervalMs?: number },
 ): Promise<void> {
   const url = new URL(req.url ?? "/", "http://localhost");
-  let apiKey: string;
+  if (
+    url.searchParams.has("token") ||
+    url.searchParams.has("jwt") ||
+    url.searchParams.has("access_token")
+  ) {
+    writeWsHttpError(socket, 401, "TOKEN_IN_QUERY_FORBIDDEN");
+    return;
+  }
+
+  let authContext: GatewayAuthContext;
   let accountId: string;
   let featureId: string;
   let targetModel: { id: string; provider: string; model: string };
   let execCtx: Awaited<ReturnType<GatewayService["resolveExecutionContext"]>>;
 
   try {
-    apiKey = extractDeepgramApiKey(headerValue(req.headers, "authorization"));
+    const ticket = url.searchParams.get("ticket")?.trim();
+    if (ticket) {
+      authContext = await service.wsTickets.consume(ticket, "stt");
+    } else {
+      const token = extractDeepgramApiKey(
+        headerValue(req.headers, "authorization"),
+      );
+      authContext = await service.auth.authenticate(token, {
+        productCodeHeader: headerValue(req.headers, "x-billing-product-code"),
+      });
+    }
     const headerAccountId = headerValue(req.headers, "x-billing-account-id");
     const headerFeatureId = headerValue(req.headers, "x-billing-feature-id");
     const byokMode = parseByokModeHeader(
@@ -469,7 +492,7 @@ export async function handleDeepgramLiveUpgrade(
     const requestedModel = url.searchParams.get("model")?.trim() || undefined;
 
     const resolved = await service.resolveSttTarget(
-      apiKey,
+      authContext,
       "deepgram",
       requestedModel,
       headerAccountId,
@@ -479,7 +502,7 @@ export async function handleDeepgramLiveUpgrade(
     featureId = resolved.featureId;
     targetModel = resolved.model;
     execCtx = await service.resolveExecutionContext(
-      apiKey,
+      authContext,
       accountId,
       "deepgram",
       byokMode,
@@ -500,15 +523,17 @@ export async function handleDeepgramLiveUpgrade(
   try {
     if (isByok) {
       await service.billing
-        .authorizeByok(
-          { accountId, featureId, modelId: targetModel.id },
-          apiKey,
-        )
+        .authorizeByok(authContext.productId, {
+          accountId,
+          featureId,
+          modelId: targetModel.id,
+          ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
+        })
         .catch((error) => service.rethrowBilling(error));
     } else {
       const fingerprint = hashValue(
         JSON.stringify({
-          keyHash: hashValue(apiKey),
+          productId: authContext.productId,
           accountId,
           featureId,
           modelId: targetModel.id,
@@ -517,13 +542,14 @@ export async function handleDeepgramLiveUpgrade(
       );
       const reserved = await service.billing
         .reserveMetered(
+          authContext.productId,
           {
             accountId,
             featureId,
             modelId: targetModel.id,
+            ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
             meters: { audio_seconds: INITIAL_HOLD_AUDIO_SECONDS },
           },
-          apiKey,
           requestKey,
         )
         .catch((error) => service.rethrowBilling(error));
@@ -532,7 +558,7 @@ export async function handleDeepgramLiveUpgrade(
         requestKey,
         fingerprint,
         hold.id,
-        apiKey,
+        authContext.productId,
       );
       if (!prior.created) {
         writeWsHttpError(socket, 409, "REQUEST_IN_PROGRESS");
@@ -599,7 +625,7 @@ export async function handleDeepgramLiveUpgrade(
 
     if (isByok) {
       if (billedSeconds === 0 && status === "ok") return;
-      await service.recordByokUsageDurable(apiKey, requestKey, {
+      await service.recordByokUsageDurable(authContext, requestKey, {
         accountId,
         featureId,
         modelId: targetModel.id,
@@ -718,7 +744,7 @@ export async function handleDeepgramLiveUpgrade(
           );
           void service.outbox.heartbeat(requestKey).catch(() => undefined);
           void service.billing
-            .extendHold(hold!.id, apiKey, EXTEND_HOLD_SECONDS, {
+            .extendHold(authContext.productId, hold!.id, EXTEND_HOLD_SECONDS, {
               audio_seconds: String(
                 elapsedSeconds + Number(INITIAL_HOLD_AUDIO_SECONDS),
               ),

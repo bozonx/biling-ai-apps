@@ -1,5 +1,6 @@
 import "reflect-metadata";
 import "dotenv/config";
+import { createHash } from "node:crypto";
 import { NestFactory } from "@nestjs/core";
 import {
   FastifyAdapter,
@@ -7,7 +8,10 @@ import {
 } from "@nestjs/platform-fastify";
 import { config } from "./config.js";
 import helmet from "@fastify/helmet";
+import rateLimit from "@fastify/rate-limit";
+import { Redis } from "ioredis";
 import { WebSocketServer } from "ws";
+import { gatewayLoggerOptions } from "./logging.js";
 import { AppModule, GatewayService } from "./module.js";
 import { handleDeepgramLiveUpgrade, writeWsHttpError } from "./stt-deepgram.js";
 import { handleGeminiLiveUpgrade } from "./live-google.js";
@@ -16,21 +20,7 @@ async function main() {
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
     new FastifyAdapter({
-      logger: {
-        redact: {
-          paths: [
-            "req.headers.authorization",
-            "req.headers['x-byok-api-key']",
-            "req.headers.cookie",
-            "res.headers['set-cookie']",
-            "*.apiKey",
-            "*.secret",
-            "*.secretEncrypted",
-            "*.token",
-          ],
-          censor: "[REDACTED]",
-        },
-      },
+      logger: gatewayLoggerOptions,
       bodyLimit: 16 * 1024 * 1024,
       trustProxy: (_address: string, hop: number) => hop < 1,
     }),
@@ -54,6 +44,40 @@ async function main() {
   app.setGlobalPrefix("api/v1", { exclude: ["health"] });
   await app.register(helmet);
 
+  const rateLimitRedis = new Redis({
+    host: config.REDIS_HOST,
+    port: config.REDIS_PORT,
+    lazyConnect: true,
+    maxRetriesPerRequest: 1,
+  });
+  rateLimitRedis.on("error", () => undefined);
+  await rateLimitRedis.connect().catch(() => undefined);
+  fastify.addHook("onClose", async () => {
+    await rateLimitRedis.quit().catch(() => {
+      rateLimitRedis.disconnect();
+    });
+  });
+  await fastify.register(rateLimit, {
+    global: false,
+    redis: rateLimitRedis,
+    keyGenerator: (req) => {
+      const auth = req.headers.authorization;
+      if (auth?.startsWith("Bearer ")) {
+        return `gw:${createHash("sha256").update(auth.slice(7).trim()).digest("hex")}`;
+      }
+      return req.ip;
+    },
+    errorResponseBuilder: () => ({ statusCode: 429, code: "RATE_LIMITED" }),
+  });
+  fastify.addHook("onRoute", (routeOptions) => {
+    if (routeOptions.url === "/api/v1/ws-ticket") {
+      routeOptions.config = {
+        ...routeOptions.config,
+        rateLimit: { max: 30, timeWindow: 60_000 },
+      };
+    }
+  });
+
   const corsOrigin =
     config.GATEWAY_CORS_ORIGIN ??
     (config.NODE_ENV !== "production" && config.DEV_ACCOUNT_ENABLED
@@ -69,6 +93,7 @@ async function main() {
         "Idempotency-Key",
         "X-Billing-Account-Id",
         "X-Billing-Feature-Id",
+        "X-Billing-Product-Code",
         "X-Billing-Model",
         "X-Billing-Byok-Mode",
         "X-Byok-Api-Key",

@@ -576,3 +576,22 @@ export const providerCredentialTestResultSchema = z.object({
 export type ProviderCredentialTestResult = z.infer<
   typeof providerCredentialTestResultSchema
 >;
+
+export const wsTicketChannelSchema = z.enum(["stt", "live"]);
+export type WsTicketChannel = z.infer<typeof wsTicketChannelSchema>;
+
+export const wsTicketResponseSchema = z.object({
+  ticket: z.string().min(1),
+  expiresInSec: z.number().int().positive(),
+});
+export type WsTicketResponse = z.infer<typeof wsTicketResponseSchema>;
+
+export {
+  API_KEY_PREFIXES,
+  classifyGatewayToken,
+  computeCrc32Hex,
+  formatPrefixedApiKey,
+  verifyPrefixedApiKeyFormat,
+  type ApiKeyKind,
+  type GatewayTokenKind,
+} from "./api-keys.js";

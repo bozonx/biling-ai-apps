@@ -11,11 +11,21 @@ import { Module } from "@nestjs/common";
 import { Database } from "../../apps/api/src/database.js";
 import { WalletService } from "../../apps/api/src/wallet.js";
 import { BillingController } from "../../apps/api/src/billing-controller.js";
+import { IdentityResolverService } from "../../apps/api/src/identity-resolver.js";
+import { InternalServiceAuth } from "../../apps/api/src/internal-auth.js";
+import { InternalController } from "../../apps/api/src/internal-controller.js";
+import { OidcJwtVerifier } from "../../apps/api/src/oidc.js";
 import nock from "nock";
 
 @Module({
-  providers: [Database, WalletService],
-  controllers: [BillingController],
+  providers: [
+    Database,
+    WalletService,
+    OidcJwtVerifier,
+    IdentityResolverService,
+    InternalServiceAuth,
+  ],
+  controllers: [BillingController, InternalController],
 })
 class TestApiModule {}
 
@@ -27,6 +37,7 @@ test("gateway reserves, records provider usage durably and retries commit across
   process.env.REDIS_HOST = "localhost";
   process.env.REDIS_PORT = "6379";
   process.env.GATEWAY_PORT = "3011";
+  process.env.GATEWAY_SERVICE_API_KEYS = "test-internal-service-key";
   process.env.GEMINI_API_KEY = "test-google-key";
   let api: NestFastifyApplication | undefined;
   let gateway: NestFastifyApplication | undefined;
@@ -196,8 +207,14 @@ test("gateway reserves, records provider usage durably and retries commit across
       balanceMilli: 99968n,
       heldMilli: 0n,
     });
+    const authCtx = {
+      mode: "s2s" as const,
+      productId: product.id,
+      productCode: product.code,
+      principalKey: "s2s:test",
+    };
     const repeated = await restarted.call(
-      "test-product-key",
+      authCtx,
       "request-1",
       input as Parameters<typeof restarted.call>[2],
     );
@@ -214,7 +231,7 @@ test("gateway reserves, records provider usage durably and retries commit across
       });
     await expect(
       restarted.call(
-        "test-product-key",
+        authCtx,
         "provider-rejected",
         input as Parameters<typeof restarted.call>[2],
       ),
@@ -400,6 +417,7 @@ test("gateway OpenAI-compatible /models and /chat/completions (JSON + SSE) bill 
   process.env.GATEWAY_PORT = "3011";
   process.env.NODE_ENV = "development";
   process.env.DEV_ACCOUNT_ENABLED = "true";
+  process.env.GATEWAY_SERVICE_API_KEYS = "test-internal-service-key";
   process.env.GEMINI_API_KEY = "test-google-key";
   process.env.OPENROUTER_API_KEY = "test-openrouter-key";
   let api: NestFastifyApplication | undefined;

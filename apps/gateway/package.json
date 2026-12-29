@@ -16,6 +16,8 @@
     "ioredis": "catalog:",
     "fastify": "catalog:",
     "@fastify/helmet": "catalog:",
+    "@fastify/rate-limit": "catalog:",
+    "jose": "catalog:",
     "reflect-metadata": "catalog:",
     "rxjs": "catalog:",
     "@billing/contracts": "workspace:*",

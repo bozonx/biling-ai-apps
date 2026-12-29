@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
 import { generateKeyPair, exportJWK, SignJWT } from "jose";
+import { formatPrefixedApiKey } from "../../packages/contracts/src/index.js";
 import {
   OidcJwtVerifier,
   parseOidcProductClients,
@@ -648,7 +649,10 @@ describe("InternalServiceAuth and InternalController", () => {
     const prev = process.env.GATEWAY_SERVICE_API_KEYS;
     process.env.GATEWAY_SERVICE_API_KEYS = "gw-secret-key";
     try {
-      const rawProductKey = "bill_prod_test_secret";
+      const rawProductKey = formatPrefixedApiKey(
+        "product",
+        "TestProductSecretKey1234",
+      );
       const keyHash = createHash("sha256").update(rawProductKey).digest("hex");
 
       const db = {
