@@ -1,11 +1,12 @@
 import {
   Injectable,
   Inject,
+  Optional,
   UnauthorizedException,
   ForbiddenException,
 } from "@nestjs/common";
-import { createRemoteJWKSet, jwtVerify } from "jose";
 import { Database } from "./database.js";
+import { OidcJwtVerifier, readStaffOidcConfig } from "./oidc.js";
 
 const DEV_STAFF_IDENTITY_ID = "0193a000-0000-7000-8000-000000000004";
 
@@ -74,8 +75,13 @@ export interface ResolvedStaff {
 
 @Injectable()
 export class StaffAccess {
-  private jwks?: ReturnType<typeof createRemoteJWKSet>;
-  constructor(@Inject(Database) private readonly db: Database) {}
+  private readonly oidc: OidcJwtVerifier;
+  constructor(
+    @Inject(Database) private readonly db: Database,
+    @Optional() @Inject(OidcJwtVerifier) verifier?: OidcJwtVerifier,
+  ) {
+    this.oidc = verifier ?? new OidcJwtVerifier();
+  }
 
   async resolveStaff(header: string | undefined): Promise<ResolvedStaff> {
     if (
@@ -102,26 +108,18 @@ export class StaffAccess {
       };
     }
 
-    const issuer = process.env.STAFF_OIDC_ISSUER;
-    const audience = process.env.STAFF_OIDC_AUDIENCE;
-    const url = process.env.STAFF_OIDC_JWKS_URL;
-    if (!issuer || !audience || !url || !header?.startsWith("Bearer "))
+    const oidcConfig = readStaffOidcConfig();
+    if (!oidcConfig || !header?.startsWith("Bearer "))
       throw new UnauthorizedException({ code: "STAFF_AUTH_REQUIRED" });
     let subject: string;
     try {
-      this.jwks ??= createRemoteJWKSet(new URL(url));
-      const { payload } = await jwtVerify(header.slice(7), this.jwks, {
-        issuer,
-        audience,
-        algorithms: ["RS256", "ES256"],
-        requiredClaims: ["sub", "exp"],
-      });
-      subject = payload.sub!;
+      const claims = await this.oidc.verify(header.slice(7), oidcConfig);
+      subject = claims.subject;
     } catch {
       throw new UnauthorizedException({ code: "STAFF_AUTH_REQUIRED" });
     }
     const binding = await this.db.identityBinding.findUnique({
-      where: { issuer_subject: { issuer, subject } },
+      where: { issuer_subject: { issuer: oidcConfig.issuer, subject } },
       include: { identity: true },
     });
     if (!binding || binding.deletedAt || binding.identity.deletedAt)

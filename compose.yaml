@@ -30,6 +30,12 @@ services:
       API_PORT: 3010
       GATEWAY_PORT: 3011
       RUN_MIGRATIONS_ON_START: "true"
+      USER_OIDC_ISSUER: ${USER_OIDC_ISSUER:-}
+      USER_OIDC_AUDIENCE: ${USER_OIDC_AUDIENCE:-}
+      USER_OIDC_JWKS_URL: ${USER_OIDC_JWKS_URL:-}
+      USER_OIDC_USERINFO_URL: ${USER_OIDC_USERINFO_URL:-}
+      OIDC_PRODUCT_CLIENTS: ${OIDC_PRODUCT_CLIENTS:-}
+      GATEWAY_SERVICE_API_KEYS: ${GATEWAY_SERVICE_API_KEYS:-}
       STAFF_OIDC_ISSUER: ${STAFF_OIDC_ISSUER:-}
       STAFF_OIDC_AUDIENCE: ${STAFF_OIDC_AUDIENCE:-}
       STAFF_OIDC_JWKS_URL: ${STAFF_OIDC_JWKS_URL:-}
@@ -81,5 +87,12 @@ services:
     depends_on:
       api: { condition: service_healthy }
     ports: ["127.0.0.1:3011:3011"]
+  mock-oidc:
+    image: ghcr.io/navikt/mock-oauth2-server:2.1.10
+    profiles: [oidc]
+    environment:
+      SERVER_PORT: 8080
+      LOG_LEVEL: info
+    ports: ["127.0.0.1:8088:8080"]
 volumes:
   postgres:

@@ -466,6 +466,7 @@ model BillingAccount {
   externalRef     String? // team: id команды в продукте
   country         String?       @db.Char(2)
   email           String?
+  emailVerifiedAt DateTime?     @db.Timestamptz(3)
   status          AccountStatus @default(active)
   /// флаг проверки после chargeback (§8.10)
   reviewFlag      Boolean       @default(false)

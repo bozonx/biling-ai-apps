@@ -4,6 +4,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   Inject,
   NotFoundException,
   Optional,
@@ -11,6 +12,7 @@ import {
   Post,
   Query,
   ServiceUnavailableException,
+  UnauthorizedException,
 } from "@nestjs/common";
 import { z } from "zod";
 import {
@@ -27,16 +29,35 @@ import {
 import { Database } from "./database.js";
 import { WalletService } from "./wallet.js";
 import { ProviderCredentialsService } from "./provider-credentials.js";
+import {
+  OidcJwtVerifier,
+  parseOidcProductClients,
+  readUserOidcConfig,
+} from "./oidc.js";
+import { IdentityResolverService } from "./identity-resolver.js";
 
 @Controller("me")
 export class DevAccountController {
+  private readonly oidc: OidcJwtVerifier;
+  private readonly identityResolver: IdentityResolverService;
+
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(WalletService) private readonly wallets: WalletService,
     @Optional()
     @Inject(ProviderCredentialsService)
     private readonly credentials?: ProviderCredentialsService,
-  ) {}
+    @Optional()
+    @Inject(OidcJwtVerifier)
+    oidcVerifier?: OidcJwtVerifier,
+    @Optional()
+    @Inject(IdentityResolverService)
+    resolver?: IdentityResolverService,
+  ) {
+    this.oidc = oidcVerifier ?? new OidcJwtVerifier();
+    this.identityResolver =
+      resolver ?? new IdentityResolverService(db, this.oidc, wallets);
+  }
 
   private requireCredentialsService(): ProviderCredentialsService {
     if (!this.credentials) {
@@ -47,16 +68,100 @@ export class DevAccountController {
     return this.credentials;
   }
 
-  private context() {
+  private async resolveDefaultProductId(
+    productIdQuery: string | undefined,
+    clientId: string | undefined,
+  ): Promise<string> {
+    if (productIdQuery) {
+      const parsed = z.uuid().safeParse(productIdQuery);
+      if (!parsed.success) {
+        throw new BadRequestException({ code: "INVALID_REQUEST" });
+      }
+      return parsed.data;
+    }
+
+    if (clientId) {
+      const mappedCode = parseOidcProductClients().get(clientId);
+      if (mappedCode) {
+        const mappedProduct = await this.db.product.findUnique({
+          where: { code: mappedCode },
+          select: { id: true, status: true },
+        });
+        if (mappedProduct && mappedProduct.status === "active") {
+          return mappedProduct.id;
+        }
+      }
+    }
+
+    const devProductId = z.uuid().safeParse(process.env.DEV_PRODUCT_ID);
+    if (devProductId.success) {
+      const devProduct = await this.db.product.findUnique({
+        where: { id: devProductId.data },
+        select: { id: true },
+      });
+      if (devProduct) return devProduct.id;
+    }
+
+    const firstActive = await this.db.product.findFirst({
+      where: { status: "active" },
+      orderBy: { createdAt: "asc" },
+      select: { id: true },
+    });
+    if (!firstActive) {
+      throw new NotFoundException({ code: "PRODUCT_NOT_FOUND" });
+    }
+    return firstActive.id;
+  }
+
+  private async context(
+    authorization?: string,
+    productIdQuery?: string,
+  ): Promise<{ accountId: string; productId: string }> {
+    if (authorization !== undefined) {
+      if (!authorization.startsWith("Bearer ")) {
+        throw new UnauthorizedException({ code: "AUTH_REQUIRED" });
+      }
+      const token = authorization.slice(7).trim();
+      const oidcConfig = readUserOidcConfig();
+      if (!token || !oidcConfig) {
+        throw new UnauthorizedException({ code: "AUTH_REQUIRED" });
+      }
+      let claims;
+      try {
+        claims = await this.oidc.verify(token, oidcConfig);
+      } catch {
+        throw new UnauthorizedException({ code: "INVALID_TOKEN" });
+      }
+      const productId = await this.resolveDefaultProductId(
+        productIdQuery,
+        claims.clientId,
+      );
+      const resolved = await this.identityResolver.resolveOrCreate({
+        issuer: claims.issuer,
+        subject: claims.subject,
+        email: claims.email,
+        emailVerified: claims.emailVerified,
+        displayName: claims.name,
+        accessToken: token,
+        oidcConfig,
+        productId,
+        requireActive: true,
+      });
+      return { accountId: resolved.accountId, productId };
+    }
+
     if (
-      process.env.NODE_ENV === "production" ||
-      process.env.DEV_ACCOUNT_ENABLED !== "true"
-    )
-      throw new NotFoundException();
-    return {
-      accountId: z.uuid().parse(process.env.DEV_ACCOUNT_ID),
-      productId: z.uuid().parse(process.env.DEV_PRODUCT_ID),
-    };
+      process.env.NODE_ENV !== "production" &&
+      process.env.DEV_ACCOUNT_ENABLED === "true"
+    ) {
+      const defaultProductId = z.uuid().parse(process.env.DEV_PRODUCT_ID);
+      return {
+        accountId: z.uuid().parse(process.env.DEV_ACCOUNT_ID),
+        productId: this.resolveProductId(productIdQuery, defaultProductId),
+      };
+    }
+
+    throw new UnauthorizedException({ code: "AUTH_REQUIRED" });
   }
 
   private resolveProductId(productId: string | undefined, fallback: string) {
@@ -68,8 +173,11 @@ export class DevAccountController {
   }
 
   @Get()
-  async account() {
-    const { accountId, productId } = this.context();
+  async account(
+    @Headers("authorization") auth?: string,
+    @Query("productId") productIdQuery?: string,
+  ) {
+    const { accountId, productId } = await this.context(auth, productIdQuery);
     const acc = await this.db.billingAccount.findUnique({
       where: { id: accountId },
       include: {
@@ -105,8 +213,11 @@ export class DevAccountController {
   }
 
   @Post("profile")
-  async updateProfile(@Body() body: unknown) {
-    const { accountId } = this.context();
+  async updateProfile(
+    @Body() body: unknown,
+    @Headers("authorization") auth?: string,
+  ) {
+    const { accountId } = await this.context(auth);
     const parsed = z
       .object({
         displayName: z.string().trim().max(120).nullable().optional(),
@@ -147,13 +258,15 @@ export class DevAccountController {
         });
       }
     });
-    return this.account();
+    return this.account(auth);
   }
 
   @Get("wallet")
-  async wallet(@Query("productId") productIdQuery?: string) {
-    const { accountId, productId: defaultProductId } = this.context();
-    const productId = this.resolveProductId(productIdQuery, defaultProductId);
+  async wallet(
+    @Query("productId") productIdQuery?: string,
+    @Headers("authorization") auth?: string,
+  ) {
+    const { accountId, productId } = await this.context(auth, productIdQuery);
     const balance = await this.wallets.balance(accountId, productId);
     const buckets = await this.db.creditBucket.findMany({
       where: {
@@ -184,9 +297,9 @@ export class DevAccountController {
   async operations(
     @Query("productId") productIdQuery?: string,
     @Query("before") before?: string,
+    @Headers("authorization") auth?: string,
   ) {
-    const { accountId, productId: defaultProductId } = this.context();
-    const productId = this.resolveProductId(productIdQuery, defaultProductId);
+    const { accountId, productId } = await this.context(auth, productIdQuery);
     let cursor: string | undefined;
     if (before !== undefined) {
       const parsed = z
@@ -203,9 +316,11 @@ export class DevAccountController {
   }
 
   @Get("entitlements")
-  async entitlements(@Query("productId") productIdQuery?: string) {
-    const { accountId, productId: defaultProductId } = this.context();
-    const productId = this.resolveProductId(productIdQuery, defaultProductId);
+  async entitlements(
+    @Query("productId") productIdQuery?: string,
+    @Headers("authorization") auth?: string,
+  ) {
+    const { accountId, productId } = await this.context(auth, productIdQuery);
     const now = new Date();
     const [entitlements, grants] = await Promise.all([
       this.wallets.entitlements(accountId, productId),
@@ -246,9 +361,9 @@ export class DevAccountController {
   async usage(
     @Query("productId") productIdQuery?: string,
     @Query("before") before?: string,
+    @Headers("authorization") auth?: string,
   ) {
-    const { accountId, productId: defaultProductId } = this.context();
-    const productId = this.resolveProductId(productIdQuery, defaultProductId);
+    const { accountId, productId } = await this.context(auth, productIdQuery);
     let cursor: string | undefined;
     if (before !== undefined) {
       const parsed = z.uuid().safeParse(before);
@@ -265,9 +380,9 @@ export class DevAccountController {
   async dailyUsage(
     @Query("productId") productIdQuery?: string,
     @Query("days") daysQuery?: string,
+    @Headers("authorization") auth?: string,
   ) {
-    const { accountId, productId: defaultProductId } = this.context();
-    const productId = this.resolveProductId(productIdQuery, defaultProductId);
+    const { accountId, productId } = await this.context(auth, productIdQuery);
     let days = 30;
     if (daysQuery !== undefined) {
       const parsed = z.coerce
@@ -286,9 +401,11 @@ export class DevAccountController {
   }
 
   @Get("provider-credentials")
-  async listProviderCredentials(@Query("productId") productIdQuery?: string) {
-    const { accountId, productId: defaultProductId } = this.context();
-    const productId = this.resolveProductId(productIdQuery, defaultProductId);
+  async listProviderCredentials(
+    @Query("productId") productIdQuery?: string,
+    @Headers("authorization") auth?: string,
+  ) {
+    const { accountId, productId } = await this.context(auth, productIdQuery);
     return z
       .array(accountProviderCredentialSummarySchema)
       .parse(
@@ -305,9 +422,9 @@ export class DevAccountController {
   async upsertProviderCredential(
     @Query("productId") productIdQuery: string | undefined,
     @Body() body: unknown,
+    @Headers("authorization") auth?: string,
   ) {
-    const { accountId, productId: defaultProductId } = this.context();
-    const productId = this.resolveProductId(productIdQuery, defaultProductId);
+    const { accountId, productId } = await this.context(auth, productIdQuery);
     const parsed = z
       .object({
         provider: z.string().trim().min(1).max(64),
@@ -336,9 +453,9 @@ export class DevAccountController {
   async testProviderCredential(
     @Param("provider") provider: string,
     @Query("productId") productIdQuery?: string,
+    @Headers("authorization") auth?: string,
   ) {
-    const { accountId, productId: defaultProductId } = this.context();
-    const productId = this.resolveProductId(productIdQuery, defaultProductId);
+    const { accountId, productId } = await this.context(auth, productIdQuery);
     return json(
       await this.requireCredentialsService().testAccountCredential(
         accountId,
@@ -352,9 +469,9 @@ export class DevAccountController {
   async deleteProviderCredential(
     @Param("provider") provider: string,
     @Query("productId") productIdQuery?: string,
+    @Headers("authorization") auth?: string,
   ) {
-    const { accountId, productId: defaultProductId } = this.context();
-    const productId = this.resolveProductId(productIdQuery, defaultProductId);
+    const { accountId, productId } = await this.context(auth, productIdQuery);
     return json(
       await this.requireCredentialsService().deleteAccountCredential(
         accountId,

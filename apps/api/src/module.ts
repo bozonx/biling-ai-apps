@@ -7,6 +7,10 @@ import { ProviderCredentialsService } from "./provider-credentials.js";
 import { WebhookOutboxService } from "./webhooks.js";
 import { BillingController } from "./billing-controller.js";
 import { EstimateController } from "./estimate.js";
+import { OidcJwtVerifier } from "./oidc.js";
+import { IdentityResolverService } from "./identity-resolver.js";
+import { InternalServiceAuth } from "./internal-auth.js";
+import { InternalController } from "./internal-controller.js";
 import { Controller, Get, Module } from "@nestjs/common";
 @Controller("health")
 export class HealthController {
@@ -18,6 +22,9 @@ export class HealthController {
   providers: [
     Database,
     WalletService,
+    OidcJwtVerifier,
+    IdentityResolverService,
+    InternalServiceAuth,
     StaffAccess,
     ProviderCredentialsService,
     WebhookOutboxService,
@@ -27,6 +34,7 @@ export class HealthController {
     HealthController,
     EstimateController,
     BillingController,
+    InternalController,
     DevAccountController,
   ],
 })

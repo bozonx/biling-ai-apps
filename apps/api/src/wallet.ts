@@ -225,7 +225,16 @@ export class WalletService {
     });
   }
 
-  private async ensureDefaultPlanGrant(
+  public async ensureDefaultPlanGrantForAccount(
+    accountId: string,
+    productId: string,
+  ): Promise<void> {
+    await this.db.$transaction((tx) =>
+      this.ensureDefaultPlanGrant(tx, accountId, productId),
+    );
+  }
+
+  public async ensureDefaultPlanGrant(
     tx: Transaction,
     accountId: string,
     productId: string,
