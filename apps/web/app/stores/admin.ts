@@ -359,7 +359,7 @@ export const useAdminStore = defineStore("admin", () => {
 
   async function fetchAccounts(
     q?: string,
-    filters?: { status?: string; reviewFlag?: string },
+    filters?: { status?: string; reviewFlag?: string; planVersionId?: string },
   ) {
     if (!token.value) return [];
     const params = new URLSearchParams();
@@ -368,6 +368,8 @@ export const useAdminStore = defineStore("admin", () => {
       params.set("status", filters.status);
     if (filters?.reviewFlag && filters.reviewFlag !== "all")
       params.set("reviewFlag", filters.reviewFlag);
+    if (filters?.planVersionId)
+      params.set("planVersionId", filters.planVersionId);
     const qs = params.toString();
     return $fetch<Array<Record<string, unknown>>>(
       `/api/v1/admin/accounts${qs ? `?${qs}` : ""}`,

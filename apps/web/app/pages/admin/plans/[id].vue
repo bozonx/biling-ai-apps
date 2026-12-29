@@ -325,6 +325,13 @@ function findPlanById(id?: string | null): Record<string, any> | null {
   return list.find((p) => p.id === id) ?? null;
 }
 
+function getSubscribersCount(pv?: Record<string, any> | null): number {
+  if (!pv?._count) return 0;
+  return (
+    Number(pv._count.subscriptions ?? 0) + Number(pv._count.planGrants ?? 0)
+  );
+}
+
 const isOfferModalOpen = ref(false);
 const isOfferSubmitting = ref(false);
 const offerFormError = ref("");
@@ -796,6 +803,27 @@ async function confirmDelete() {
                     )
                   }}
                 </UBadge>
+                <NuxtLink
+                  v-if="activeVersion"
+                  :to="`/admin/accounts?planVersionId=${activeVersion.id}`"
+                  class="inline-flex"
+                >
+                  <UBadge
+                    color="neutral"
+                    variant="subtle"
+                    size="xs"
+                    class="inline-flex items-center gap-1 hover:bg-muted transition-colors"
+                  >
+                    <UIcon name="i-lucide-users" class="size-3" />
+                    <span>
+                      {{
+                        t("admin.planDetail.subscribersCount", {
+                          count: getSubscribersCount(activeVersion),
+                        })
+                      }}
+                    </span>
+                  </UBadge>
+                </NuxtLink>
               </div>
               <p v-if="activeVersion" class="text-xs text-muted mt-0.5">
                 {{ t("admin.planDetail.effectiveFrom") }}:
@@ -1059,6 +1087,9 @@ async function confirmDelete() {
                 <th class="px-4 py-3 whitespace-nowrap">
                   {{ t("admin.planDetail.entitlementsSummary") }}
                 </th>
+                <th class="px-4 py-3 whitespace-nowrap">
+                  {{ t("admin.planDetail.subscribers") }}
+                </th>
                 <th class="px-4 py-3 text-right whitespace-nowrap">
                   {{ t("admin.actionsColumn") }}
                 </th>
@@ -1067,7 +1098,7 @@ async function confirmDelete() {
             <tbody class="divide-y divide-default">
               <tr v-if="planVersions.length === 0">
                 <td
-                  colspan="6"
+                  colspan="7"
                   class="px-4 py-8 text-center text-muted text-sm"
                 >
                   {{ t("admin.planDetail.noVersions") }}
@@ -1170,6 +1201,24 @@ async function confirmDelete() {
                     </button>
                   </div>
                   <span v-else class="text-xs text-muted">—</span>
+                </td>
+                <td class="px-4 py-3 whitespace-nowrap">
+                  <NuxtLink
+                    v-if="getSubscribersCount(pv) > 0"
+                    :to="`/admin/accounts?planVersionId=${pv.id}`"
+                    class="inline-flex"
+                  >
+                    <UBadge
+                      color="primary"
+                      variant="subtle"
+                      size="xs"
+                      class="inline-flex items-center gap-1 hover:opacity-80 transition-opacity"
+                    >
+                      <UIcon name="i-lucide-users" class="size-3" />
+                      <span>{{ getSubscribersCount(pv) }}</span>
+                    </UBadge>
+                  </NuxtLink>
+                  <span v-else class="text-xs text-muted">0</span>
                 </td>
                 <td class="px-4 py-3 text-right whitespace-nowrap">
                   <div class="flex items-center justify-end gap-1.5">
@@ -1546,6 +1595,27 @@ async function confirmDelete() {
                 )
               }}
             </UBadge>
+            <NuxtLink
+              :to="`/admin/accounts?planVersionId=${viewVersion.id}`"
+              class="inline-flex"
+              @click="isViewVersionOpen = false"
+            >
+              <UBadge
+                color="primary"
+                variant="subtle"
+                size="sm"
+                class="inline-flex items-center gap-1 hover:opacity-80 transition-opacity"
+              >
+                <UIcon name="i-lucide-users" class="size-3.5" />
+                <span>
+                  {{
+                    t("admin.planDetail.subscribersCount", {
+                      count: getSubscribersCount(viewVersion),
+                    })
+                  }}
+                </span>
+              </UBadge>
+            </NuxtLink>
             <span class="text-xs text-muted font-mono ml-auto">
               ID: <AppCopyValue :value="String(viewVersion.id)" />
             </span>
@@ -1775,7 +1845,13 @@ async function confirmDelete() {
             version: revokeTargetVersion?.version ?? '',
           })
         "
-        :description="t('admin.planDetail.revokeVersionConfirm')"
+        :description="
+          getSubscribersCount(revokeTargetVersion) > 0
+            ? t('admin.planDetail.revokeVersionConfirmWithSubscribers', {
+                count: getSubscribersCount(revokeTargetVersion),
+              })
+            : t('admin.planDetail.revokeVersionConfirm')
+        "
         :confirm-label="t('admin.planDetail.revokeVersion')"
         confirm-color="error"
         :loading="Boolean(isRevokingId)"

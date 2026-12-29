@@ -909,6 +909,7 @@ export class AdminController {
     @Query("q") q?: string,
     @Query("status") status?: string,
     @Query("reviewFlag") reviewFlag?: string,
+    @Query("planVersionId") planVersionId?: string,
   ) {
     await this.staff.authorize(auth, "customers:read");
     const search = q?.trim();
@@ -919,6 +920,34 @@ export class AdminController {
         : undefined;
     const validReviewFlag =
       reviewFlag === "true" ? true : reviewFlag === "false" ? false : undefined;
+    const validPlanVersionId =
+      planVersionId && id.safeParse(planVersionId).success
+        ? planVersionId
+        : undefined;
+    const andClauses: Prisma.BillingAccountWhereInput[] = [];
+    if (validPlanVersionId) {
+      andClauses.push({
+        OR: [
+          {
+            subscriptions: {
+              some: {
+                planVersionId: validPlanVersionId,
+                endedAt: null,
+                status: { in: ["active", "trialing", "past_due", "read_only"] },
+              },
+            },
+          },
+          {
+            planGrants: {
+              some: {
+                planVersionId: validPlanVersionId,
+                status: "active",
+              },
+            },
+          },
+        ],
+      });
+    }
     const rows = await this.db.billingAccount.findMany({
       take: 100,
       orderBy: { createdAt: "desc" },
@@ -927,6 +956,7 @@ export class AdminController {
         ...(validReviewFlag !== undefined
           ? { reviewFlag: validReviewFlag }
           : {}),
+        ...(andClauses.length > 0 ? { AND: andClauses } : {}),
         ...(search
           ? {
               OR: [
@@ -1852,7 +1882,26 @@ export class AdminController {
         take: 500,
         orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
       }),
-      this.db.planVersion.findMany({ take: 500 }),
+      this.db.planVersion.findMany({
+        take: 500,
+        include: {
+          _count: {
+            select: {
+              subscriptions: {
+                where: {
+                  endedAt: null,
+                  status: {
+                    in: ["active", "trialing", "past_due", "read_only"],
+                  },
+                },
+              },
+              planGrants: {
+                where: { status: "active" },
+              },
+            },
+          },
+        },
+      }),
       this.db.offer.findMany({ take: 500, orderBy: { createdAt: "desc" } }),
       this.db.productApiKey.findMany({
         take: 500,

@@ -2,14 +2,55 @@
 definePageMeta({ layout: "admin" });
 
 const { t } = useI18n();
+const route = useRoute();
+const router = useRouter();
 const admin = useAdminStore();
 useHead({ title: () => t("admin.nav.accounts") });
 
 const searchQuery = ref("");
 const statusFilter = ref("all");
 const reviewFlagFilter = ref("all");
+const planVersionIdFilter = computed(() =>
+  typeof route.query.planVersionId === "string"
+    ? route.query.planVersionId
+    : "",
+);
 const accounts = ref<Array<Record<string, any>>>([]);
 const loading = ref(false);
+const emailsCopied = ref(false);
+
+const filteredPlanVersionLabel = computed(() => {
+  if (!planVersionIdFilter.value) return "";
+  const versions = (admin.catalog.versions ?? []) as Array<Record<string, any>>;
+  const pv = versions.find((v) => v.id === planVersionIdFilter.value);
+  if (!pv) return planVersionIdFilter.value.slice(0, 8);
+  const plans = (admin.catalog.plans ?? []) as Array<Record<string, any>>;
+  const plan = plans.find((p) => p.id === pv.planId);
+  return plan ? `${plan.name} · v${pv.version}` : `v${pv.version}`;
+});
+
+const availableEmails = computed(() => [
+  ...new Set(
+    accounts.value
+      .map((acc) => (typeof acc.email === "string" ? acc.email.trim() : ""))
+      .filter(Boolean),
+  ),
+]);
+
+async function copyEmails() {
+  if (!availableEmails.value.length || !navigator?.clipboard) return;
+  await navigator.clipboard.writeText(availableEmails.value.join(", "));
+  emailsCopied.value = true;
+  setTimeout(() => {
+    emailsCopied.value = false;
+  }, 2000);
+}
+
+function clearPlanVersionFilter() {
+  const nextQuery = { ...route.query };
+  delete nextQuery.planVersionId;
+  void router.replace({ query: nextQuery });
+}
 
 const isGrantModalOpen = ref(false);
 const grantTargetAccount = ref<Record<string, any> | null>(null);
@@ -44,6 +85,7 @@ async function loadAccounts() {
     accounts.value = await admin.fetchAccounts(searchQuery.value, {
       status: statusFilter.value,
       reviewFlag: reviewFlagFilter.value,
+      planVersionId: planVersionIdFilter.value || undefined,
     });
   } catch {
     accounts.value = [];
@@ -63,7 +105,7 @@ watch(
   },
 );
 
-watch([statusFilter, reviewFlagFilter], () => {
+watch([statusFilter, reviewFlagFilter, planVersionIdFilter], () => {
   if (admin.isAuthenticated) void loadAccounts();
 });
 
@@ -154,6 +196,31 @@ async function submitCreateAccount() {
       </div>
     </div>
 
+    <div
+      v-if="planVersionIdFilter"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3.5 py-2 text-xs"
+    >
+      <div class="flex items-center gap-2">
+        <UIcon name="i-lucide-filter" class="size-3.5 text-primary" />
+        <span>
+          {{
+            t("admin.accounts.filteredByPlanVersion", {
+              version: filteredPlanVersionLabel,
+            })
+          }}
+        </span>
+      </div>
+      <UButton
+        color="neutral"
+        variant="ghost"
+        size="xs"
+        icon="i-lucide-x"
+        @click="clearPlanVersionFilter"
+      >
+        {{ t("admin.accounts.clearFilter") }}
+      </UButton>
+    </div>
+
     <UCard :ui="{ body: 'p-0 overflow-x-auto' }">
       <template #header>
         <div class="flex items-center justify-between gap-4">
@@ -165,16 +232,36 @@ async function submitCreateAccount() {
               {{ accounts.length }}
             </UBadge>
           </div>
-          <UButton
-            color="neutral"
-            variant="ghost"
-            size="xs"
-            icon="i-lucide-refresh-cw"
-            :loading="loading"
-            @click="loadAccounts"
-          >
-            {{ t("common.refresh") }}
-          </UButton>
+          <div class="flex items-center gap-2">
+            <UButton
+              v-if="availableEmails.length > 0"
+              color="neutral"
+              variant="outline"
+              size="xs"
+              :icon="emailsCopied ? 'i-lucide-check' : 'i-lucide-copy'"
+              @click="copyEmails"
+            >
+              {{
+                emailsCopied
+                  ? t("admin.accounts.emailsCopied", {
+                      count: availableEmails.length,
+                    })
+                  : t("admin.accounts.copyEmails", {
+                      count: availableEmails.length,
+                    })
+              }}
+            </UButton>
+            <UButton
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              icon="i-lucide-refresh-cw"
+              :loading="loading"
+              @click="loadAccounts"
+            >
+              {{ t("common.refresh") }}
+            </UButton>
+          </div>
         </div>
       </template>
 
