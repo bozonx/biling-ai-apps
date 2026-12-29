@@ -4,7 +4,7 @@
 
 Основной дизайн биллинг-сервиса — [billing-service-design.md](./billing-service-design.md).
 
-**Статус:** дизайн принят; фазы 1 и 2 реализованы (см. раздел 9). `apps/api` поддерживает единый OIDC-слой и внутренний контур `/api/v1/internal/*`, а `apps/gateway` переведён на трёхрежимную аутентификацию (User JWT, PAT `bill_pat_...`, S2S `ProductApiKey`), внутренний канал и одноразовые `ws-ticket`. Следующие шаги — фазы 3–6.
+**Статус:** дизайн принят; фазы 1, 2 и 3 реализованы (см. раздел 9). `apps/api` поддерживает единый OIDC-слой и внутренний контур `/api/v1/internal/*`, `apps/gateway` переведён на трёхрежимную аутентификацию (User JWT, PAT `bill_pat_...`, S2S `ProductApiKey`), внутренний канал и одноразовые `ws-ticket`, а `../tyco` переключён на OAuth 2.0 Authorization Code + PKCE с хранением `refresh_token` в системном keyring и `access_token` в памяти. Следующие шаги — фазы 4–6.
 
 ---
 
@@ -26,7 +26,7 @@
 
 | Уровень | Клиенты | Механизм | Срок жизни | Область действия | Статус |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **1. Публичные клиентские приложения** | `../tyco` (Tauri), мобильные/веб-приложения, расширения | OAuth 2.0 Authorization Code + PKCE (RFC 7636, RFC 8252) → JWT `access_token` + `refresh_token` | `access`: 1–24 ч; `refresh`: недели (с ротацией) | Конкретный `Identity` → его `BillingAccount` | ⏳ План (фаза 3) |
+| **1. Публичные клиентские приложения** | `../tyco` (Tauri), мобильные/веб-приложения, расширения | OAuth 2.0 Authorization Code + PKCE (RFC 7636, RFC 8252) → JWT `access_token` + `refresh_token` | `access`: 1–24 ч; `refresh`: недели (с ротацией) | Конкретный `Identity` → его `BillingAccount` | ✅ Реализовано (фаза 3) |
 | **2. AI-шлюз (`apps/gateway`)** | Вход: User JWT (публичные клиенты), PAT `UserApiKey` (`bill_pat_...`) или `ProductApiKey` (S2S, `bill_prod_...`). Выход в `billing-api`: внутренний сервисный ключ | Трёхрежимная аутентификация на входе (маршрутизация по префиксу ключа / JWT) + сервисный ключ на изолированном канале `gateway → billing-api` | По типу входного токена; внутренний ключ — постоянный с ротацией без простоя (`GATEWAY_SERVICE_API_KEYS`) | User JWT / PAT: только владелец токена (игнор `x-billing-account-id`); S2S: `accountId` в рамках продукта | ✅ Реализовано (фаза 2) |
 | **3. SaaS-продукты со своим бэкендом** | Сервер `../bloggerdog` и будущие SaaS | Постоянный `ProductApiKey` (S2S, `Authorization: Bearer`) | Долгоживущий, ротация без простоя (2 активных ключа) | Весь `Product` + `scopes` | ✅ Реализовано |
 | **4. Веб-портал (кабинет и админка)** | `apps/web` (личный кабинет, админка) | Тот же OIDC IdP + Nuxt BFF (серверная сессия в Redis + `HttpOnly; Secure; SameSite=Lax` cookie с `sessionId`); для админки — `StaffRole` + `AdminAuditLog` | Сессия в Redis + refresh на стороне BFF; мгновенный отзыв при logout | Кабинет: свой `BillingAccount`; админка: права по `StaffRole` | 🔄 Админка `STAFF_OIDC`, кабинет dev-заглушка |
@@ -344,15 +344,15 @@ SaaS-продукты с собственным сервером — это **co
 
 **Критерий готовности:** ✅ интеграционный тест подтверждает, что User JWT и PAT работают для LLM и STT, чужой `x-billing-account-id` в заголовке игнорируется в режимах A и B, а S2S `ProductApiKey` продолжает работать.
 
-### Фаза 3. Переключение `../tyco` на OAuth 2.0 + PKCE
+### Фаза 3. Переключение `../tyco` на OAuth 2.0 + PKCE ✅
 
-- Реализовать в Rust-части Tauri поток Authorization Code + PKCE (на крейтах `oauth2`/`openidconnect` и `keyring`) с локальным loopback-сервером (`127.0.0.1:<port>/callback`, проверкой `state`, таймаутом и немедленным закрытием).
-- Проверить поддержку wildcard-порта loopback в Logto Cloud; при необходимости заложить пул фиксированных портов или `tyco://`.
-- Хранить `refresh_token` в системном keyring ОС, `access_token` — в памяти с тихим обновлением; при **Logout** вызывать OIDC token revocation.
-- Убрать ручной ввод `ProductApiKey` для провайдера `billing` в UI настроек; заменить на кнопку «Войти / Выйти» и отображение статуса аккаунта.
-- Использовать единый `access_token` для LLM, STT (и будущих переводов), а также для отображения баланса/подписки.
+- ✅ Реализован в Rust-части Tauri поток Authorization Code + PKCE (`src-tauri/src/services/billing_auth/`: `pkce.rs`, `loopback.rs`, `oidc.rs`, `account.rs`, `mod.rs`) на уже подключённых крейтах (`reqwest`, `sha2`, `base64`, `url`, `getrandom`, `SystemKeychain`/`keyring-core`) с локальным loopback-сервером (`127.0.0.1:0`, проверкой `state`, таймаутом 180 сек, отменой и немедленным закрытием).
+- ✅ Поддержан как wildcard-порт loopback (`127.0.0.1:0`, RFC 8252 §7.3), так и опциональный пул фиксированных портов через `TYCO_OIDC_REDIRECT_PORTS`.
+- ✅ `refresh_token` хранится в системном keyring ОС отдельно от `SecretStore` (`auth.billing.refresh_token`), `access_token` — только в памяти с single-flight тихим обновлением (запас 60 сек); при **Logout** вызывается OIDC token revocation (`POST <revocation_endpoint>`) и очищаются память и keyring.
+- ✅ Убран ручной ввод `ProductApiKey` для провайдера `billing` в UI настроек (`LlmConnectionCard.vue`); заменён на блок аккаунта с кнопками «Войти / Выйти», отменой входа, обновлением профиля и отображением баланса.
+- ✅ Единый `access_token` прозрачно подставляется Rust-прокси (`commands/net.rs`) для LLM, STT (Deepgram и Gemini Live) и синхронизации моделей без передачи токена в WebView; `GET /api/v1/me` используется для отображения аккаунта и баланса.
 
-**Критерий готовности:** пользователь в `../tyco` один раз логинится в системном браузере и без ввода ключей сразу пользуется LLM и STT; logout отзывает токен и очищает keyring.
+**Критерий готовности:** ✅ пользователь в `../tyco` один раз логинится в системном браузере и без ввода ключей сразу пользуется LLM и STT; logout отзывает токен и очищает keyring. *(Проверка против боевого Logto Cloud — в фазе 4.)*
 
 ### Фаза 4. Веб-портал `apps/web` (личный кабинет + админка) и боевой Logto Cloud
 
