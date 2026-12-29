@@ -1130,6 +1130,11 @@
       "endVersion": "Stop sales",
       "endVersionTitle": "Stop sales for version v{version}",
       "endVersionDesc": "New customers will no longer be able to purchase this version after the specified date; existing subscribers are unaffected.",
+      "viewVersion": "Details",
+      "viewVersionTitle": "Plan version v{version}",
+      "publishedAt": "Published at",
+      "revokedAt": "Revoked at",
+      "effectiveTo": "Sales end",
       "limitScopes": {
         "account": "Account",
         "actor": "Actor"

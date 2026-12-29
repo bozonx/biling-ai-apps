@@ -190,9 +190,31 @@ function formatLimitRules(
 
 function formatInterval(interval?: string, count?: number): string {
   if (!interval) return "—";
-  const label = t(localeKeyFor(adminValues, interval));
-  const n = Number(count) || 1;
-  return n > 1 ? `${n} × ${label}` : label;
+  const n = Math.max(1, Math.round(Number(count) || 1));
+  if (n === 1) {
+    switch (interval) {
+      case "day":
+        return t("admin.planDetail.accrualEveryOne.day");
+      case "week":
+        return t("admin.planDetail.accrualEveryOne.week");
+      case "month":
+        return t("admin.planDetail.accrualEveryOne.month");
+      case "year":
+        return t("admin.planDetail.accrualEveryOne.year");
+    }
+  } else {
+    switch (interval) {
+      case "day":
+        return t("admin.planDetail.accrualEveryN.day", { count: n });
+      case "week":
+        return t("admin.planDetail.accrualEveryN.week", { count: n });
+      case "month":
+        return t("admin.planDetail.accrualEveryN.month", { count: n });
+      case "year":
+        return t("admin.planDetail.accrualEveryN.year", { count: n });
+    }
+  }
+  return t(localeKeyFor(adminValues, interval));
 }
 
 function getPlanKindColor(kind?: string): "primary" | "info" | "warning" {
@@ -233,6 +255,20 @@ const endVersionTarget = ref<Record<string, any> | null>(null);
 const endEffectiveTo = ref("");
 const isEndSubmitting = ref(false);
 const endError = ref("");
+
+const isViewVersionOpen = ref(false);
+const viewVersion = ref<Record<string, any> | null>(null);
+
+function openViewVersionModal(pv: Record<string, any>) {
+  viewVersion.value = pv;
+  isViewVersionOpen.value = true;
+}
+
+function findPlanById(id?: string | null): Record<string, any> | null {
+  if (!id) return null;
+  const list = (admin.catalog.plans ?? []) as Array<Record<string, any>>;
+  return list.find((p) => p.id === id) ?? null;
+}
 
 const isOfferModalOpen = ref(false);
 const isOfferSubmitting = ref(false);
@@ -720,20 +756,37 @@ async function confirmDelete() {
               <p v-if="activeVersion" class="text-xs text-muted mt-0.5">
                 {{ t("admin.planDetail.effectiveFrom") }}:
                 <AppDateTime :value="String(activeVersion.effectiveFrom)" />
+                <template v-if="activeVersion.effectiveTo">
+                  · {{ t("admin.planDetail.effectiveTo") }}:
+                  <AppDateTime :value="String(activeVersion.effectiveTo)" />
+                </template>
               </p>
               <p v-else class="text-xs text-muted mt-0.5">
                 {{ t("admin.planDetail.noActiveVersion") }}
               </p>
             </div>
-            <UButton
-              color="primary"
-              size="xs"
-              icon="i-lucide-plus"
-              class="whitespace-nowrap shrink-0"
-              @click="openCreateVersionModal"
-            >
-              {{ t("admin.planDetail.addVersion") }}
-            </UButton>
+            <div class="flex items-center gap-2 shrink-0">
+              <UButton
+                v-if="activeVersion"
+                color="neutral"
+                variant="outline"
+                size="xs"
+                icon="i-lucide-eye"
+                class="whitespace-nowrap"
+                @click="openViewVersionModal(activeVersion)"
+              >
+                {{ t("admin.planDetail.viewVersion") }}
+              </UButton>
+              <UButton
+                color="primary"
+                size="xs"
+                icon="i-lucide-plus"
+                class="whitespace-nowrap"
+                @click="openCreateVersionModal"
+              >
+                {{ t("admin.planDetail.addVersion") }}
+              </UButton>
+            </div>
           </div>
         </template>
 
@@ -762,6 +815,30 @@ async function confirmDelete() {
             </div>
             <div v-else class="text-xs text-muted">
               {{ t("common.noData") }}
+            </div>
+            <div
+              v-if="
+                formatCreditGrants(activeVersion.trialCreditGrants).length > 0
+              "
+              class="pt-1 border-t border-default/60 space-y-1"
+            >
+              <div class="text-[11px] text-muted">
+                {{ t("admin.planDetail.trialCredits") }}
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                <UBadge
+                  v-for="item in formatCreditGrants(
+                    activeVersion.trialCreditGrants,
+                  )"
+                  :key="item.product"
+                  color="info"
+                  variant="subtle"
+                  size="xs"
+                  class="font-mono whitespace-nowrap"
+                >
+                  {{ item.product }}: {{ item.credits }}
+                </UBadge>
+              </div>
             </div>
           </div>
 
@@ -792,6 +869,30 @@ async function confirmDelete() {
             <div v-else class="text-xs text-muted">
               {{ t("common.noData") }}
             </div>
+            <div
+              v-if="
+                formatCreditGrants(activeVersion.trialCreditGrants).length > 0
+              "
+              class="pt-1 border-t border-default/60 space-y-1"
+            >
+              <div class="text-[11px] text-muted">
+                {{ t("admin.planDetail.trialCredits") }}
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                <UBadge
+                  v-for="item in formatCreditGrants(
+                    activeVersion.trialCreditGrants,
+                  )"
+                  :key="item.product"
+                  color="info"
+                  variant="subtle"
+                  size="xs"
+                  class="font-mono whitespace-nowrap"
+                >
+                  {{ item.product }}: {{ item.credits }}
+                </UBadge>
+              </div>
+            </div>
           </div>
 
           <!-- Limits -->
@@ -818,6 +919,30 @@ async function confirmDelete() {
             </div>
             <div v-else class="text-xs text-muted">
               {{ t("common.noData") }}
+            </div>
+            <div
+              v-if="
+                formatCreditGrants(activeVersion.trialCreditGrants).length > 0
+              "
+              class="pt-1 border-t border-default/60 space-y-1"
+            >
+              <div class="text-[11px] text-muted">
+                {{ t("admin.planDetail.trialCredits") }}
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                <UBadge
+                  v-for="item in formatCreditGrants(
+                    activeVersion.trialCreditGrants,
+                  )"
+                  :key="item.product"
+                  color="info"
+                  variant="subtle"
+                  size="xs"
+                  class="font-mono whitespace-nowrap"
+                >
+                  {{ item.product }}: {{ item.credits }}
+                </UBadge>
+              </div>
             </div>
           </div>
         </div>
@@ -877,9 +1002,6 @@ async function confirmDelete() {
                 <th class="px-4 py-3 whitespace-nowrap">
                   {{ t("admin.planDetail.entitlementsSummary") }}
                 </th>
-                <th class="px-4 py-3 whitespace-nowrap">
-                  {{ t("admin.fields.status") }}
-                </th>
                 <th class="px-4 py-3 text-right whitespace-nowrap">
                   {{ t("admin.actionsColumn") }}
                 </th>
@@ -888,7 +1010,7 @@ async function confirmDelete() {
             <tbody class="divide-y divide-default">
               <tr v-if="planVersions.length === 0">
                 <td
-                  colspan="7"
+                  colspan="6"
                   class="px-4 py-8 text-center text-muted text-sm"
                 >
                   {{ t("admin.planDetail.noVersions") }}
@@ -899,10 +1021,30 @@ async function confirmDelete() {
                 :key="pv.id"
                 class="hover:bg-muted/20 transition-colors"
               >
-                <td
-                  class="px-4 py-3 font-mono font-bold text-xs whitespace-nowrap"
-                >
-                  v{{ pv.version }}
+                <td class="px-4 py-3 whitespace-nowrap">
+                  <div class="flex items-center gap-2">
+                    <button
+                      type="button"
+                      class="font-mono font-bold text-xs hover:text-primary hover:underline"
+                      @click="openViewVersionModal(pv)"
+                    >
+                      v{{ pv.version }}
+                    </button>
+                    <UBadge
+                      :color="getStatusBadgeColor(getVersionStatus(pv))"
+                      variant="subtle"
+                      size="xs"
+                    >
+                      {{
+                        t(
+                          localeKeyFor(
+                            planVersionStatuses,
+                            getVersionStatus(pv),
+                          ),
+                        )
+                      }}
+                    </UBadge>
+                  </div>
                 </td>
                 <td class="px-4 py-3 text-xs whitespace-nowrap">
                   <AppDateTime
@@ -930,7 +1072,7 @@ async function confirmDelete() {
                       color="primary"
                       variant="subtle"
                       size="xs"
-                      class="font-mono"
+                      class="font-mono whitespace-nowrap"
                     >
                       {{ item.product }}: {{ item.credits }}
                     </UBadge>
@@ -940,34 +1082,48 @@ async function confirmDelete() {
                 <td class="px-4 py-3">
                   <div
                     v-if="formatEntitlements(pv.entitlements).length > 0"
-                    class="flex flex-wrap gap-1"
+                    class="flex flex-wrap items-center gap-1"
                   >
                     <UBadge
-                      v-for="(item, idx) in formatEntitlements(pv.entitlements)"
+                      v-for="(item, idx) in formatEntitlements(
+                        pv.entitlements,
+                      ).slice(0, 2)"
                       :key="idx"
                       color="neutral"
                       variant="subtle"
                       size="xs"
-                      class="font-mono"
+                      class="font-mono whitespace-nowrap"
                     >
                       {{ item.key }}={{ item.value }}
                     </UBadge>
+                    <button
+                      v-if="formatEntitlements(pv.entitlements).length > 2"
+                      type="button"
+                      class="inline-flex"
+                      @click="openViewVersionModal(pv)"
+                    >
+                      <UBadge
+                        color="neutral"
+                        variant="outline"
+                        size="xs"
+                        class="font-mono"
+                      >
+                        +{{ formatEntitlements(pv.entitlements).length - 2 }}
+                      </UBadge>
+                    </button>
                   </div>
                   <span v-else class="text-xs text-muted">—</span>
                 </td>
-                <td class="px-4 py-3 whitespace-nowrap">
-                  <UBadge
-                    :color="getStatusBadgeColor(getVersionStatus(pv))"
-                    variant="subtle"
-                    size="xs"
-                  >
-                    {{
-                      t(localeKeyFor(planVersionStatuses, getVersionStatus(pv)))
-                    }}
-                  </UBadge>
-                </td>
                 <td class="px-4 py-3 text-right whitespace-nowrap">
                   <div class="flex items-center justify-end gap-1.5">
+                    <UButton
+                      color="neutral"
+                      variant="ghost"
+                      size="xs"
+                      icon="i-lucide-eye"
+                      :title="t('admin.planDetail.viewVersion')"
+                      @click="openViewVersionModal(pv)"
+                    />
                     <UButton
                       v-if="!pv.publishedAt"
                       color="neutral"
@@ -1290,6 +1446,245 @@ async function confirmDelete() {
             </UButton>
           </div>
         </form>
+      </AppModal>
+
+      <!-- View Plan Version Modal -->
+      <AppModal
+        v-model:open="isViewVersionOpen"
+        :title="
+          t('admin.planDetail.viewVersionTitle', {
+            version: viewVersion?.version ?? '',
+          })
+        "
+        size="lg"
+      >
+        <div v-if="viewVersion" class="space-y-4">
+          <div class="flex flex-wrap items-center gap-2">
+            <UBadge
+              :color="getStatusBadgeColor(getVersionStatus(viewVersion))"
+              variant="subtle"
+              size="sm"
+            >
+              {{
+                t(
+                  localeKeyFor(
+                    planVersionStatuses,
+                    getVersionStatus(viewVersion),
+                  ),
+                )
+              }}
+            </UBadge>
+            <UBadge color="neutral" variant="outline" size="sm">
+              {{
+                formatInterval(
+                  viewVersion.creditGrantInterval,
+                  viewVersion.creditGrantIntervalCount,
+                )
+              }}
+            </UBadge>
+            <span class="text-xs text-muted font-mono ml-auto">
+              ID: <AppCopyValue :value="String(viewVersion.id)" />
+            </span>
+          </div>
+
+          <div
+            class="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-lg border border-default bg-muted/10 p-3 text-xs"
+          >
+            <div>
+              <span class="text-muted"
+                >{{ t("admin.planDetail.effectiveFrom") }}:</span
+              >
+              <div class="font-medium mt-0.5">
+                <AppDateTime
+                  v-if="viewVersion.effectiveFrom"
+                  :value="String(viewVersion.effectiveFrom)"
+                />
+                <span v-else>—</span>
+              </div>
+            </div>
+            <div v-if="viewVersion.publishedAt">
+              <span class="text-muted"
+                >{{ t("admin.planDetail.publishedAt") }}:</span
+              >
+              <div class="font-medium mt-0.5">
+                <AppDateTime :value="String(viewVersion.publishedAt)" />
+              </div>
+            </div>
+            <div v-if="viewVersion.effectiveTo">
+              <span class="text-muted"
+                >{{ t("admin.planDetail.effectiveTo") }}:</span
+              >
+              <div class="font-medium mt-0.5">
+                <AppDateTime :value="String(viewVersion.effectiveTo)" />
+              </div>
+            </div>
+            <div v-if="viewVersion.revokedAt">
+              <span class="text-muted"
+                >{{ t("admin.planDetail.revokedAt") }}:</span
+              >
+              <div class="font-medium text-error mt-0.5">
+                <AppDateTime :value="String(viewVersion.revokedAt)" />
+              </div>
+            </div>
+            <div v-if="plan.kind === 'addon'" class="sm:col-span-2">
+              <span class="text-muted"
+                >{{ t("admin.planDetail.requiresBasePlan") }}:</span
+              >
+              <div class="font-medium mt-0.5">
+                {{
+                  findPlanById(viewVersion.requiresBasePlanId)
+                    ? `${findPlanById(viewVersion.requiresBasePlanId)!.name} (${findPlanById(viewVersion.requiresBasePlanId)!.code})`
+                    : t("admin.planDetail.anyBasePlan")
+                }}
+              </div>
+            </div>
+          </div>
+
+          <!-- Credits & Trial -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="rounded-lg border border-default p-3 space-y-1.5">
+              <div class="text-xs font-medium text-muted">
+                {{ t("admin.planDetail.creditsPerPeriod") }}
+              </div>
+              <div
+                v-if="formatCreditGrants(viewVersion.creditGrants).length > 0"
+                class="flex flex-wrap gap-1.5"
+              >
+                <UBadge
+                  v-for="item in formatCreditGrants(viewVersion.creditGrants)"
+                  :key="item.product"
+                  color="primary"
+                  variant="subtle"
+                  size="sm"
+                  class="font-mono whitespace-nowrap"
+                >
+                  {{ item.product }}: {{ item.credits }}
+                </UBadge>
+              </div>
+              <div v-else class="text-xs text-muted">
+                {{ t("common.noData") }}
+              </div>
+            </div>
+
+            <div class="rounded-lg border border-default p-3 space-y-1.5">
+              <div class="text-xs font-medium text-muted">
+                {{ t("admin.planDetail.trialCredits") }}
+              </div>
+              <div
+                v-if="
+                  formatCreditGrants(viewVersion.trialCreditGrants).length > 0
+                "
+                class="flex flex-wrap gap-1.5"
+              >
+                <UBadge
+                  v-for="item in formatCreditGrants(
+                    viewVersion.trialCreditGrants,
+                  )"
+                  :key="item.product"
+                  color="info"
+                  variant="subtle"
+                  size="sm"
+                  class="font-mono whitespace-nowrap"
+                >
+                  {{ item.product }}: {{ item.credits }}
+                </UBadge>
+              </div>
+              <div v-else class="text-xs text-muted">
+                {{ t("common.noData") }}
+              </div>
+            </div>
+          </div>
+
+          <!-- Entitlements -->
+          <div
+            v-if="plan.kind !== 'addon'"
+            class="rounded-lg border border-default p-3 space-y-1.5"
+          >
+            <div class="text-xs font-medium text-muted">
+              {{ t("admin.planDetail.entitlementsSummary") }}
+            </div>
+            <div
+              v-if="formatEntitlements(viewVersion.entitlements).length > 0"
+              class="flex flex-wrap gap-1.5"
+            >
+              <UBadge
+                v-for="(item, idx) in formatEntitlements(
+                  viewVersion.entitlements,
+                )"
+                :key="idx"
+                color="neutral"
+                variant="subtle"
+                size="xs"
+                class="font-mono whitespace-nowrap"
+              >
+                {{ item.product }}.{{ item.key }}={{ item.value }}
+              </UBadge>
+            </div>
+            <div v-else class="text-xs text-muted">
+              {{ t("common.noData") }}
+            </div>
+          </div>
+
+          <!-- Limits -->
+          <div
+            v-if="plan.kind !== 'addon'"
+            class="rounded-lg border border-default p-3 space-y-1.5"
+          >
+            <div class="text-xs font-medium text-muted">
+              {{ t("admin.planDetail.limitsSummary") }}
+            </div>
+            <div
+              v-if="formatLimitRules(viewVersion.limits).length > 0"
+              class="flex flex-wrap gap-1.5"
+            >
+              <UBadge
+                v-for="(item, idx) in formatLimitRules(viewVersion.limits)"
+                :key="idx"
+                color="neutral"
+                variant="subtle"
+                size="xs"
+                class="font-mono whitespace-nowrap"
+              >
+                {{ item.product }} · {{ item.label }}
+              </UBadge>
+            </div>
+            <div v-else class="text-xs text-muted">
+              {{ t("common.noData") }}
+            </div>
+          </div>
+        </div>
+
+        <template #footer>
+          <div class="flex items-center justify-end gap-2 w-full">
+            <UButton
+              v-if="viewVersion && !viewVersion.publishedAt"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-pencil"
+              @click="
+                isViewVersionOpen = false;
+                openEditVersionModal(viewVersion);
+              "
+            >
+              {{ t("common.edit") }}
+            </UButton>
+            <UButton
+              v-if="viewVersion?.publishedAt"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-copy-plus"
+              @click="
+                isViewVersionOpen = false;
+                openCloneVersionModal(viewVersion);
+              "
+            >
+              {{ t("admin.routes.cloneVersion") }}
+            </UButton>
+            <UButton color="primary" @click="isViewVersionOpen = false">
+              {{ t("common.close") }}
+            </UButton>
+          </div>
+        </template>
       </AppModal>
 
       <!-- Schedule Publish Modal -->

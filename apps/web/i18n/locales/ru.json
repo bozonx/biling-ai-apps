@@ -1130,6 +1130,11 @@
       "endVersion": "Остановить продажи",
       "endVersionTitle": "Остановить продажи версии v{version}",
       "endVersionDesc": "Версия перестанет продаваться новым клиентам после указанной даты, но продолжит действовать у текущих подписчиков.",
+      "viewVersion": "Подробнее",
+      "viewVersionTitle": "Версия тарифа v{version}",
+      "publishedAt": "Опубликована",
+      "revokedAt": "Отозвана",
+      "effectiveTo": "Продажи до",
       "limitScopes": {
         "account": "Аккаунт",
         "actor": "Пользователь"
