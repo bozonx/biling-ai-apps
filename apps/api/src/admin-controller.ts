@@ -2142,6 +2142,7 @@ export class AdminController {
                 quotas: draft.quotas,
                 limits: draft.limits,
                 entitlements: draft.entitlements,
+                requiresBasePlanId: draft.requiresBasePlanId,
               });
             }
           }
@@ -2421,6 +2422,10 @@ export class AdminController {
             quotas: input.quotas ?? existing.quotas,
             limits: input.limits ?? existing.limits,
             entitlements: input.entitlements ?? existing.entitlements,
+            requiresBasePlanId:
+              input.requiresBasePlanId !== undefined
+                ? input.requiresBasePlanId
+                : existing.requiresBasePlanId,
           });
           result = await tx.planVersion.update({
             where: { id: input.id },
@@ -3102,14 +3107,32 @@ export class AdminController {
       quotas?: unknown;
       limits?: unknown;
       entitlements?: unknown;
+      requiresBasePlanId?: string | null;
     },
   ) {
     const plan = await tx.plan.findUnique({
       where: { id: planId },
-      select: { productScope: true },
+      select: { productScope: true, kind: true },
     });
     if (!plan) throw new NotFoundException({ code: "PLAN_NOT_FOUND" });
     const scopeSet = new Set(plan.productScope);
+
+    if (payload.requiresBasePlanId) {
+      if (plan.kind !== "addon" || payload.requiresBasePlanId === planId) {
+        throw new BadRequestException({ code: "INVALID_BASE_PLAN" });
+      }
+      const basePlan = await tx.plan.findUnique({
+        where: { id: payload.requiresBasePlanId },
+        select: { id: true, kind: true, productScope: true },
+      });
+      if (
+        !basePlan ||
+        basePlan.kind !== "base" ||
+        !basePlan.productScope.some((code) => scopeSet.has(code))
+      ) {
+        throw new BadRequestException({ code: "INVALID_BASE_PLAN" });
+      }
+    }
 
     const checkScopeKeys = (record: unknown) => {
       if (!record || typeof record !== "object" || Array.isArray(record))
@@ -3130,6 +3153,31 @@ export class AdminController {
     checkScopeKeys(payload.quotas);
     checkScopeKeys(payload.limits);
     checkScopeKeys(payload.entitlements);
+
+    if (
+      payload.limits &&
+      typeof payload.limits === "object" &&
+      !Array.isArray(payload.limits)
+    ) {
+      for (const rules of Object.values(
+        payload.limits as Record<string, unknown>,
+      )) {
+        if (!Array.isArray(rules)) continue;
+        const seen = new Set<string>();
+        for (const rule of rules as Array<Record<string, unknown>>) {
+          const ruleKey = JSON.stringify([
+            rule.scope,
+            rule.window,
+            rule.meter,
+            rule.feature ?? null,
+          ]);
+          if (seen.has(ruleKey)) {
+            throw new BadRequestException({ code: "DUPLICATE_LIMIT_RULE" });
+          }
+          seen.add(ruleKey);
+        }
+      }
+    }
 
     if (
       payload.entitlements &&
@@ -3160,7 +3208,11 @@ export class AdminController {
           values as Record<string, unknown>,
         )) {
           const def = byKey.get(k);
-          if (!def) continue;
+          if (!def) {
+            throw new BadRequestException({
+              code: "UNKNOWN_ENTITLEMENT_KEY",
+            });
+          }
           if (def.type === "bool" && typeof v !== "boolean") {
             throw new BadRequestException({
               code: "INVALID_ENTITLEMENT_VALUE",

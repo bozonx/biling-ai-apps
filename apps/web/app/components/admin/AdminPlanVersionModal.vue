@@ -7,16 +7,10 @@ interface LimitRuleRow {
   feature: string;
 }
 
-interface CustomEntitlementRow {
-  key: string;
-  value: string;
-}
-
 interface ProductVersionDraft {
   credits: number | undefined;
   trialCredits: number | undefined;
   knownEntitlements: Record<string, string>;
-  customEntitlements: CustomEntitlementRow[];
   limits: LimitRuleRow[];
 }
 
@@ -26,6 +20,7 @@ const props = defineProps<{
   productScope: string[];
   nextVersion: number;
   editVersionId?: string | null;
+  editVersionNumber?: number | null;
   initialData?: Record<string, any> | null;
 }>();
 
@@ -42,10 +37,24 @@ const formError = ref("");
 const publishImmediately = ref(false);
 
 const ANY_BASE_PLAN = "__any__";
+const ALL_FEATURES = "__all__";
 const creditGrantInterval = ref<"day" | "week" | "month" | "year">("month");
 const creditGrantIntervalCount = ref<number>(1);
 const requiresBasePlanId = ref<string>(ANY_BASE_PLAN);
 const drafts = reactive<Record<string, ProductVersionDraft>>({});
+
+const isBundle = computed(() => props.productScope.length > 1);
+const isAddon = computed(() => props.planKind === "addon");
+
+const modalTitle = computed(() =>
+  props.editVersionId
+    ? t("admin.planDetail.editVersionTitle", {
+        version: props.editVersionNumber ?? props.nextVersion,
+      })
+    : t("admin.planDetail.createVersionTitle", {
+        version: props.nextVersion,
+      }),
+);
 
 const basePlanOptions = computed(() => {
   const plans = (admin.catalog.plans ?? []) as Array<Record<string, any>>;
@@ -113,12 +122,67 @@ function getEntitlementKeysForProduct(
   return list.filter((ek) => ek.productId === product.id);
 }
 
+function getFeatureOptionsForProduct(code: string, currentValue?: string) {
+  const product = findProductByCode(code);
+  const features = (admin.catalog.features ?? []) as Array<Record<string, any>>;
+  const productFeatures = product?.id
+    ? features.filter((f) => f.productId === product.id)
+    : [];
+  const options = [
+    { value: ALL_FEATURES, label: t("admin.planDetail.limitAllFeatures") },
+    ...productFeatures.map((f) => ({
+      value: String(f.key),
+      label: String(f.key),
+    })),
+  ];
+  if (
+    currentValue &&
+    currentValue !== ALL_FEATURES &&
+    !options.some((o) => o.value === currentValue)
+  ) {
+    options.push({ value: currentValue, label: currentValue });
+  }
+  return options;
+}
+
 function getEnumOptions(ek: Record<string, any>) {
   const vals = Array.isArray(ek.enumValues) ? ek.enumValues : [];
   return [
     { value: "__unset__", label: t("admin.planDetail.entitlementUnset") },
     ...vals.map((v: unknown) => ({ value: String(v), label: String(v) })),
   ];
+}
+
+function fromRawLimitMax(meter: LimitRuleRow["meter"], raw: unknown): string {
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < 0) return "100";
+  if (meter === "credits") return String(num / 1000);
+  if (meter === "cost_nanos") return String(num / 1_000_000_000);
+  return String(raw ?? "100");
+}
+
+function toRawLimitMax(
+  meter: LimitRuleRow["meter"],
+  display: string,
+): string | null {
+  const trimmed = display.trim().replace(",", ".");
+  if (!trimmed) return null;
+  if (meter === "requests") {
+    return /^(0|[1-9][0-9]{0,18})$/.test(trimmed) ? trimmed : null;
+  }
+  const num = Number(trimmed);
+  if (!Number.isFinite(num) || num < 0) return null;
+  const multiplier = meter === "credits" ? 1000 : 1_000_000_000;
+  const scaled = Math.round(num * multiplier);
+  if (!Number.isSafeInteger(scaled) || scaled < 0) return null;
+  return String(scaled);
+}
+
+function limitUnitLabel(meter: LimitRuleRow["meter"]): string {
+  if (meter === "credits") return t("admin.planDetail.limitUnits.credits");
+  if (meter === "cost_nanos")
+    return t("admin.planDetail.limitUnits.cost_nanos");
+  return t("admin.planDetail.limitUnits.requests");
 }
 
 function initForm() {
@@ -166,9 +230,7 @@ function initForm() {
         : undefined;
 
     const knownKeys = getEntitlementKeysForProduct(code);
-    const knownKeySet = new Set(knownKeys.map((ek) => String(ek.key)));
     const knownEntitlements: Record<string, string> = {};
-    const customEntitlements: CustomEntitlementRow[] = [];
 
     const productEnts = srcEntitlements[code] ?? {};
     for (const ek of knownKeys) {
@@ -182,28 +244,25 @@ function initForm() {
       }
     }
 
-    for (const [k, val] of Object.entries(productEnts)) {
-      if (!knownKeySet.has(k) && val !== undefined && val !== null) {
-        customEntitlements.push({ key: k, value: String(val) });
-      }
-    }
-
     const productLimits = Array.isArray(srcLimits[code])
-      ? srcLimits[code].map((rule) => ({
-          scope: (rule.scope as "account" | "actor") || "account",
-          window: (rule.window as "minute" | "hour" | "day" | "month") || "day",
-          meter:
-            (rule.meter as "requests" | "credits" | "cost_nanos") || "requests",
-          max: String(rule.max ?? "100"),
-          feature: rule.feature ? String(rule.feature) : "",
-        }))
+      ? srcLimits[code].map((rule) => {
+          const meter =
+            (rule.meter as "requests" | "credits" | "cost_nanos") || "requests";
+          return {
+            scope: (rule.scope as "account" | "actor") || "account",
+            window:
+              (rule.window as "minute" | "hour" | "day" | "month") || "day",
+            meter,
+            max: fromRawLimitMax(meter, rule.max),
+            feature: rule.feature ? String(rule.feature) : ALL_FEATURES,
+          };
+        })
       : [];
 
     drafts[code] = {
       credits: Number.isFinite(credits) ? credits : undefined,
       trialCredits: Number.isFinite(trialCredits) ? trialCredits : undefined,
       knownEntitlements,
-      customEntitlements,
       limits: productLimits,
     };
   }
@@ -219,34 +278,18 @@ watch(
   { immediate: true },
 );
 
-function addCustomEntitlement(code: string) {
-  drafts[code]?.customEntitlements.push({ key: "", value: "" });
-}
-
-function removeCustomEntitlement(code: string, idx: number) {
-  drafts[code]?.customEntitlements.splice(idx, 1);
-}
-
 function addLimitRule(code: string) {
   drafts[code]?.limits.push({
     scope: "account",
     window: "day",
     meter: "requests",
     max: "100",
-    feature: "",
+    feature: ALL_FEATURES,
   });
 }
 
 function removeLimitRule(code: string, idx: number) {
   drafts[code]?.limits.splice(idx, 1);
-}
-
-function parseCustomValue(raw: string): boolean | number | string {
-  const trimmed = raw.trim();
-  if (trimmed === "true") return true;
-  if (trimmed === "false") return false;
-  if (trimmed !== "" && !Number.isNaN(Number(trimmed))) return Number(trimmed);
-  return trimmed;
 }
 
 async function onSubmit() {
@@ -295,60 +338,73 @@ async function onSubmit() {
         );
       }
 
-      const productEnts: Record<string, boolean | number | string> = {};
-      const knownKeys = getEntitlementKeysForProduct(code);
-      for (const ek of knownKeys) {
-        const k = String(ek.key);
-        const rawVal = draft.knownEntitlements[k];
-        if (!rawVal || rawVal === "__unset__") continue;
-        if (ek.type === "bool") {
-          productEnts[k] = rawVal === "true";
-        } else if (ek.type === "int") {
-          const num = Number(rawVal);
-          if (Number.isSafeInteger(num) && num >= 0) productEnts[k] = num;
-        } else {
-          productEnts[k] = rawVal;
-        }
-      }
-
-      for (const row of draft.customEntitlements) {
-        const k = row.key.trim();
-        if (!k || row.value.trim() === "") continue;
-        productEnts[k] = parseCustomValue(row.value);
-      }
-
-      if (Object.keys(productEnts).length > 0) {
-        entitlements[code] = productEnts;
-      }
-
-      if (draft.limits.length > 0) {
-        const parsedRules = [];
-        for (const rule of draft.limits) {
-          const maxStr = String(rule.max ?? "").trim();
-          if (!/^(0|[1-9][0-9]{0,18})$/.test(maxStr)) {
-            formError.value = t("admin.planDetail.invalidLimitMax");
-            isSubmitting.value = false;
-            return;
+      if (!isAddon.value) {
+        const productEnts: Record<string, boolean | number | string> = {};
+        const knownKeys = getEntitlementKeysForProduct(code);
+        for (const ek of knownKeys) {
+          const k = String(ek.key);
+          const rawVal = draft.knownEntitlements[k];
+          if (!rawVal || rawVal === "__unset__") continue;
+          if (ek.type === "bool") {
+            productEnts[k] = rawVal === "true";
+          } else if (ek.type === "int") {
+            const num = Number(rawVal);
+            if (Number.isSafeInteger(num) && num >= 0) productEnts[k] = num;
+          } else {
+            productEnts[k] = rawVal;
           }
-          const item: {
-            scope: "account" | "actor";
-            window: "minute" | "hour" | "day" | "month";
-            meter: "requests" | "credits" | "cost_nanos";
-            max: string;
-            feature?: string;
-          } = {
-            scope: rule.scope,
-            window: rule.window,
-            meter: rule.meter,
-            max: maxStr,
-          };
-          if (rule.feature.trim()) {
-            item.feature = rule.feature.trim();
-          }
-          parsedRules.push(item);
         }
-        if (parsedRules.length > 0) {
-          limits[code] = parsedRules;
+
+        if (Object.keys(productEnts).length > 0) {
+          entitlements[code] = productEnts;
+        }
+
+        if (draft.limits.length > 0) {
+          const parsedRules = [];
+          const seenKeys = new Set<string>();
+          for (const rule of draft.limits) {
+            const rawMax = toRawLimitMax(rule.meter, String(rule.max ?? ""));
+            if (rawMax === null) {
+              formError.value = t("admin.planDetail.invalidLimitMax");
+              isSubmitting.value = false;
+              return;
+            }
+            const featureKey =
+              rule.feature && rule.feature !== ALL_FEATURES
+                ? rule.feature.trim()
+                : undefined;
+            const dedupKey = JSON.stringify([
+              rule.scope,
+              rule.window,
+              rule.meter,
+              featureKey ?? null,
+            ]);
+            if (seenKeys.has(dedupKey)) {
+              formError.value = t("admin.planDetail.duplicateLimitRule");
+              isSubmitting.value = false;
+              return;
+            }
+            seenKeys.add(dedupKey);
+            const item: {
+              scope: "account" | "actor";
+              window: "minute" | "hour" | "day" | "month";
+              meter: "requests" | "credits" | "cost_nanos";
+              max: string;
+              feature?: string;
+            } = {
+              scope: rule.scope,
+              window: rule.window,
+              meter: rule.meter,
+              max: rawMax,
+            };
+            if (featureKey) {
+              item.feature = featureKey;
+            }
+            parsedRules.push(item);
+          }
+          if (parsedRules.length > 0) {
+            limits[code] = parsedRules;
+          }
         }
       }
     }
@@ -369,7 +425,7 @@ async function onSubmit() {
             "entitlements",
             "creditGrantInterval",
             "creditGrantIntervalCount",
-            ...(props.planKind === "addon" ? ["requiresBasePlanId"] : []),
+            ...(isAddon.value ? ["requiresBasePlanId"] : []),
           ],
           {
             id: props.editVersionId,
@@ -379,7 +435,7 @@ async function onSubmit() {
             entitlements,
             creditGrantInterval: creditGrantInterval.value,
             creditGrantIntervalCount: intervalCount,
-            ...(props.planKind === "addon"
+            ...(isAddon.value
               ? {
                   requiresBasePlanId:
                     requiresBasePlanId.value === ANY_BASE_PLAN
@@ -400,7 +456,7 @@ async function onSubmit() {
             "entitlements",
             "creditGrantInterval",
             "creditGrantIntervalCount",
-            ...(props.planKind === "addon" ? ["requiresBasePlanId"] : []),
+            ...(isAddon.value ? ["requiresBasePlanId"] : []),
           ],
           {
             planId: props.planId,
@@ -411,7 +467,7 @@ async function onSubmit() {
             entitlements,
             creditGrantInterval: creditGrantInterval.value,
             creditGrantIntervalCount: intervalCount,
-            ...(props.planKind === "addon"
+            ...(isAddon.value
               ? {
                   requiresBasePlanId:
                     requiresBasePlanId.value === ANY_BASE_PLAN
@@ -439,10 +495,19 @@ async function onSubmit() {
             Number(v.version) === Number(props.nextVersion),
         )?.id;
       if (targetId) {
-        await admin.executeAction("publish", ["target", "id"], {
-          target: "version",
-          id: targetId,
-        });
+        const published = await admin.executeAction(
+          "publish",
+          ["target", "id"],
+          {
+            target: "version",
+            id: targetId,
+          },
+        );
+        if (!published) {
+          formError.value = admin.error ? t(admin.error) : t("admin.failed");
+          isSubmitting.value = false;
+          return;
+        }
       }
     }
 
@@ -457,18 +522,20 @@ async function onSubmit() {
 </script>
 
 <template>
-  <AppModal
-    v-model:open="isOpen"
-    :title="t('admin.planDetail.createVersionTitle', { version: nextVersion })"
-    size="lg"
-  >
-    <form class="space-y-5" @submit.prevent="onSubmit">
+  <AppModal v-model:open="isOpen" :title="modalTitle" size="xl">
+    <form id="plan-version-form" class="space-y-5" @submit.prevent="onSubmit">
       <!-- Accrual interval -->
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <UFormField
-          :label="t('admin.fields.creditGrantInterval')"
-          :help="t('admin.fieldHints.creditGrantInterval')"
-        >
+        <UFormField>
+          <template #label>
+            <span class="inline-flex items-center gap-1.5">
+              <span>{{ t("admin.fields.creditGrantInterval") }}</span>
+              <CommonInfoTooltip
+                :text="t('admin.fieldHints.creditGrantInterval')"
+                wide
+              />
+            </span>
+          </template>
           <USelect
             v-model="creditGrantInterval"
             :items="intervalOptions"
@@ -478,10 +545,16 @@ async function onSubmit() {
           />
         </UFormField>
 
-        <UFormField
-          :label="t('admin.fields.creditGrantIntervalCount')"
-          :help="t('admin.fieldHints.creditGrantIntervalCount')"
-        >
+        <UFormField>
+          <template #label>
+            <span class="inline-flex items-center gap-1.5">
+              <span>{{ t("admin.fields.creditGrantIntervalCount") }}</span>
+              <CommonInfoTooltip
+                :text="t('admin.fieldHints.creditGrantIntervalCount')"
+                wide
+              />
+            </span>
+          </template>
           <AppNumberInput
             v-model="creditGrantIntervalCount"
             :min="1"
@@ -492,11 +565,16 @@ async function onSubmit() {
       </div>
 
       <!-- Add-on base plan requirement -->
-      <UFormField
-        v-if="planKind === 'addon'"
-        :label="t('admin.planDetail.requiresBasePlan')"
-        :help="t('admin.planDetail.requiresBasePlanHelp')"
-      >
+      <UFormField v-if="isAddon">
+        <template #label>
+          <span class="inline-flex items-center gap-1.5">
+            <span>{{ t("admin.planDetail.requiresBasePlan") }}</span>
+            <CommonInfoTooltip
+              :text="t('admin.planDetail.requiresBasePlanHelp')"
+              wide
+            />
+          </span>
+        </template>
         <USelect
           v-model="requiresBasePlanId"
           :items="basePlanOptions"
@@ -510,11 +588,15 @@ async function onSubmit() {
       <div
         v-for="code in productScope"
         :key="code"
-        class="rounded-lg border border-default p-4 space-y-4 bg-muted/10"
+        :class="
+          isBundle
+            ? 'rounded-lg border border-default p-4 space-y-4 bg-muted/10'
+            : 'space-y-5'
+        "
       >
         <div
-          v-if="productScope.length > 1"
-          class="flex items-center gap-2 pb-1 border-b border-default"
+          v-if="isBundle"
+          class="flex items-center gap-2 pb-2 border-b border-default"
         >
           <UIcon name="i-lucide-package" class="size-4 text-primary" />
           <span class="font-semibold text-sm">
@@ -525,11 +607,17 @@ async function onSubmit() {
 
         <template v-if="drafts[code]">
           <!-- Credits -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <UFormField
-              :label="t('admin.planDetail.creditsPerPeriod')"
-              :help="t('admin.planDetail.creditsPerPeriodHelp')"
-            >
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <UFormField>
+              <template #label>
+                <span class="inline-flex items-center gap-1.5">
+                  <span>{{ t("admin.planDetail.creditsPerPeriod") }}</span>
+                  <CommonInfoTooltip
+                    :text="t('admin.planDetail.creditsPerPeriodHelp')"
+                    wide
+                  />
+                </span>
+              </template>
               <AppNumberInput
                 v-model="drafts[code]!.credits"
                 :min="0"
@@ -537,10 +625,16 @@ async function onSubmit() {
                 placeholder="500"
               />
             </UFormField>
-            <UFormField
-              :label="t('admin.planDetail.trialCredits')"
-              :help="t('admin.planDetail.trialCreditsHelp')"
-            >
+            <UFormField>
+              <template #label>
+                <span class="inline-flex items-center gap-1.5">
+                  <span>{{ t("admin.planDetail.trialCredits") }}</span>
+                  <CommonInfoTooltip
+                    :text="t('admin.planDetail.trialCreditsHelp')"
+                    wide
+                  />
+                </span>
+              </template>
               <AppNumberInput
                 v-model="drafts[code]!.trialCredits"
                 :min="0"
@@ -550,201 +644,206 @@ async function onSubmit() {
             </UFormField>
           </div>
 
-          <!-- Entitlements -->
-          <div class="space-y-2.5">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-sm font-medium">
-                {{ t("admin.planDetail.entitlementsSummary") }}
-              </span>
-              <UButton
-                type="button"
-                color="neutral"
-                variant="ghost"
-                size="xs"
-                icon="i-lucide-plus"
-                @click="addCustomEntitlement(code)"
-              >
-                {{ t("admin.planDetail.addCustomEntitlement") }}
-              </UButton>
-            </div>
+          <UAlert
+            v-if="isAddon"
+            color="neutral"
+            variant="subtle"
+            icon="i-lucide-info"
+            :description="t('admin.planDetail.addonCreditsOnlyHint')"
+          />
 
-            <!-- Known product entitlement keys -->
-            <div
-              v-if="getEntitlementKeysForProduct(code).length > 0"
-              class="grid grid-cols-1 sm:grid-cols-2 gap-3"
-            >
-              <UFormField
-                v-for="ek in getEntitlementKeysForProduct(code)"
-                :key="ek.id"
-                :label="ek.key"
-                :help="ek.description || undefined"
-              >
-                <USelect
-                  v-if="ek.type === 'bool'"
-                  v-model="drafts[code]!.knownEntitlements[ek.key]"
-                  :items="boolOptions"
-                  value-key="value"
-                  label-key="label"
-                  class="w-full"
-                />
-                <USelect
-                  v-else-if="ek.type === 'enum'"
-                  v-model="drafts[code]!.knownEntitlements[ek.key]"
-                  :items="getEnumOptions(ek)"
-                  value-key="value"
-                  label-key="label"
-                  class="w-full"
-                />
-                <UInput
-                  v-else
-                  v-model="drafts[code]!.knownEntitlements[ek.key]"
-                  :type="ek.type === 'int' ? 'number' : 'text'"
-                  :placeholder="t('admin.planDetail.entitlementUnset')"
-                  class="w-full"
-                />
-              </UFormField>
-            </div>
+          <template v-else>
+            <!-- Entitlements -->
+            <div class="space-y-3 pt-3 border-t border-default">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-sm font-medium">
+                  {{ t("admin.planDetail.entitlementsSummary") }}
+                </span>
+                <NuxtLink
+                  v-if="findProductByCode(code)?.id"
+                  :to="`/admin/products/${findProductByCode(code)!.id}`"
+                  class="text-xs text-primary hover:underline inline-flex items-center gap-1"
+                  @click="isOpen = false"
+                >
+                  <span>{{ t("admin.planDetail.manageEntitlementKeys") }}</span>
+                  <UIcon name="i-lucide-external-link" class="size-3" />
+                </NuxtLink>
+              </div>
 
-            <!-- Custom entitlements -->
-            <div
-              v-if="drafts[code]!.customEntitlements.length > 0"
-              class="space-y-2"
-            >
+              <!-- Known product entitlement keys -->
               <div
-                v-for="(row, idx) in drafts[code]!.customEntitlements"
-                :key="idx"
-                class="flex items-center gap-2"
+                v-if="getEntitlementKeysForProduct(code).length > 0"
+                class="grid grid-cols-1 sm:grid-cols-2 gap-4"
               >
-                <UInput
-                  v-model="row.key"
-                  :placeholder="t('admin.planDetail.entitlementKeyPlaceholder')"
-                  class="flex-1 font-mono"
-                  size="sm"
-                />
-                <UInput
-                  v-model="row.value"
-                  :placeholder="
-                    t('admin.planDetail.entitlementValuePlaceholder')
-                  "
-                  class="flex-1 font-mono"
-                  size="sm"
-                />
+                <UFormField
+                  v-for="ek in getEntitlementKeysForProduct(code)"
+                  :key="ek.id"
+                >
+                  <template #label>
+                    <span class="inline-flex items-center gap-1.5">
+                      <span class="font-mono text-xs">{{ ek.key }}</span>
+                      <CommonInfoTooltip
+                        v-if="ek.description"
+                        :text="String(ek.description)"
+                        wide
+                      />
+                    </span>
+                  </template>
+                  <USelect
+                    v-if="ek.type === 'bool'"
+                    v-model="drafts[code]!.knownEntitlements[ek.key]"
+                    :items="boolOptions"
+                    value-key="value"
+                    label-key="label"
+                    class="w-full"
+                  />
+                  <USelect
+                    v-else-if="ek.type === 'enum'"
+                    v-model="drafts[code]!.knownEntitlements[ek.key]"
+                    :items="getEnumOptions(ek)"
+                    value-key="value"
+                    label-key="label"
+                    class="w-full"
+                  />
+                  <UInput
+                    v-else
+                    v-model="drafts[code]!.knownEntitlements[ek.key]"
+                    :type="ek.type === 'int' ? 'number' : 'text'"
+                    :placeholder="t('admin.planDetail.entitlementUnset')"
+                    class="w-full"
+                  />
+                </UFormField>
+              </div>
+
+              <p v-else class="text-xs text-muted">
+                {{ t("admin.planDetail.noEntitlementKeysHint") }}
+              </p>
+            </div>
+
+            <!-- Limits -->
+            <div class="space-y-3 pt-3 border-t border-default">
+              <div class="flex items-center justify-between gap-2">
+                <span
+                  class="inline-flex items-center gap-1.5 text-sm font-medium"
+                >
+                  <span>{{ t("admin.planDetail.limitsSummary") }}</span>
+                  <CommonInfoTooltip
+                    :text="t('admin.planDetail.limitsHelp')"
+                    wide
+                  />
+                </span>
                 <UButton
                   type="button"
-                  color="error"
+                  color="neutral"
                   variant="ghost"
                   size="xs"
-                  icon="i-lucide-trash-2"
-                  @click="removeCustomEntitlement(code, idx)"
-                />
+                  icon="i-lucide-plus"
+                  @click="addLimitRule(code)"
+                >
+                  {{ t("admin.planDetail.addLimitRule") }}
+                </UButton>
               </div>
-            </div>
 
-            <p
-              v-if="
-                getEntitlementKeysForProduct(code).length === 0 &&
-                drafts[code]!.customEntitlements.length === 0
-              "
-              class="text-xs text-muted"
-            >
-              {{ t("admin.planDetail.noEntitlementKeysHint") }}
-            </p>
-          </div>
-
-          <!-- Limits -->
-          <div class="space-y-2.5 pt-2 border-t border-default">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-sm font-medium">
-                {{ t("admin.planDetail.limitsSummary") }}
-              </span>
-              <UButton
-                type="button"
-                color="neutral"
-                variant="ghost"
-                size="xs"
-                icon="i-lucide-plus"
-                @click="addLimitRule(code)"
-              >
-                {{ t("admin.planDetail.addLimitRule") }}
-              </UButton>
-            </div>
-
-            <div v-if="drafts[code]!.limits.length > 0" class="space-y-2">
-              <div
-                v-for="(rule, idx) in drafts[code]!.limits"
-                :key="idx"
-                class="grid grid-cols-2 sm:grid-cols-12 gap-2 items-center rounded-md border border-default p-2 bg-default"
-              >
-                <div class="sm:col-span-2">
-                  <USelect
-                    v-model="rule.scope"
-                    :items="scopeOptions"
-                    value-key="value"
-                    label-key="label"
-                    size="xs"
-                    class="w-full"
-                  />
+              <div v-if="drafts[code]!.limits.length > 0" class="space-y-2">
+                <div
+                  class="hidden sm:grid sm:grid-cols-12 gap-2 px-2 text-xs font-medium text-muted"
+                >
+                  <span class="col-span-2">{{
+                    t("admin.planDetail.limitScopeColumn")
+                  }}</span>
+                  <span class="col-span-2">{{ t("admin.fields.window") }}</span>
+                  <span class="col-span-2">{{ t("admin.fields.meter") }}</span>
+                  <span class="col-span-3">{{ t("admin.fields.max") }}</span>
+                  <span class="col-span-2">{{
+                    t("admin.planDetail.limitFeatureColumn")
+                  }}</span>
+                  <span class="col-span-1" />
                 </div>
-                <div class="sm:col-span-2">
-                  <USelect
-                    v-model="rule.window"
-                    :items="windowOptions"
-                    value-key="value"
-                    label-key="label"
-                    size="xs"
-                    class="w-full"
-                  />
-                </div>
-                <div class="sm:col-span-3">
-                  <USelect
-                    v-model="rule.meter"
-                    :items="meterOptions"
-                    value-key="value"
-                    label-key="label"
-                    size="xs"
-                    class="w-full"
-                  />
-                </div>
-                <div class="sm:col-span-2">
-                  <UInput
-                    v-model="rule.max"
-                    :placeholder="t('admin.fields.max')"
-                    size="xs"
-                    class="w-full font-mono"
-                  />
-                </div>
-                <div class="sm:col-span-2">
-                  <UInput
-                    v-model="rule.feature"
-                    :placeholder="t('admin.planDetail.limitFeatureOptional')"
-                    size="xs"
-                    class="w-full font-mono"
-                  />
-                </div>
-                <div class="sm:col-span-1 flex justify-end">
-                  <UButton
-                    type="button"
-                    color="error"
-                    variant="ghost"
-                    size="xs"
-                    icon="i-lucide-trash-2"
-                    @click="removeLimitRule(code, idx)"
-                  />
+                <div
+                  v-for="(rule, idx) in drafts[code]!.limits"
+                  :key="idx"
+                  class="grid grid-cols-2 sm:grid-cols-12 gap-2 items-center rounded-md border border-default p-2 bg-default"
+                >
+                  <div class="sm:col-span-2">
+                    <USelect
+                      v-model="rule.scope"
+                      :items="scopeOptions"
+                      value-key="value"
+                      label-key="label"
+                      size="xs"
+                      class="w-full"
+                    />
+                  </div>
+                  <div class="sm:col-span-2">
+                    <USelect
+                      v-model="rule.window"
+                      :items="windowOptions"
+                      value-key="value"
+                      label-key="label"
+                      size="xs"
+                      class="w-full"
+                    />
+                  </div>
+                  <div class="sm:col-span-2">
+                    <USelect
+                      v-model="rule.meter"
+                      :items="meterOptions"
+                      value-key="value"
+                      label-key="label"
+                      size="xs"
+                      class="w-full"
+                    />
+                  </div>
+                  <div class="sm:col-span-3 flex items-center gap-1.5">
+                    <UInput
+                      v-model="rule.max"
+                      :placeholder="t('admin.fields.max')"
+                      size="xs"
+                      class="flex-1 font-mono"
+                    />
+                    <span class="text-xs text-muted whitespace-nowrap shrink-0">
+                      {{ limitUnitLabel(rule.meter) }}
+                    </span>
+                  </div>
+                  <div class="sm:col-span-2">
+                    <USelect
+                      v-model="rule.feature"
+                      :items="getFeatureOptionsForProduct(code, rule.feature)"
+                      value-key="value"
+                      label-key="label"
+                      size="xs"
+                      class="w-full"
+                    />
+                  </div>
+                  <div class="sm:col-span-1 flex justify-end">
+                    <UButton
+                      type="button"
+                      color="error"
+                      variant="ghost"
+                      size="xs"
+                      icon="i-lucide-trash-2"
+                      @click="removeLimitRule(code, idx)"
+                    />
+                  </div>
                 </div>
               </div>
+              <p v-else class="text-xs text-muted">
+                {{ t("admin.planDetail.noLimitsHint") }}
+              </p>
             </div>
-            <p v-else class="text-xs text-muted">
-              {{ t("admin.planDetail.noLimitsHint") }}
-            </p>
-          </div>
+          </template>
         </template>
       </div>
 
       <!-- Publish immediately -->
-      <div class="flex items-center gap-2 pt-1">
+      <div class="flex items-center gap-2 pt-2 border-t border-default">
         <USwitch v-model="publishImmediately" />
         <span class="text-sm">
-          {{ t("admin.planDetail.publishImmediately") }}
+          {{
+            editVersionId
+              ? t("admin.planDetail.publishAfterSave")
+              : t("admin.planDetail.publishImmediately")
+          }}
         </span>
       </div>
 
@@ -755,8 +854,10 @@ async function onSubmit() {
         :title="formError"
         icon="i-lucide-alert-circle"
       />
+    </form>
 
-      <div class="flex items-center justify-end gap-2 pt-2">
+    <template #footer>
+      <div class="flex items-center justify-end gap-2 w-full">
         <UButton
           type="button"
           color="neutral"
@@ -766,10 +867,15 @@ async function onSubmit() {
         >
           {{ t("common.cancel") }}
         </UButton>
-        <UButton type="submit" color="primary" :loading="isSubmitting">
+        <UButton
+          type="submit"
+          form="plan-version-form"
+          color="primary"
+          :loading="isSubmitting"
+        >
           {{ editVersionId ? t("common.save") : t("common.create") }}
         </UButton>
       </div>
-    </form>
+    </template>
   </AppModal>
 </template>

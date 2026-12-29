@@ -9,11 +9,23 @@ import type { ModalProps } from "@nuxt/ui";
  * Wraps @nuxt/ui's UModal and provides standard padding and styling.
  */
 
+type ModalSize = "sm" | "md" | "lg" | "xl" | "2xl";
+
+const SIZE_CLASSES: Record<ModalSize, string> = {
+  sm: "sm:max-w-sm",
+  md: "sm:max-w-lg",
+  lg: "sm:max-w-2xl",
+  xl: "sm:max-w-3xl",
+  "2xl": "sm:max-w-4xl",
+};
+
 interface Props {
   /** Title of the modal */
   title?: string;
   /** Optional description text below the title */
   description?: string;
+  /** Modal max-width preset */
+  size?: ModalSize;
   /** Whether to show the close button in the top right corner */
   closeButton?: boolean;
   /** Whether to prevent closing when clicking outside or pressing ESC */
@@ -25,9 +37,22 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), {
   title: undefined,
   description: undefined,
+  size: "md",
   closeButton: true,
   preventClose: false,
   ui: () => ({}),
+});
+
+const mergedUi = computed<ModalProps["ui"]>(() => {
+  const sizeClass = SIZE_CLASSES[props.size];
+  const baseContent = props.ui?.content;
+  return {
+    ...props.ui,
+    content:
+      typeof baseContent === "string"
+        ? `${sizeClass} ${baseContent}`
+        : (baseContent ?? sizeClass),
+  };
 });
 
 const emit = defineEmits<{
@@ -44,7 +69,7 @@ const isOpen = defineModel<boolean>("open", { default: false });
     :close="props.closeButton"
     :title="props.title"
     :description="props.description"
-    :ui="props.ui"
+    :ui="mergedUi"
     @close:prevent="emit('close:prevent')"
   >
     <!-- Custom title slot if provided -->

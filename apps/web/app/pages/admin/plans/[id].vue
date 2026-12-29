@@ -145,13 +145,47 @@ function formatEntitlements(
   return result;
 }
 
-function formatLimitsCount(limits: unknown): number {
-  if (!limits || typeof limits !== "object") return 0;
-  let total = 0;
-  for (const rules of Object.values(limits as Record<string, unknown>)) {
-    if (Array.isArray(rules)) total += rules.length;
+function formatLimitMaxValue(meter: string, raw: unknown): string {
+  const num = Number(raw);
+  if (!Number.isFinite(num)) return String(raw ?? "");
+  if (meter === "credits") {
+    return `${(num / 1000).toLocaleString(undefined, { maximumFractionDigits: 3 })} ${t("admin.planDetail.limitUnits.credits")}`;
   }
-  return total;
+  if (meter === "cost_nanos") {
+    return `${(num / 1_000_000_000).toLocaleString(undefined, { maximumFractionDigits: 6 })} ${t("admin.planDetail.limitUnits.cost_nanos")}`;
+  }
+  return `${num.toLocaleString()} ${t("admin.planDetail.limitUnits.requests")}`;
+}
+
+function formatLimitRules(
+  limits: unknown,
+): Array<{ product: string; label: string }> {
+  if (!limits || typeof limits !== "object") return [];
+  const result: Array<{ product: string; label: string }> = [];
+  for (const [product, rules] of Object.entries(
+    limits as Record<string, unknown>,
+  )) {
+    if (!Array.isArray(rules)) continue;
+    for (const rule of rules as Array<Record<string, unknown>>) {
+      const scope =
+        rule.scope === "actor"
+          ? t("admin.planDetail.limitScopes.actor")
+          : t("admin.planDetail.limitScopes.account");
+      const windowLabel = rule.window
+        ? t(localeKeyFor(adminValues, String(rule.window)))
+        : "";
+      const maxLabel = formatLimitMaxValue(
+        String(rule.meter ?? "requests"),
+        rule.max,
+      );
+      const featureSuffix = rule.feature ? ` · ${String(rule.feature)}` : "";
+      result.push({
+        product,
+        label: `${scope}: ${maxLabel} / ${windowLabel}${featureSuffix}`,
+      });
+    }
+  }
+  return result;
 }
 
 function formatInterval(interval?: string, count?: number): string {
@@ -183,9 +217,22 @@ const isDeleting = ref(false);
 const isHistoryExpanded = ref(false);
 const isVersionModalOpen = ref(false);
 const editVersionId = ref<string | null>(null);
+const editVersionNumber = ref<number | null>(null);
 const versionInitialData = ref<Record<string, any> | null>(null);
 const isPublishingId = ref<string | null>(null);
 const isRevokingId = ref<string | null>(null);
+
+const isSchedulePublishOpen = ref(false);
+const schedulePublishVersion = ref<Record<string, any> | null>(null);
+const scheduleEffectiveFrom = ref("");
+const isScheduleSubmitting = ref(false);
+const scheduleError = ref("");
+
+const isEndVersionOpen = ref(false);
+const endVersionTarget = ref<Record<string, any> | null>(null);
+const endEffectiveTo = ref("");
+const isEndSubmitting = ref(false);
+const endError = ref("");
 
 const isOfferModalOpen = ref(false);
 const isOfferSubmitting = ref(false);
@@ -324,6 +371,7 @@ async function onDeleteOffer(offerId: string) {
 function openCreateVersionModal() {
   if (!plan.value?.id) return;
   editVersionId.value = null;
+  editVersionNumber.value = null;
   versionInitialData.value = null;
   isVersionModalOpen.value = true;
 }
@@ -331,6 +379,7 @@ function openCreateVersionModal() {
 function openEditVersionModal(pv: Record<string, any>) {
   if (!plan.value?.id) return;
   editVersionId.value = String(pv.id);
+  editVersionNumber.value = Number(pv.version) || null;
   versionInitialData.value = {
     creditGrants: pv.creditGrants ?? {},
     trialCreditGrants: pv.trialCreditGrants ?? {},
@@ -338,6 +387,7 @@ function openEditVersionModal(pv: Record<string, any>) {
     entitlements: pv.entitlements ?? {},
     creditGrantInterval: pv.creditGrantInterval ?? "month",
     creditGrantIntervalCount: pv.creditGrantIntervalCount ?? 1,
+    requiresBasePlanId: pv.requiresBasePlanId ?? null,
   };
   isVersionModalOpen.value = true;
 }
@@ -345,6 +395,7 @@ function openEditVersionModal(pv: Record<string, any>) {
 function openCloneVersionModal(pv: Record<string, any>) {
   if (!plan.value?.id) return;
   editVersionId.value = null;
+  editVersionNumber.value = null;
   versionInitialData.value = {
     creditGrants: pv.creditGrants ?? {},
     trialCreditGrants: pv.trialCreditGrants ?? {},
@@ -352,8 +403,68 @@ function openCloneVersionModal(pv: Record<string, any>) {
     entitlements: pv.entitlements ?? {},
     creditGrantInterval: pv.creditGrantInterval ?? "month",
     creditGrantIntervalCount: pv.creditGrantIntervalCount ?? 1,
+    requiresBasePlanId: pv.requiresBasePlanId ?? null,
   };
   isVersionModalOpen.value = true;
+}
+
+function openSchedulePublishModal(pv: Record<string, any>) {
+  schedulePublishVersion.value = pv;
+  scheduleEffectiveFrom.value = new Date(
+    Date.now() + 3600 * 1000,
+  ).toISOString();
+  scheduleError.value = "";
+  isSchedulePublishOpen.value = true;
+}
+
+async function onSchedulePublishSubmit() {
+  if (!schedulePublishVersion.value?.id || !scheduleEffectiveFrom.value) return;
+  scheduleError.value = "";
+  isScheduleSubmitting.value = true;
+  try {
+    const ok = await admin.executeAction(
+      "publish",
+      ["target", "id", "effectiveFrom"],
+      {
+        target: "version",
+        id: schedulePublishVersion.value.id,
+        effectiveFrom: scheduleEffectiveFrom.value,
+      },
+    );
+    if (!ok) {
+      scheduleError.value = admin.error ? t(admin.error) : t("admin.failed");
+      return;
+    }
+    isSchedulePublishOpen.value = false;
+  } finally {
+    isScheduleSubmitting.value = false;
+  }
+}
+
+function openEndVersionModal(pv: Record<string, any>) {
+  endVersionTarget.value = pv;
+  endEffectiveTo.value = new Date().toISOString();
+  endError.value = "";
+  isEndVersionOpen.value = true;
+}
+
+async function onEndVersionSubmit() {
+  if (!endVersionTarget.value?.id || !endEffectiveTo.value) return;
+  endError.value = "";
+  isEndSubmitting.value = true;
+  try {
+    const ok = await admin.executeAction("endVersion", ["id", "effectiveTo"], {
+      id: endVersionTarget.value.id,
+      effectiveTo: endEffectiveTo.value,
+    });
+    if (!ok) {
+      endError.value = admin.error ? t(admin.error) : t("admin.failed");
+      return;
+    }
+    isEndVersionOpen.value = false;
+  } finally {
+    isEndSubmitting.value = false;
+  }
 }
 
 async function onPublishVersion(versionId: string) {
@@ -690,14 +801,23 @@ async function confirmDelete() {
             <div class="text-xs font-medium text-muted">
               {{ t("admin.planDetail.limitsSummary") }}
             </div>
-            <div class="text-sm font-medium">
-              {{
-                formatLimitsCount(activeVersion.limits) > 0
-                  ? t("admin.planDetail.limitsCount", {
-                      count: formatLimitsCount(activeVersion.limits),
-                    })
-                  : t("common.noData")
-              }}
+            <div
+              v-if="formatLimitRules(activeVersion.limits).length > 0"
+              class="flex flex-wrap gap-1.5"
+            >
+              <UBadge
+                v-for="(item, idx) in formatLimitRules(activeVersion.limits)"
+                :key="idx"
+                color="neutral"
+                variant="subtle"
+                size="xs"
+                class="font-mono"
+              >
+                {{ item.label }}
+              </UBadge>
+            </div>
+            <div v-else class="text-xs text-muted">
+              {{ t("common.noData") }}
             </div>
           </div>
         </div>
@@ -870,6 +990,15 @@ async function confirmDelete() {
                     </UButton>
                     <UButton
                       v-if="!pv.publishedAt"
+                      color="neutral"
+                      variant="ghost"
+                      size="xs"
+                      icon="i-lucide-calendar-clock"
+                      :title="t('admin.planDetail.schedulePublish')"
+                      @click="openSchedulePublishModal(pv)"
+                    />
+                    <UButton
+                      v-if="!pv.publishedAt"
                       color="error"
                       variant="ghost"
                       size="xs"
@@ -884,6 +1013,15 @@ async function confirmDelete() {
                       icon="i-lucide-copy-plus"
                       :title="t('admin.routes.cloneVersion')"
                       @click="openCloneVersionModal(pv)"
+                    />
+                    <UButton
+                      v-if="pv.publishedAt && !pv.revokedAt && !pv.effectiveTo"
+                      color="warning"
+                      variant="ghost"
+                      size="xs"
+                      icon="i-lucide-calendar-x"
+                      :title="t('admin.planDetail.endVersion')"
+                      @click="openEndVersionModal(pv)"
                     />
                     <UButton
                       v-if="pv.publishedAt && !pv.revokedAt"
@@ -1154,6 +1292,107 @@ async function confirmDelete() {
         </form>
       </AppModal>
 
+      <!-- Schedule Publish Modal -->
+      <AppModal
+        v-model:open="isSchedulePublishOpen"
+        :title="
+          t('admin.planDetail.schedulePublishTitle', {
+            version: schedulePublishVersion?.version ?? '',
+          })
+        "
+        size="sm"
+      >
+        <form
+          id="schedule-publish-form"
+          class="space-y-4"
+          @submit.prevent="onSchedulePublishSubmit"
+        >
+          <UFormField :label="t('admin.fields.effectiveFrom')">
+            <AppDateTimeInput v-model="scheduleEffectiveFrom" />
+          </UFormField>
+          <UAlert
+            v-if="scheduleError"
+            color="error"
+            variant="subtle"
+            :title="scheduleError"
+            icon="i-lucide-alert-circle"
+          />
+        </form>
+        <template #footer>
+          <div class="flex items-center justify-end gap-2 w-full">
+            <UButton
+              type="button"
+              color="neutral"
+              variant="outline"
+              :disabled="isScheduleSubmitting"
+              @click="isSchedulePublishOpen = false"
+            >
+              {{ t("common.cancel") }}
+            </UButton>
+            <UButton
+              type="submit"
+              form="schedule-publish-form"
+              color="primary"
+              :loading="isScheduleSubmitting"
+            >
+              {{ t("admin.planDetail.schedulePublish") }}
+            </UButton>
+          </div>
+        </template>
+      </AppModal>
+
+      <!-- End Version Sales Modal -->
+      <AppModal
+        v-model:open="isEndVersionOpen"
+        :title="
+          t('admin.planDetail.endVersionTitle', {
+            version: endVersionTarget?.version ?? '',
+          })
+        "
+        size="sm"
+      >
+        <form
+          id="end-version-form"
+          class="space-y-4"
+          @submit.prevent="onEndVersionSubmit"
+        >
+          <p class="text-xs text-muted">
+            {{ t("admin.planDetail.endVersionDesc") }}
+          </p>
+          <UFormField :label="t('admin.fields.effectiveTo')">
+            <AppDateTimeInput v-model="endEffectiveTo" />
+          </UFormField>
+          <UAlert
+            v-if="endError"
+            color="error"
+            variant="subtle"
+            :title="endError"
+            icon="i-lucide-alert-circle"
+          />
+        </form>
+        <template #footer>
+          <div class="flex items-center justify-end gap-2 w-full">
+            <UButton
+              type="button"
+              color="neutral"
+              variant="outline"
+              :disabled="isEndSubmitting"
+              @click="isEndVersionOpen = false"
+            >
+              {{ t("common.cancel") }}
+            </UButton>
+            <UButton
+              type="submit"
+              form="end-version-form"
+              color="warning"
+              :loading="isEndSubmitting"
+            >
+              {{ t("admin.planDetail.endVersion") }}
+            </UButton>
+          </div>
+        </template>
+      </AppModal>
+
       <!-- Create / Edit Plan Version Modal -->
       <AdminPlanVersionModal
         v-model:open="isVersionModalOpen"
@@ -1164,6 +1403,7 @@ async function confirmDelete() {
         "
         :next-version="nextPlanVersion"
         :edit-version-id="editVersionId"
+        :edit-version-number="editVersionNumber"
         :initial-data="versionInitialData"
         @success="admin.load()"
       />
