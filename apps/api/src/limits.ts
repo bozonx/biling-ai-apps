@@ -134,6 +134,95 @@ export async function consumeRequestLimits(
   }
 }
 
+export async function extendLimits(
+  tx: Prisma.TransactionClient,
+  productId: string,
+  value: Prisma.JsonValue,
+  deltaCredits: bigint,
+  deltaCostNanos: bigint,
+  accountId: string,
+  featureId: string,
+  rules: LimitRule[],
+  actorId?: string,
+  featureKey?: string,
+): Promise<Reservation[]> {
+  const reservations = (Array.isArray(value) ? value : []).map((r) => ({
+    ...(r as Reservation),
+  }));
+  if (deltaCredits <= 0n && deltaCostNanos <= 0n) {
+    return reservations;
+  }
+  const policies = await tx.limitPolicy.findMany({
+    where: {
+      isActive: true,
+      OR: [{ scope: "deployment" }, { scope: "product", productId }],
+    },
+    orderBy: { id: "asc" },
+  });
+  const policyMap = new Map<
+    string,
+    { max: bigint; isShared: boolean; policyId: string }
+  >();
+  for (const policy of policies) {
+    policyMap.set(`policy:${policy.id}`, {
+      max: policy.max,
+      isShared: true,
+      policyId: policy.id,
+    });
+  }
+  for (const rule of rules) {
+    if (
+      rule.feature &&
+      rule.feature !== featureId &&
+      rule.feature !== featureKey
+    ) {
+      continue;
+    }
+    if (rule.scope === "actor" && !actorId) {
+      throw new HttpException({ code: "ACTOR_REQUIRED" }, 409);
+    }
+    const id = `${rule.scope}:${accountId}:${rule.scope === "actor" ? actorId : "*"}:${productId}:${rule.window}:${rule.meter}:${rule.feature ?? "*"}`;
+    policyMap.set(`policy:${id}`, {
+      max: BigInt(rule.max),
+      isShared: false,
+      policyId: id,
+    });
+  }
+
+  for (const reservation of reservations) {
+    const delta =
+      reservation.meter === "credits"
+        ? deltaCredits
+        : reservation.meter === "cost_nanos"
+          ? deltaCostNanos
+          : 0n;
+    if (delta <= 0n) continue;
+    const policy = policyMap.get(reservation.scopeKey);
+    if (policy?.isShared) {
+      await tx.$queryRaw`SELECT id FROM "LimitPolicy" WHERE id = ${policy.policyId}::uuid FOR UPDATE`;
+    }
+    const key = {
+      scopeKey: reservation.scopeKey,
+      windowStart: new Date(reservation.windowStart),
+      meter: reservation.meter,
+    };
+    const row = await tx.limitUsageWindow.findUnique({
+      where: { scopeKey_windowStart_meter: key },
+    });
+    if (row && policy && row.consumed + row.reserved + delta > policy.max) {
+      throw new HttpException({ code: "LIMIT_EXCEEDED" }, 429);
+    }
+    if (row) {
+      await tx.limitUsageWindow.update({
+        where: { scopeKey_windowStart_meter: key },
+        data: { reserved: { increment: delta } },
+      });
+      reservation.amount = (BigInt(reservation.amount) + delta).toString();
+    }
+  }
+  return reservations;
+}
+
 export async function closeLimits(
   tx: Prisma.TransactionClient,
   value: Prisma.JsonValue,

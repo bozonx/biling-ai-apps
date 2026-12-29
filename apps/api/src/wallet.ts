@@ -1,6 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
 import { priceUsage, type MeteredUsage } from "./metering.js";
-import { reserveLimits, closeLimits, consumeRequestLimits } from "./limits.js";
+import {
+  reserveLimits,
+  extendLimits,
+  closeLimits,
+  consumeRequestLimits,
+} from "./limits.js";
 import { accrueGrants } from "./accrual.js";
 import { effectiveEntitlements } from "./entitlements.js";
 import {
@@ -1263,8 +1268,15 @@ export class WalletService {
           hold.createdAt,
           hold,
         );
-        if (priced.credits > hold.amountMilli) {
-          const deltaMilli = priced.credits - hold.amountMilli;
+        const deltaMilli =
+          priced.credits > hold.amountMilli
+            ? priced.credits - hold.amountMilli
+            : 0n;
+        const deltaCostNanos =
+          priced.cost > (hold.estimatedCostNanos ?? 0n)
+            ? priced.cost - (hold.estimatedCostNanos ?? 0n)
+            : 0n;
+        if (deltaMilli > 0n) {
           const buckets = await tx.creditBucket.findMany({
             where: {
               accountId: hold.accountId,
@@ -1284,6 +1296,32 @@ export class WalletService {
           ) {
             fail("INSUFFICIENT_CREDITS");
           }
+          let updatedReservations = hold.limitReservations;
+          if (
+            hold.featureId &&
+            Array.isArray(hold.limitReservations) &&
+            hold.limitReservations.length > 0
+          ) {
+            const [rights, feature] = await Promise.all([
+              effectiveEntitlements(tx, hold.accountId, productId),
+              tx.productFeature.findUnique({
+                where: { id: hold.featureId },
+                select: { key: true },
+              }),
+            ]);
+            updatedReservations = await extendLimits(
+              tx,
+              productId,
+              hold.limitReservations,
+              deltaMilli,
+              deltaCostNanos,
+              hold.accountId,
+              hold.featureId,
+              rights.limits,
+              hold.actorId ?? undefined,
+              feature?.key ?? undefined,
+            );
+          }
           await tx.creditWallet.update({
             where: {
               accountId_productId: { accountId: hold.accountId, productId },
@@ -1298,6 +1336,7 @@ export class WalletService {
             data: {
               amountMilli: priced.credits,
               estimatedCostNanos: priced.cost,
+              limitReservations: updatedReservations ?? [],
               expiresAt: new Date(now + ttlSec * 1000),
             },
           });

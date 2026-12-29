@@ -167,8 +167,11 @@ export function estimatePcmDurationSeconds(
     Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 16000;
   const safeChannels = Number.isFinite(channels) && channels > 0 ? channels : 1;
   const enc = (encoding ?? "linear16").toLowerCase();
-  const bytesPerSample =
-    enc === "mulaw" || enc === "alaw" || enc === "opus" ? 1 : 2;
+  if (enc === "opus") {
+    // Compressed stream: approximate at ~48 kbps (6000 bytes/sec)
+    return Math.ceil(bytes / 6000);
+  }
+  const bytesPerSample = enc === "mulaw" || enc === "alaw" ? 1 : 2;
   const bytesPerSecond = safeRate * safeChannels * bytesPerSample;
   return Math.ceil(bytes / bytesPerSecond);
 }
@@ -233,6 +236,7 @@ export async function handleDeepgramBatchHttp(
     requestedModel,
     options.accountId,
     options.featureId,
+    { preferredFeatureKey: "stt.transcribe" },
   );
   const execCtx = await service.resolveExecutionContext(
     options.apiKey,
@@ -726,15 +730,28 @@ export async function handleDeepgramLiveUpgrade(
                   : error instanceof HttpException
                     ? error.getStatus()
                     : undefined;
-              if (status === 402) {
+              if (
+                status === 401 ||
+                status === 402 ||
+                status === 403 ||
+                status === 404 ||
+                status === 409 ||
+                status === 429
+              ) {
+                const code =
+                  error instanceof BillingHttpError
+                    ? (error.code ?? "BILLING_REJECTED")
+                    : error instanceof HttpException
+                      ? toHttpErrorInfo(error).code
+                      : "BILLING_REJECTED";
                 if (ws.readyState === WebSocket.OPEN) {
                   ws.send(
                     JSON.stringify({
                       type: "Error",
-                      description: "INSUFFICIENT_CREDITS",
+                      description: code,
                     }),
                   );
-                  ws.close(4402, "INSUFFICIENT_CREDITS");
+                  ws.close(4000 + status, code);
                 }
                 if (
                   upstream.readyState === WebSocket.OPEN ||

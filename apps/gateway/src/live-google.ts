@@ -249,14 +249,16 @@ export class GeminiLiveUsageTracker {
       return;
     }
 
-    const isCumulative =
-      current.totalTokenCount >= this.lastSnapshot.totalTokenCount &&
+    const isPromptCumulative =
       current.promptTokenCount >= this.lastSnapshot.promptTokenCount &&
-      current.outputTokens >= this.lastSnapshot.outputTokens &&
       current.audioInputTokens >= this.lastSnapshot.audioInputTokens;
+    const isOutputCumulative =
+      isPromptCumulative &&
+      current.outputTokens >= this.lastSnapshot.outputTokens &&
+      current.reasoningTokens >= this.lastSnapshot.reasoningTokens;
 
-    if (isCumulative) {
-      // Cumulative update: add delta relative to previous high-water mark
+    if (isPromptCumulative) {
+      // Cumulative prompt update: add delta relative to previous high-water mark
       this.accumulated.promptTokenCount += Math.max(
         0,
         current.promptTokenCount - this.lastSnapshot.promptTokenCount,
@@ -273,6 +275,16 @@ export class GeminiLiveUsageTracker {
         0,
         current.cachedInputTokens - this.lastSnapshot.cachedInputTokens,
       );
+    } else {
+      // Per-turn prompt reset: add full current snapshot
+      this.accumulated.promptTokenCount += current.promptTokenCount;
+      this.accumulated.audioInputTokens += current.audioInputTokens;
+      this.accumulated.inputTokens += current.inputTokens;
+      this.accumulated.cachedInputTokens += current.cachedInputTokens;
+    }
+
+    if (isOutputCumulative) {
+      // Cumulative output update: add delta relative to previous high-water mark
       this.accumulated.outputTokens += Math.max(
         0,
         current.outputTokens - this.lastSnapshot.outputTokens,
@@ -281,20 +293,16 @@ export class GeminiLiveUsageTracker {
         0,
         current.reasoningTokens - this.lastSnapshot.reasoningTokens,
       );
-      this.accumulated.totalTokenCount += Math.max(
-        0,
-        current.totalTokenCount - this.lastSnapshot.totalTokenCount,
-      );
     } else {
-      // Per-turn reset: add full current snapshot
-      this.accumulated.promptTokenCount += current.promptTokenCount;
-      this.accumulated.audioInputTokens += current.audioInputTokens;
-      this.accumulated.inputTokens += current.inputTokens;
-      this.accumulated.cachedInputTokens += current.cachedInputTokens;
+      // Per-turn output reset: add full current snapshot
       this.accumulated.outputTokens += current.outputTokens;
       this.accumulated.reasoningTokens += current.reasoningTokens;
-      this.accumulated.totalTokenCount += current.totalTokenCount;
     }
+
+    this.accumulated.totalTokenCount =
+      this.accumulated.promptTokenCount +
+      this.accumulated.outputTokens +
+      this.accumulated.reasoningTokens;
     this.lastSnapshot = current;
   }
 
@@ -487,6 +495,14 @@ export async function handleGeminiLiveUpgrade(
       writeWsHttpError(socket, info.status, info.code);
       return;
     }
+  } else {
+    try {
+      await service.validateApiKey?.(apiKey);
+    } catch (error) {
+      const info = toHttpErrorInfo(error);
+      writeWsHttpError(socket, info.status, info.code);
+      return;
+    }
   }
 
   wss.handleUpgrade(req, socket, head, (ws) => {
@@ -665,14 +681,27 @@ export async function handleGeminiLiveUpgrade(
                     : error instanceof HttpException
                       ? error.getStatus()
                       : undefined;
-                if (status === 402) {
+                if (
+                  status === 401 ||
+                  status === 402 ||
+                  status === 403 ||
+                  status === 404 ||
+                  status === 409 ||
+                  status === 429
+                ) {
+                  const code =
+                    error instanceof BillingHttpError
+                      ? (error.code ?? "BILLING_REJECTED")
+                      : error instanceof HttpException
+                        ? toHttpErrorInfo(error).code
+                        : "BILLING_REJECTED";
                   if (ws.readyState === WebSocket.OPEN) {
                     ws.send(
                       JSON.stringify({
-                        error: { code: 402, message: "INSUFFICIENT_CREDITS" },
+                        error: { code: status, message: code },
                       }),
                     );
-                    ws.close(4402, "INSUFFICIENT_CREDITS");
+                    ws.close(4000 + status, code);
                   }
                   if (
                     upstream &&
@@ -690,6 +719,9 @@ export async function handleGeminiLiveUpgrade(
         while (pendingClientMessages.length > 0) {
           const queued = pendingClientMessages.shift()!;
           if (upstream!.readyState === WebSocket.OPEN) {
+            if (!queued.isBinary) {
+              tracker.recordClientMessage(rawDataToUtf8(queued.data));
+            }
             upstream!.send(queued.data, { binary: queued.isBinary });
           }
         }
@@ -755,7 +787,6 @@ export async function handleGeminiLiveUpgrade(
           void connectUpstream(text);
           return;
         }
-        tracker.recordClientMessage(text);
       }
       if (!upstream || upstream.readyState === WebSocket.CONNECTING) {
         if (pendingClientMessages.length >= MAX_PENDING_CLIENT_MESSAGES) {
@@ -765,6 +796,9 @@ export async function handleGeminiLiveUpgrade(
         return;
       }
       if (upstream.readyState === WebSocket.OPEN) {
+        if (!isBinary) {
+          tracker.recordClientMessage(data.toString());
+        }
         upstream.send(data, { binary: isBinary });
       }
     });

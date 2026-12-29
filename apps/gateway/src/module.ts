@@ -128,6 +128,10 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     { data: GatewayCatalog; expiresAt: number }
   >();
 
+  async validateApiKey(apiKey: string): Promise<void> {
+    await this.getCatalog(apiKey);
+  }
+
   private async getCatalog(apiKey: string): Promise<GatewayCatalog> {
     const keyHash = hashApiKey(apiKey);
     const now = Date.now();
@@ -361,7 +365,10 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     requestedModel: string | undefined,
     headerAccountId?: string,
     headerFeatureId?: string,
-    options?: { allowLlmFallback?: boolean },
+    options?: {
+      allowLlmFallback?: boolean;
+      preferredFeatureKey?: "stt.live" | "stt.transcribe";
+    },
   ) {
     const accountId = this.resolveAccountId(headerAccountId);
     const catalog = await this.getCatalog(apiKey);
@@ -423,9 +430,12 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
         throw new BadRequestException({ code: "INVALID_FEATURE_ID" });
       featureId = parsed.data;
     } else {
+      const preferredKey = options?.preferredFeatureKey ?? "stt.live";
+      const fallbackKey =
+        preferredKey === "stt.live" ? "stt.transcribe" : "stt.live";
       const feature =
-        catalog.features.find((f) => f.key === "stt.live") ??
-        catalog.features.find((f) => f.key === "stt.transcribe") ??
+        catalog.features.find((f) => f.key === preferredKey) ??
+        catalog.features.find((f) => f.key === fallbackKey) ??
         catalog.features.find((f) => f.defaultModelId === model.id) ??
         (catalog.features.length === 1 ? catalog.features[0] : undefined);
       if (!feature)

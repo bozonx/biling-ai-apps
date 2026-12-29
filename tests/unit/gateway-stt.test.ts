@@ -1269,4 +1269,213 @@ describe("Gemini Live UsageTracker & WebSocket proxy", () => {
       await new Promise<void>((r) => mockDgHttp.close(() => r()));
     }
   });
+
+  test("tracks cumulative prompt tokens without double-counting when per-turn output shrinks", () => {
+    const tracker = new GeminiLiveUsageTracker();
+    tracker.recordServerMessage(
+      JSON.stringify({
+        usageMetadata: {
+          promptTokenCount: 100,
+          responseTokenCount: 50,
+          totalTokenCount: 150,
+          promptTokensDetails: [{ modality: "AUDIO", tokenCount: 100 }],
+        },
+      }),
+    );
+    tracker.recordServerMessage(
+      JSON.stringify({
+        usageMetadata: {
+          promptTokenCount: 180,
+          responseTokenCount: 20,
+          totalTokenCount: 200,
+          promptTokensDetails: [{ modality: "AUDIO", tokenCount: 180 }],
+        },
+      }),
+    );
+    expect(tracker.toMeteredUsage("ok").meters).toEqual({
+      audio_input_tokens: "180",
+      output_tokens: "70",
+    });
+  });
+
+  test("rejects Gemini Live pre-upgrade with 401 when validateApiKey fails without ?model=", async () => {
+    const { service } = createMockService({
+      validateApiKey: async () => {
+        throw new HttpException({ code: "INVALID_API_KEY" }, 401);
+      },
+    });
+    const gwWss = new WebSocketServer({ noServer: true });
+    const gw = await startHttpWsServer((req, socket, head) => {
+      void handleGeminiLiveUpgrade(req, socket, head, service, gwWss);
+    });
+    try {
+      const status = await new Promise<number>((resolve) => {
+        const ws = new WebSocket(
+          `ws://127.0.0.1:${gw.port}/api/v1/live/google`,
+          {
+            headers: {
+              Authorization: "Bearer bad-key",
+              "X-Billing-Account-Id": ACCOUNT_ID,
+            },
+          },
+        );
+        ws.on("unexpected-response", (_req, res) => {
+          resolve(res.statusCode ?? 0);
+        });
+      });
+      expect(status).toBe(401);
+    } finally {
+      gwWss.close();
+      await gw.close();
+    }
+  });
+
+  test("releases hold when queued Gemini Live audio never reaches a failing upstream", async () => {
+    const mockGoogleHttp = createServer();
+    mockGoogleHttp.on("upgrade", (_req, sock) => {
+      sock.write("HTTP/1.1 503 Service Unavailable\r\n\r\n");
+      sock.destroy();
+    });
+    await new Promise<void>((r) => mockGoogleHttp.listen(0, "127.0.0.1", r));
+    const gAddr = mockGoogleHttp.address();
+    const gPort = typeof gAddr === "object" && gAddr ? gAddr.port : 0;
+
+    const { service, mocks } = createMockService();
+    const gwWss = new WebSocketServer({ noServer: true });
+    const gw = await startHttpWsServer((req, socket, head) => {
+      void handleGeminiLiveUpgrade(req, socket, head, service, gwWss, {
+        upstreamUrl: `ws://127.0.0.1:${gPort}`,
+      });
+    });
+    try {
+      const client = new WebSocket(
+        `ws://127.0.0.1:${gw.port}/api/v1/live/google`,
+        {
+          headers: {
+            Authorization: "Bearer gw-key",
+            "X-Billing-Account-Id": ACCOUNT_ID,
+          },
+        },
+      );
+      const closePromise = new Promise<number>((resolve) => {
+        client.once("close", (code) => resolve(code));
+      });
+      await new Promise<void>((r, rej) => {
+        client.once("open", () => r());
+        client.once("error", rej);
+      });
+      client.send(
+        JSON.stringify({
+          setup: { model: "models/gemini-3.5-transcribe-live" },
+        }),
+      );
+      client.send(
+        JSON.stringify({
+          realtimeInput: {
+            audio: {
+              mimeType: "audio/pcm;rate=16000",
+              data: Buffer.alloc(32000).toString("base64"),
+            },
+          },
+        }),
+      );
+      await closePromise;
+      await waitFor(() =>
+        mocks.outboxEnqueue.mock.calls.length > 0 ? true : undefined,
+      );
+      expect(mocks.outboxEnqueue.mock.calls[0]?.[1]).toEqual({
+        holdId: "0193a000-0000-7000-8000-000000000999",
+        action: "release",
+      });
+    } finally {
+      gwWss.close();
+      await gw.close();
+      mockGoogleHttp.closeAllConnections();
+      await new Promise<void>((r) => mockGoogleHttp.close(() => r()));
+    }
+  });
+
+  test("closes Deepgram Live and Gemini Live when heartbeat extendHold returns 409 or 429", async () => {
+    const mockUpstream = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+    await new Promise<void>((r) => mockUpstream.once("listening", r));
+    const uAddr = mockUpstream.address();
+    const uPort = typeof uAddr === "object" && uAddr ? uAddr.port : 0;
+
+    let callCount = 0;
+    const extendHold = makeSpy(async () => {
+      callCount += 1;
+      if (callCount === 1) {
+        throw new HttpException({ code: "HOLD_EXPIRED" }, 409);
+      }
+      throw new HttpException({ code: "LIMIT_EXCEEDED" }, 429);
+    });
+    const { service } = createMockService({
+      billing: {
+        reserveMetered: makeSpy(async () => ({
+          hold: { id: "0193a000-0000-7000-8000-000000000999" },
+          model: { id: DG_MODEL_ID, provider: "deepgram", model: "nova-3" },
+        })),
+        authorizeByok: makeSpy(async () => ({ allowed: true })),
+        extendHold,
+      },
+    });
+    const gwWss = new WebSocketServer({ noServer: true });
+    const gw = await startHttpWsServer((req, socket, head) => {
+      const url = new URL(req.url ?? "/", "http://localhost");
+      if (url.pathname.includes("deepgram")) {
+        void handleDeepgramLiveUpgrade(req, socket, head, service, gwWss, {
+          upstreamBaseUrl: `ws://127.0.0.1:${uPort}`,
+          heartbeatIntervalMs: 30,
+        });
+      } else {
+        void handleGeminiLiveUpgrade(req, socket, head, service, gwWss, {
+          upstreamUrl: `ws://127.0.0.1:${uPort}`,
+          heartbeatIntervalMs: 30,
+        });
+      }
+    });
+
+    try {
+      const dgClient = new WebSocket(
+        `ws://127.0.0.1:${gw.port}/api/v1/stt/deepgram/v1/listen?model=nova-3`,
+        {
+          headers: {
+            Authorization: "Bearer gw-key",
+            "X-Billing-Account-Id": ACCOUNT_ID,
+          },
+        },
+      );
+      const dgCloseCode = await new Promise<number>((resolve) => {
+        dgClient.once("close", (code) => resolve(code));
+      });
+      expect(dgCloseCode).toBe(4409);
+
+      const glClient = new WebSocket(
+        `ws://127.0.0.1:${gw.port}/api/v1/live/google?model=gemini-3.5-transcribe-live`,
+        {
+          headers: {
+            Authorization: "Bearer gw-key",
+            "X-Billing-Account-Id": ACCOUNT_ID,
+          },
+        },
+      );
+      const glClosePromise = new Promise<number>((resolve) => {
+        glClient.once("close", (code) => resolve(code));
+      });
+      await new Promise<void>((r, rej) => {
+        glClient.once("open", () => r());
+        glClient.once("error", rej);
+      });
+      glClient.send(
+        JSON.stringify({
+          setup: { model: "models/gemini-3.5-transcribe-live" },
+        }),
+      );
+      expect(await glClosePromise).toBe(4429);
+    } finally {
+      gwWss.close();
+      await gw.close();
+      mockUpstream.close();
+    }
+  });
 });
