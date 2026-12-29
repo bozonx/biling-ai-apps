@@ -21,8 +21,6 @@ import {
   walletSchema,
   operationsSchema,
   gatewayCatalogSchema,
-  catalogPlansSchema,
-  catalogCreditPacksSchema,
   s2sSubscriptionsSchema,
   externalAccountResponseSchema,
   providerCredentialConfigSchema,
@@ -38,6 +36,7 @@ import { z } from "zod";
 import { Database } from "./database.js";
 import { WalletService } from "./wallet.js";
 import { ProviderCredentialsService } from "./provider-credentials.js";
+import { CatalogService } from "./catalog.js";
 const amount = z
   .string()
   .regex(/^[1-9][0-9]{0,18}$/)
@@ -68,56 +67,22 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
     throw new BadRequestException({ code: "INVALID_REQUEST" });
   return result.data;
 }
-function pickProductScope(
-  value: unknown,
-  productCode: string,
-): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-  const record = value as Record<string, unknown>;
-  return Object.prototype.hasOwnProperty.call(record, productCode)
-    ? { [productCode]: record[productCode] }
-    : {};
-}
-function parseOfferFilters(
-  source?: string,
-  region?: string,
-  currency?: string,
-) {
-  return {
-    ...(source !== undefined
-      ? {
-          source: parse(
-            z.enum(["paddle", "polar", "revenuecat", "manual"]),
-            source,
-          ),
-        }
-      : {}),
-    ...(region !== undefined
-      ? { region: parse(z.string().trim().min(1).max(32), region) }
-      : {}),
-    ...(currency !== undefined
-      ? {
-          currency: parse(
-            z
-              .string()
-              .trim()
-              .length(3)
-              .transform((v) => v.toUpperCase()),
-            currency,
-          ),
-        }
-      : {}),
-  };
-}
 @Controller("s2s")
 export class BillingController {
+  private readonly catalog: CatalogService;
+
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(WalletService) private readonly wallets: WalletService,
     @Optional()
     @Inject(ProviderCredentialsService)
     private readonly credentials?: ProviderCredentialsService,
-  ) {}
+    @Optional()
+    @Inject(CatalogService)
+    catalog?: CatalogService,
+  ) {
+    this.catalog = catalog ?? new CatalogService(db);
+  }
 
   private requireCredentialsService(): ProviderCredentialsService {
     if (!this.credentials) {
@@ -239,86 +204,7 @@ export class BillingController {
       "catalog:read",
       "entitlements:read",
     ]);
-    const offerFilters = parseOfferFilters(source, region, currency);
-    const product = await this.db.product.findUniqueOrThrow({
-      where: { id: productId },
-      select: { code: true },
-    });
-    const now = new Date();
-    const plans = await this.db.plan.findMany({
-      where: {
-        visibility: "public",
-        productScope: { has: product.code },
-      },
-      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-      include: {
-        versions: {
-          where: {
-            publishedAt: { not: null },
-            revokedAt: null,
-            effectiveFrom: { lte: now },
-            OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }],
-          },
-          orderBy: [{ effectiveFrom: "desc" }, { version: "desc" }],
-          take: 1,
-          include: {
-            offers: {
-              where: { isActive: true, ...offerFilters },
-              orderBy: [{ amountMicros: "asc" }, { createdAt: "asc" }],
-            },
-          },
-        },
-      },
-    });
-    return catalogPlansSchema.parse(
-      json({
-        plans: plans
-          .filter((p) => p.versions.length > 0)
-          .map((p) => {
-            const v = p.versions[0]!;
-            return {
-              id: p.id,
-              code: p.code,
-              name: p.name,
-              kind: p.kind,
-              productScope: p.productScope,
-              sortOrder: p.sortOrder,
-              display:
-                p.display &&
-                typeof p.display === "object" &&
-                !Array.isArray(p.display)
-                  ? (p.display as Record<string, unknown>)
-                  : {},
-              activeVersion: {
-                id: v.id,
-                version: v.version,
-                creditGrantInterval: v.creditGrantInterval,
-                creditGrantIntervalCount: v.creditGrantIntervalCount,
-                creditGrants: pickProductScope(v.creditGrants, product.code),
-                trialCreditGrants: pickProductScope(
-                  v.trialCreditGrants,
-                  product.code,
-                ),
-                entitlements: pickProductScope(v.entitlements, product.code),
-                quotas: pickProductScope(v.quotas, product.code),
-                limits: pickProductScope(v.limits, product.code),
-                effectiveFrom: v.effectiveFrom,
-                offers: v.offers.map((o) => ({
-                  id: o.id,
-                  source: o.source,
-                  interval: o.interval,
-                  intervalCount: o.intervalCount,
-                  trialDays: o.trialDays,
-                  externalPriceId: o.externalPriceId,
-                  amountMicros: o.amountMicros,
-                  currency: o.currency,
-                  region: o.region,
-                })),
-              },
-            };
-          }),
-      }),
-    );
+    return this.catalog.getPlans(productId, { source, region, currency });
   }
   @Get("catalog/credit-packs")
   async catalogCreditPacks(
@@ -331,41 +217,7 @@ export class BillingController {
       "catalog:read",
       "entitlements:read",
     ]);
-    const offerFilters = parseOfferFilters(source, region, currency);
-    const packs = await this.db.creditPack.findMany({
-      where: { productId, visibility: "public" },
-      orderBy: [{ creditsMilli: "asc" }, { createdAt: "asc" }],
-      include: {
-        offers: {
-          where: { isActive: true, ...offerFilters },
-          orderBy: [{ amountMicros: "asc" }, { createdAt: "asc" }],
-        },
-      },
-    });
-    return catalogCreditPacksSchema.parse(
-      json({
-        creditPacks: packs.map((pack) => ({
-          id: pack.id,
-          code: pack.code,
-          creditsMilli: pack.creditsMilli,
-          validityDays: pack.validityDays,
-          display:
-            pack.display &&
-            typeof pack.display === "object" &&
-            !Array.isArray(pack.display)
-              ? (pack.display as Record<string, unknown>)
-              : {},
-          offers: pack.offers.map((o) => ({
-            id: o.id,
-            source: o.source,
-            externalPriceId: o.externalPriceId,
-            amountMicros: o.amountMicros,
-            currency: o.currency,
-            region: o.region,
-          })),
-        })),
-      }),
-    );
+    return this.catalog.getCreditPacks(productId, { source, region, currency });
   }
   @Get("subscriptions/:accountId")
   async subscriptions(

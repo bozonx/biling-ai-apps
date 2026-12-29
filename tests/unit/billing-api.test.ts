@@ -91,7 +91,11 @@ test("S2S catalogPlans scopes plan version fields to current product only", asyn
         updateMany: async () => ({}),
       },
       product: {
-        findUniqueOrThrow: async () => ({ code: "app_a" }),
+        findUnique: async () => ({
+          id: productId,
+          code: "app_a",
+          status: "active",
+        }),
       },
       plan: {
         findMany: async () => [
@@ -137,4 +141,98 @@ test("S2S catalogPlans scopes plan version fields to current product only", asyn
     app_a: { storage: 10 },
   });
   expect(res.plans[0]!.activeVersion.limits).toEqual({ app_a: [] });
+});
+
+test("S2S catalogCreditPacks handles blank filters and case-insensitive region", async () => {
+  const productId = "019a85e0-1111-7111-8111-111111111112";
+  const packId = "019a85e0-1111-7111-8111-111111111120";
+  let capturedWhere: Record<string, unknown> | undefined;
+  const controller = new BillingController(
+    {
+      productApiKey: {
+        findUnique: async () => ({
+          id: "019a85e0-1111-7111-8111-111111111115",
+          productId,
+          scopes: ["catalog:read"],
+          status: "active",
+          revokedAt: null,
+          expiresAt: null,
+          lastUsedAt: new Date(),
+          product: { status: "active" },
+        }),
+        updateMany: async () => ({}),
+      },
+      product: {
+        findUnique: async () => ({
+          id: productId,
+          code: "app_a",
+          status: "active",
+        }),
+      },
+      creditPack: {
+        findMany: async (args: {
+          include: { offers: { where: Record<string, unknown> } };
+        }) => {
+          capturedWhere = args.include.offers.where;
+          return [
+            {
+              id: packId,
+              code: "pack_100",
+              creditsMilli: 100000n,
+              validityDays: 365,
+              display: { title: { ru: "100 кредитов" } },
+              offers: [],
+            },
+          ];
+        },
+      },
+    } as unknown as Database,
+    {} as unknown as WalletService,
+  );
+
+  const res = await controller.catalogCreditPacks(
+    "Bearer secret",
+    "",
+    "  eu  ",
+    "   ",
+  );
+  expect(res.creditPacks).toHaveLength(1);
+  expect(res.creditPacks[0]!.code).toBe("pack_100");
+  expect(capturedWhere).toEqual({
+    isActive: true,
+    region: { equals: "eu", mode: "insensitive" },
+  });
+});
+
+test("S2S catalogPlans throws PRODUCT_NOT_FOUND when product is missing or disabled", async () => {
+  const productId = "019a85e0-1111-7111-8111-111111111112";
+  const controller = new BillingController(
+    {
+      productApiKey: {
+        findUnique: async () => ({
+          id: "019a85e0-1111-7111-8111-111111111115",
+          productId,
+          scopes: ["catalog:read"],
+          status: "active",
+          revokedAt: null,
+          expiresAt: null,
+          lastUsedAt: new Date(),
+          product: { status: "active" },
+        }),
+        updateMany: async () => ({}),
+      },
+      product: {
+        findUnique: async () => ({
+          id: productId,
+          code: "app_a",
+          status: "disabled",
+        }),
+      },
+    } as unknown as Database,
+    {} as unknown as WalletService,
+  );
+
+  await expect(controller.catalogPlans("Bearer secret")).rejects.toMatchObject({
+    response: { code: "PRODUCT_NOT_FOUND" },
+  });
 });

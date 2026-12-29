@@ -27,6 +27,7 @@
   "nav": {
     "menu": "Меню",
     "dashboard": "Обзор",
+    "storefront": "Тарифы и кредиты",
     "operations": "Операции",
     "settings": "Настройки"
   },
@@ -86,6 +87,46 @@
       "referral": "Реферальный",
       "compensation": "Компенсация",
       "trial": "Пробный"
+    }
+  },
+  "storefront": {
+    "title": "Тарифы и кредиты",
+    "description": "Доступные подписки и пакеты дополнительных кредитов для выбранного продукта",
+    "checkoutNoticeTitle": "Онлайн-оплата скоро появится",
+    "checkoutNoticeDescription": "Каталог уже доступен для просмотра. Переход к оплате через платёжного провайдера будет подключён на следующем этапе.",
+    "plansTitle": "Тарифные планы",
+    "creditPacksTitle": "Пакеты кредитов",
+    "allIntervals": "Все периоды",
+    "currentPlan": "Текущий тариф",
+    "active": "Активен",
+    "checkoutComingSoon": "Оплата скоро",
+    "free": "Бесплатно",
+    "priceNotSet": "Цена не указана",
+    "trialDays": "Пробный период: {days} дн.",
+    "creditsPerInterval": "кредитов за {count} {interval}",
+    "creditsPerSingleInterval": "кредитов / {interval}",
+    "trialCredits": "Пробные кредиты: {amount}",
+    "validityDays": "Срок действия: {days} дн.",
+    "packFallbackTitle": "{amount} кредитов",
+    "creditsUnit": "кредитов",
+    "emptyTitle": "Предложений пока нет",
+    "emptyDescription": "Для этого продукта пока не опубликовано ни одного тарифа или пакета кредитов.",
+    "planKinds": {
+      "base": "Базовый",
+      "addon": "Дополнение",
+      "bundle": "Комплект"
+    },
+    "intervals": {
+      "day": "день",
+      "week": "неделя",
+      "month": "месяц",
+      "year": "год"
+    },
+    "sources": {
+      "paddle": "Paddle",
+      "polar": "Polar",
+      "revenuecat": "RevenueCat",
+      "manual": "Вручную"
     }
   },
   "operations": {

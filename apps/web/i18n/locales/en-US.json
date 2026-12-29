@@ -27,6 +27,7 @@
   "nav": {
     "menu": "Menu",
     "dashboard": "Overview",
+    "storefront": "Plans & credits",
     "operations": "Operations",
     "settings": "Settings"
   },
@@ -86,6 +87,46 @@
       "referral": "Referral",
       "compensation": "Compensation",
       "trial": "Trial"
+    }
+  },
+  "storefront": {
+    "title": "Plans & credits",
+    "description": "Available subscriptions and extra credit packs for the selected product",
+    "checkoutNoticeTitle": "Online checkout coming soon",
+    "checkoutNoticeDescription": "You can already browse the catalog. Payment provider checkout will be enabled in the next step.",
+    "plansTitle": "Plans",
+    "creditPacksTitle": "Credit packs",
+    "allIntervals": "All periods",
+    "currentPlan": "Current plan",
+    "active": "Active",
+    "checkoutComingSoon": "Checkout soon",
+    "free": "Free",
+    "priceNotSet": "Price not set",
+    "trialDays": "Trial: {days} days",
+    "creditsPerInterval": "credits per {count} {interval}",
+    "creditsPerSingleInterval": "credits / {interval}",
+    "trialCredits": "Trial credits: {amount}",
+    "validityDays": "Valid for {days} days",
+    "packFallbackTitle": "{amount} credits",
+    "creditsUnit": "credits",
+    "emptyTitle": "No offers available",
+    "emptyDescription": "No plans or credit packs have been published for this product yet.",
+    "planKinds": {
+      "base": "Base",
+      "addon": "Add-on",
+      "bundle": "Bundle"
+    },
+    "intervals": {
+      "day": "day",
+      "week": "week",
+      "month": "month",
+      "year": "year"
+    },
+    "sources": {
+      "paddle": "Paddle",
+      "polar": "Polar",
+      "revenuecat": "RevenueCat",
+      "manual": "Manual"
     }
   },
   "operations": {

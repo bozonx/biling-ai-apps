@@ -1,10 +1,12 @@
 import { defineStore } from "pinia";
 import {
   dailyUsageSchema,
+  meCatalogSchema,
   meEntitlementsSchema,
   operationsSchema,
   walletSchema,
   type DailyUsage,
+  type MeCatalog,
   type MeEntitlements,
   type Operation,
   type Wallet,
@@ -19,6 +21,9 @@ export const useWalletStore = defineStore("wallet", {
     walletError: null as unknown,
     entitlements: null as MeEntitlements | null,
     entitlementsLoading: false,
+    catalog: null as MeCatalog | null,
+    catalogLoading: false,
+    catalogError: null as unknown,
     dailyUsage: null as DailyUsage | null,
     dailyUsageDays: 30,
     dailyUsageLoading: false,
@@ -47,6 +52,8 @@ export const useWalletStore = defineStore("wallet", {
       this.selectedProductId = productId;
       this.operations = [];
       this.operationsHasMore = false;
+      this.catalog = null;
+      this.catalogError = null;
       void this.refresh();
     },
     async fetchWallet() {
@@ -154,12 +161,34 @@ export const useWalletStore = defineStore("wallet", {
         if (version === auth.generation) this.dailyUsageLoading = false;
       }
     },
+    async fetchCatalog() {
+      const auth = useAuthStore();
+      const version = auth.generation;
+      this.catalogLoading = true;
+      this.catalogError = null;
+      try {
+        const productId = this.activeProductId;
+        const result = await useApi().get(
+          "/me/catalog",
+          meCatalogSchema,
+          productId ? { productId } : undefined,
+        );
+        if (version !== auth.generation) return;
+        this.catalog = result;
+      } catch (error) {
+        if (version !== auth.generation) return;
+        this.catalogError = error;
+      } finally {
+        if (version === auth.generation) this.catalogLoading = false;
+      }
+    },
     refresh() {
       return Promise.all([
         this.fetchWallet(),
         this.fetchEntitlements(),
         this.fetchDailyUsage(),
         this.fetchOperations(),
+        this.fetchCatalog(),
       ]);
     },
   },

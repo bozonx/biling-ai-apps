@@ -392,6 +392,15 @@ export const catalogCreditPacksSchema = z.object({
 });
 export type CatalogCreditPacks = z.infer<typeof catalogCreditPacksSchema>;
 
+export const meCatalogSchema = z.object({
+  productId: z.uuid(),
+  productCode: z.string(),
+  plans: z.array(catalogPlanSchema),
+  creditPacks: z.array(catalogCreditPackSchema),
+  activePlanCodes: z.array(z.string()),
+});
+export type MeCatalog = z.infer<typeof meCatalogSchema>;
+
 export const s2sSubscriptionSchema = z.object({
   id: z.uuid(),
   source: z.string(),

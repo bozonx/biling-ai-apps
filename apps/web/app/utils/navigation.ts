@@ -14,6 +14,11 @@ export const MAIN_NAVIGATION: NavItem[] = [
     to: "/",
   },
   {
+    label: localeKey("nav.storefront"),
+    icon: "i-lucide-shopping-bag",
+    to: "/storefront",
+  },
+  {
     label: localeKey("nav.operations"),
     icon: "i-lucide-list",
     to: "/operations",

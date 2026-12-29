@@ -7,6 +7,7 @@ import { ProviderCredentialsService } from "./provider-credentials.js";
 import { WebhookOutboxService } from "./webhooks.js";
 import { ApiKeyInvalidationPublisher } from "./api-key-invalidation.js";
 import { BillingController } from "./billing-controller.js";
+import { CatalogService } from "./catalog.js";
 import { EstimateController } from "./estimate.js";
 import { OidcJwtVerifier } from "./oidc.js";
 import { IdentityResolverService } from "./identity-resolver.js";
@@ -23,6 +24,7 @@ export class HealthController {
   providers: [
     Database,
     WalletService,
+    CatalogService,
     OidcJwtVerifier,
     IdentityResolverService,
     InternalServiceAuth,

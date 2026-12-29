@@ -29,6 +29,7 @@ import {
 import { Database } from "./database.js";
 import { WalletService } from "./wallet.js";
 import { ProviderCredentialsService } from "./provider-credentials.js";
+import { CatalogService } from "./catalog.js";
 import {
   OidcJwtVerifier,
   parseOidcProductClients,
@@ -40,6 +41,7 @@ import { IdentityResolverService } from "./identity-resolver.js";
 export class DevAccountController {
   private readonly oidc: OidcJwtVerifier;
   private readonly identityResolver: IdentityResolverService;
+  private readonly catalogService: CatalogService;
 
   constructor(
     @Inject(Database) private readonly db: Database,
@@ -53,10 +55,14 @@ export class DevAccountController {
     @Optional()
     @Inject(IdentityResolverService)
     resolver?: IdentityResolverService,
+    @Optional()
+    @Inject(CatalogService)
+    catalog?: CatalogService,
   ) {
     this.oidc = oidcVerifier ?? new OidcJwtVerifier();
     this.identityResolver =
       resolver ?? new IdentityResolverService(db, this.oidc, wallets);
+    this.catalogService = catalog ?? new CatalogService(db);
   }
 
   private requireCredentialsService(): ProviderCredentialsService {
@@ -359,6 +365,22 @@ export class DevAccountController {
         })),
       }),
     );
+  }
+
+  @Get("catalog")
+  async catalog(
+    @Query("productId") productIdQuery?: string,
+    @Query("source") source?: string,
+    @Query("region") region?: string,
+    @Query("currency") currency?: string,
+    @Headers("authorization") auth?: string,
+  ) {
+    const { accountId, productId } = await this.context(auth, productIdQuery);
+    return this.catalogService.getMeCatalog(accountId, productId, {
+      source,
+      region,
+      currency,
+    });
   }
 
   @Get("usage")

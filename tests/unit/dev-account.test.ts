@@ -79,3 +79,110 @@ test("updateProfile resets emailVerifiedAt when email changes", async () => {
     process.env = previous;
   }
 });
+
+test("catalog returns plans, creditPacks, and deduplicated activePlanCodes", async () => {
+  const previous = { ...process.env };
+  try {
+    const accountId = "019a85e0-1111-7111-8111-111111111111";
+    const productId = "019a85e0-1111-7111-8111-111111111112";
+    const planId = "019a85e0-1111-7111-8111-111111111113";
+    const versionId = "019a85e0-1111-7111-8111-111111111114";
+    const packId = "019a85e0-1111-7111-8111-111111111115";
+    process.env.NODE_ENV = "test";
+    process.env.DEV_ACCOUNT_ENABLED = "true";
+    process.env.DEV_ACCOUNT_ID = accountId;
+    process.env.DEV_PRODUCT_ID = productId;
+
+    const db = {
+      product: {
+        findUnique: async () => ({
+          id: productId,
+          code: "app_a",
+          status: "active",
+        }),
+      },
+      plan: {
+        findMany: async () => [
+          {
+            id: planId,
+            code: "pro",
+            name: "Pro",
+            kind: "base",
+            productScope: ["app_a"],
+            sortOrder: 0,
+            display: {},
+            versions: [
+              {
+                id: versionId,
+                version: 1,
+                creditGrantInterval: "month",
+                creditGrantIntervalCount: 1,
+                creditGrants: { app_a: "500000" },
+                trialCreditGrants: {},
+                entitlements: { app_a: { ai: true } },
+                quotas: {},
+                limits: {},
+                effectiveFrom: new Date("2026-01-01T00:00:00.000Z"),
+                offers: [],
+              },
+            ],
+          },
+        ],
+      },
+      creditPack: {
+        findMany: async () => [
+          {
+            id: packId,
+            code: "pack_100",
+            creditsMilli: 100000n,
+            validityDays: 365,
+            display: {},
+            offers: [],
+          },
+        ],
+      },
+      subscription: {
+        findMany: async () => [{ planVersion: { plan: { code: "pro" } } }],
+      },
+      planGrant: {
+        findMany: async () => [
+          { plan: { code: "pro" }, planVersion: null },
+          { plan: null, planVersion: { plan: { code: "beta" } } },
+        ],
+      },
+    } as unknown as Database;
+
+    const controller = new DevAccountController(db, {} as WalletService);
+    const res = await controller.catalog();
+    expect(res.productId).toBe(productId);
+    expect(res.productCode).toBe("app_a");
+    expect(res.plans).toHaveLength(1);
+    expect(res.creditPacks).toHaveLength(1);
+    expect(res.activePlanCodes).toEqual(["pro", "beta"]);
+  } finally {
+    process.env = previous;
+  }
+});
+
+test("catalog throws PRODUCT_NOT_FOUND when product does not exist or is disabled", async () => {
+  const previous = { ...process.env };
+  try {
+    process.env.NODE_ENV = "test";
+    process.env.DEV_ACCOUNT_ENABLED = "true";
+    process.env.DEV_ACCOUNT_ID = "019a85e0-1111-7111-8111-111111111111";
+    process.env.DEV_PRODUCT_ID = "019a85e0-1111-7111-8111-111111111112";
+
+    const db = {
+      product: {
+        findUnique: async () => null,
+      },
+    } as unknown as Database;
+
+    const controller = new DevAccountController(db, {} as WalletService);
+    await expect(controller.catalog()).rejects.toMatchObject({
+      response: { code: "PRODUCT_NOT_FOUND" },
+    });
+  } finally {
+    process.env = previous;
+  }
+});
