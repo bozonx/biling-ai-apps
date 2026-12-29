@@ -1070,6 +1070,8 @@
       "trialCredits": "Trial credits",
       "trialCreditsHelp": "One-time credits granted during trial period (0 = none)",
       "revokeVersion": "Revoke version",
+      "revokeVersionTitle": "Revoke version v{version}",
+      "revokeVersionConfirm": "This action cannot be undone. The version will be immediately disabled on the storefront and will stop applying to all current subscribers.",
       "offers": "Offers",
       "offersDesc": "Pricing offers for selling plan versions via payment sources",
       "addOffer": "Add offer",

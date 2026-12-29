@@ -259,9 +259,64 @@ const endError = ref("");
 const isViewVersionOpen = ref(false);
 const viewVersion = ref<Record<string, any> | null>(null);
 
+const isRevokeConfirmOpen = ref(false);
+const revokeTargetVersion = ref<Record<string, any> | null>(null);
+
+const activeVersionMenuItems = computed(() => {
+  const ver = activeVersion.value;
+  if (!ver) return [];
+  const items: Array<Array<Record<string, any>>> = [
+    [
+      {
+        label: t("admin.routes.cloneVersion"),
+        icon: "i-lucide-copy-plus",
+        onSelect: () => openCloneVersionModal(ver),
+      },
+      ...(!ver.effectiveTo
+        ? [
+            {
+              label: t("admin.planDetail.endVersion"),
+              icon: "i-lucide-calendar-x",
+              onSelect: () => openEndVersionModal(ver),
+            },
+          ]
+        : []),
+    ],
+    [
+      {
+        label: t("admin.planDetail.revokeVersion"),
+        icon: "i-lucide-ban",
+        color: "error",
+        onSelect: () => openRevokeConfirm(ver),
+      },
+    ],
+  ];
+  return items;
+});
+
 function openViewVersionModal(pv: Record<string, any>) {
   viewVersion.value = pv;
   isViewVersionOpen.value = true;
+}
+
+function openRevokeConfirm(pv: Record<string, any>) {
+  revokeTargetVersion.value = pv;
+  isRevokeConfirmOpen.value = true;
+}
+
+async function confirmRevokeVersion() {
+  if (!revokeTargetVersion.value?.id) return;
+  const id = String(revokeTargetVersion.value.id);
+  isRevokingId.value = id;
+  try {
+    const ok = await admin.executeAction("revokeVersion", ["id"], { id });
+    if (ok) {
+      isRevokeConfirmOpen.value = false;
+      revokeTargetVersion.value = null;
+    }
+  } finally {
+    isRevokingId.value = null;
+  }
 }
 
 function findPlanById(id?: string | null): Record<string, any> | null {
@@ -512,17 +567,6 @@ async function onPublishVersion(versionId: string) {
     });
   } finally {
     isPublishingId.value = null;
-  }
-}
-
-async function onRevokeVersion(versionId: string) {
-  isRevokingId.value = versionId;
-  try {
-    await admin.executeAction("revokeVersion", ["id"], {
-      id: versionId,
-    });
-  } finally {
-    isRevokingId.value = null;
   }
 }
 
@@ -777,6 +821,19 @@ async function confirmDelete() {
               >
                 {{ t("admin.planDetail.viewVersion") }}
               </UButton>
+              <UDropdownMenu
+                v-if="activeVersion"
+                :items="activeVersionMenuItems"
+                :content="{ align: 'end' }"
+              >
+                <UButton
+                  color="neutral"
+                  variant="outline"
+                  size="xs"
+                  icon="i-lucide-ellipsis-vertical"
+                  :aria-label="t('admin.actionsColumn')"
+                />
+              </UDropdownMenu>
               <UButton
                 color="primary"
                 size="xs"
@@ -1171,7 +1228,11 @@ async function confirmDelete() {
                       @click="openCloneVersionModal(pv)"
                     />
                     <UButton
-                      v-if="pv.publishedAt && !pv.revokedAt && !pv.effectiveTo"
+                      v-if="
+                        (getVersionStatus(pv) === 'active' ||
+                          getVersionStatus(pv) === 'scheduled') &&
+                        !pv.effectiveTo
+                      "
                       color="warning"
                       variant="ghost"
                       size="xs"
@@ -1180,14 +1241,17 @@ async function confirmDelete() {
                       @click="openEndVersionModal(pv)"
                     />
                     <UButton
-                      v-if="pv.publishedAt && !pv.revokedAt"
+                      v-if="
+                        getVersionStatus(pv) === 'active' ||
+                        getVersionStatus(pv) === 'scheduled'
+                      "
                       color="error"
                       variant="ghost"
                       size="xs"
                       icon="i-lucide-ban"
                       :loading="isRevokingId === pv.id"
                       :title="t('admin.planDetail.revokeVersion')"
-                      @click="onRevokeVersion(pv.id)"
+                      @click="openRevokeConfirm(pv)"
                     />
                   </div>
                 </td>
@@ -1655,37 +1719,68 @@ async function confirmDelete() {
         </div>
 
         <template #footer>
-          <div class="flex items-center justify-end gap-2 w-full">
-            <UButton
-              v-if="viewVersion && !viewVersion.publishedAt"
-              color="neutral"
-              variant="outline"
-              icon="i-lucide-pencil"
-              @click="
-                isViewVersionOpen = false;
-                openEditVersionModal(viewVersion);
-              "
-            >
-              {{ t("common.edit") }}
-            </UButton>
-            <UButton
-              v-if="viewVersion?.publishedAt"
-              color="neutral"
-              variant="outline"
-              icon="i-lucide-copy-plus"
-              @click="
-                isViewVersionOpen = false;
-                openCloneVersionModal(viewVersion);
-              "
-            >
-              {{ t("admin.routes.cloneVersion") }}
-            </UButton>
-            <UButton color="primary" @click="isViewVersionOpen = false">
-              {{ t("common.close") }}
-            </UButton>
+          <div class="flex items-center justify-between gap-2 w-full">
+            <div>
+              <UButton
+                v-if="viewVersion?.publishedAt && !viewVersion.revokedAt"
+                color="error"
+                variant="ghost"
+                icon="i-lucide-ban"
+                @click="
+                  isViewVersionOpen = false;
+                  openRevokeConfirm(viewVersion);
+                "
+              >
+                {{ t("admin.planDetail.revokeVersion") }}
+              </UButton>
+            </div>
+            <div class="flex items-center gap-2">
+              <UButton
+                v-if="viewVersion && !viewVersion.publishedAt"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-pencil"
+                @click="
+                  isViewVersionOpen = false;
+                  openEditVersionModal(viewVersion);
+                "
+              >
+                {{ t("common.edit") }}
+              </UButton>
+              <UButton
+                v-if="viewVersion?.publishedAt"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-copy-plus"
+                @click="
+                  isViewVersionOpen = false;
+                  openCloneVersionModal(viewVersion);
+                "
+              >
+                {{ t("admin.routes.cloneVersion") }}
+              </UButton>
+              <UButton color="primary" @click="isViewVersionOpen = false">
+                {{ t("common.close") }}
+              </UButton>
+            </div>
           </div>
         </template>
       </AppModal>
+
+      <!-- Revoke Version Confirmation Modal -->
+      <AppConfirmModal
+        v-model:open="isRevokeConfirmOpen"
+        :title="
+          t('admin.planDetail.revokeVersionTitle', {
+            version: revokeTargetVersion?.version ?? '',
+          })
+        "
+        :description="t('admin.planDetail.revokeVersionConfirm')"
+        :confirm-label="t('admin.planDetail.revokeVersion')"
+        confirm-color="error"
+        :loading="Boolean(isRevokingId)"
+        @confirm="confirmRevokeVersion"
+      />
 
       <!-- Schedule Publish Modal -->
       <AppModal
