@@ -4,7 +4,7 @@ definePageMeta({ layout: "admin" });
 type PlanVersionStatus =
   "active" | "scheduled" | "draft" | "revoked" | "archived";
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const admin = useAdminStore();
@@ -332,7 +332,37 @@ function getSubscribersCount(pv?: Record<string, any> | null): number {
   );
 }
 
+const GLOBAL_REGION_VALUE = "__global__";
+const OFFER_REGION_CODES = [
+  "US",
+  "EU",
+  "GB",
+  "CA",
+  "AU",
+  "DE",
+  "FR",
+  "ES",
+  "IT",
+  "NL",
+  "PL",
+  "BR",
+  "MX",
+  "AR",
+  "IN",
+  "ID",
+  "JP",
+  "KR",
+  "TR",
+  "UA",
+  "KZ",
+  "RU",
+  "CN",
+  "SG",
+  "AE",
+] as const;
+
 const isOfferModalOpen = ref(false);
+const editingOfferId = ref<string | null>(null);
 const isOfferSubmitting = ref(false);
 const offerFormError = ref("");
 const offerForm = reactive({
@@ -343,7 +373,7 @@ const offerForm = reactive({
   trialDays: 0,
   amountUsd: 9,
   currency: "USD",
-  region: "",
+  region: GLOBAL_REGION_VALUE,
   externalPriceId: "",
 });
 
@@ -387,6 +417,64 @@ const offerIntervalOptions = computed(() =>
   })),
 );
 
+const offerRegionOptions = computed(() => {
+  let displayNames: Intl.DisplayNames | null = null;
+  try {
+    displayNames = new Intl.DisplayNames([locale.value], { type: "region" });
+  } catch {
+    displayNames = null;
+  }
+
+  const codes = new Set<string>(OFFER_REGION_CODES);
+  if (
+    offerForm.region &&
+    offerForm.region !== GLOBAL_REGION_VALUE &&
+    !codes.has(offerForm.region)
+  ) {
+    codes.add(offerForm.region);
+  }
+
+  return [
+    {
+      value: GLOBAL_REGION_VALUE,
+      label: t("admin.planDetail.offerRegionGlobal"),
+    },
+    ...Array.from(codes).map((code) => {
+      const name = displayNames?.of(code);
+      return {
+        value: code,
+        label: name && name !== code ? `${code} — ${name}` : code,
+      };
+    }),
+  ];
+});
+
+const offerExternalIdMeta = computed(() => {
+  switch (offerForm.source) {
+    case "paddle":
+      return {
+        placeholder: "pri_01...",
+        hint: t("admin.planDetail.offerExternalIdHintPaddle"),
+      };
+    case "polar":
+      return {
+        placeholder: "price_...",
+        hint: t("admin.planDetail.offerExternalIdHintPolar"),
+      };
+    case "revenuecat":
+      return {
+        placeholder: "pro_monthly",
+        hint: t("admin.planDetail.offerExternalIdHintRevenueCat"),
+      };
+    default:
+      return { placeholder: "", hint: "" };
+  }
+});
+
+function isOfferDraft(offer: Record<string, any>): boolean {
+  return !versionById.value.get(String(offer.planVersionId))?.publishedAt;
+}
+
 function formatOfferAmount(amountMicros: unknown, currency: string): string {
   const num = Number(amountMicros);
   if (!Number.isFinite(num)) return `${amountMicros} ${currency}`;
@@ -394,6 +482,7 @@ function formatOfferAmount(amountMicros: unknown, currency: string): string {
 }
 
 function openCreateOfferModal() {
+  editingOfferId.value = null;
   offerFormError.value = "";
   offerForm.planVersionId = String(
     activeVersion.value?.id ?? planVersions.value[0]?.id ?? "",
@@ -404,12 +493,32 @@ function openCreateOfferModal() {
   offerForm.trialDays = 0;
   offerForm.amountUsd = 9;
   offerForm.currency = "USD";
-  offerForm.region = "";
+  offerForm.region = GLOBAL_REGION_VALUE;
   offerForm.externalPriceId = "";
   isOfferModalOpen.value = true;
 }
 
-async function onCreateOffer() {
+function openEditOfferModal(offer: Record<string, any>) {
+  editingOfferId.value = String(offer.id);
+  offerFormError.value = "";
+  offerForm.planVersionId = String(offer.planVersionId);
+  offerForm.source = offer.source;
+  offerForm.interval = offer.interval;
+  offerForm.intervalCount = Number(offer.intervalCount) || 1;
+  offerForm.trialDays = Number(offer.trialDays) || 0;
+  const amountNum = Number(offer.amountMicros);
+  offerForm.amountUsd = Number.isFinite(amountNum) ? amountNum / 1_000_000 : 0;
+  offerForm.currency = String(offer.currency || "USD").toUpperCase();
+  offerForm.region = offer.region
+    ? String(offer.region).toUpperCase()
+    : GLOBAL_REGION_VALUE;
+  offerForm.externalPriceId = offer.externalPriceId
+    ? String(offer.externalPriceId)
+    : "";
+  isOfferModalOpen.value = true;
+}
+
+async function onSaveOffer() {
   offerFormError.value = "";
   if (!offerForm.planVersionId) return;
   isOfferSubmitting.value = true;
@@ -417,34 +526,78 @@ async function onCreateOffer() {
     const amountMicros = String(
       Math.max(0, Math.round(Number(offerForm.amountUsd) * 1_000_000)),
     );
-    const ok = await admin.executeAction(
-      "offer",
-      [
-        "planVersionId",
-        "source",
-        "interval",
-        "intervalCount",
-        "trialDays",
-        "amountMicros",
-        "currency",
-        "region",
-        "externalPriceId",
-      ],
-      {
-        planVersionId: offerForm.planVersionId,
-        source: offerForm.source,
-        interval: offerForm.interval,
-        intervalCount: Math.max(
-          1,
-          Math.round(Number(offerForm.intervalCount) || 1),
-        ),
-        trialDays: Math.max(0, Math.round(Number(offerForm.trialDays) || 0)),
-        amountMicros,
-        currency: offerForm.currency.trim().toUpperCase(),
-        region: offerForm.region.trim() || null,
-        externalPriceId: offerForm.externalPriceId.trim() || null,
-      },
-    );
+    const region =
+      offerForm.region && offerForm.region !== GLOBAL_REGION_VALUE
+        ? offerForm.region.trim().toUpperCase()
+        : null;
+    const externalPriceId =
+      offerForm.source === "manual"
+        ? null
+        : offerForm.externalPriceId.trim() || null;
+
+    const ok = editingOfferId.value
+      ? await admin.executeAction(
+          "updateOffer",
+          [
+            "id",
+            "source",
+            "interval",
+            "intervalCount",
+            "trialDays",
+            "amountMicros",
+            "currency",
+            "region",
+            "externalPriceId",
+          ],
+          {
+            id: editingOfferId.value,
+            source: offerForm.source,
+            interval: offerForm.interval,
+            intervalCount: Math.max(
+              1,
+              Math.round(Number(offerForm.intervalCount) || 1),
+            ),
+            trialDays: Math.max(
+              0,
+              Math.round(Number(offerForm.trialDays) || 0),
+            ),
+            amountMicros,
+            currency: offerForm.currency.trim().toUpperCase(),
+            region,
+            externalPriceId,
+          },
+        )
+      : await admin.executeAction(
+          "offer",
+          [
+            "planVersionId",
+            "source",
+            "interval",
+            "intervalCount",
+            "trialDays",
+            "amountMicros",
+            "currency",
+            "region",
+            "externalPriceId",
+          ],
+          {
+            planVersionId: offerForm.planVersionId,
+            source: offerForm.source,
+            interval: offerForm.interval,
+            intervalCount: Math.max(
+              1,
+              Math.round(Number(offerForm.intervalCount) || 1),
+            ),
+            trialDays: Math.max(
+              0,
+              Math.round(Number(offerForm.trialDays) || 0),
+            ),
+            amountMicros,
+            currency: offerForm.currency.trim().toUpperCase(),
+            region,
+            externalPriceId,
+          },
+        );
     if (!ok) {
       offerFormError.value = admin.error ? t(admin.error) : t("admin.failed");
       return;
@@ -1345,7 +1498,7 @@ async function confirmDelete() {
             <thead class="bg-muted/40 text-muted font-medium text-xs">
               <tr>
                 <th class="px-4 py-3 whitespace-nowrap">
-                  {{ t("admin.fields.version") }}
+                  {{ t("admin.planDetail.offerPlanVersion") }}
                 </th>
                 <th class="px-4 py-3 whitespace-nowrap">
                   {{ t("admin.planDetail.offerSource") }}
@@ -1355,6 +1508,9 @@ async function confirmDelete() {
                 </th>
                 <th class="px-4 py-3 whitespace-nowrap">
                   {{ t("admin.planDetail.offerPrice") }}
+                </th>
+                <th class="px-4 py-3 whitespace-nowrap">
+                  {{ t("admin.planDetail.offerRegion") }}
                 </th>
                 <th class="px-4 py-3 whitespace-nowrap">
                   {{ t("admin.planDetail.offerTrialDays") }}
@@ -1373,7 +1529,7 @@ async function confirmDelete() {
             <tbody class="divide-y divide-default">
               <tr v-if="planOffers.length === 0">
                 <td
-                  colspan="8"
+                  colspan="9"
                   class="px-4 py-8 text-center text-muted text-sm"
                 >
                   {{ t("admin.planDetail.noOffers") }}
@@ -1401,9 +1557,20 @@ async function confirmDelete() {
                 </td>
                 <td class="px-4 py-3 font-mono text-xs whitespace-nowrap">
                   {{ formatOfferAmount(offer.amountMicros, offer.currency) }}
-                  <span v-if="offer.region" class="text-muted"
-                    >({{ offer.region }})</span
+                </td>
+                <td class="px-4 py-3 text-xs text-muted whitespace-nowrap">
+                  <UBadge
+                    v-if="offer.region"
+                    color="neutral"
+                    variant="subtle"
+                    size="xs"
+                    class="font-mono"
                   >
+                    {{ offer.region }}
+                  </UBadge>
+                  <span v-else>{{
+                    t("admin.planDetail.offerRegionGlobalShort")
+                  }}</span>
                 </td>
                 <td class="px-4 py-3 text-xs text-muted whitespace-nowrap">
                   {{ offer.trialDays || "—" }}
@@ -1428,26 +1595,47 @@ async function confirmDelete() {
                 </td>
                 <td class="px-4 py-3 text-right whitespace-nowrap">
                   <div class="flex items-center justify-end gap-1.5">
-                    <UButton
-                      color="neutral"
-                      variant="ghost"
-                      size="xs"
-                      :icon="
-                        offer.isActive ? 'i-lucide-pause' : 'i-lucide-play'
+                    <UTooltip
+                      :text="
+                        offer.isActive
+                          ? t('admin.planDetail.offerPauseTooltip')
+                          : t('admin.planDetail.offerResumeTooltip')
                       "
-                      @click="onToggleOfferActive(offer)"
-                    />
-                    <UButton
-                      v-if="
-                        !versionById.get(String(offer.planVersionId))
-                          ?.publishedAt
-                      "
-                      color="error"
-                      variant="ghost"
-                      size="xs"
-                      icon="i-lucide-trash-2"
-                      @click="onDeleteOffer(offer.id)"
-                    />
+                    >
+                      <UButton
+                        color="neutral"
+                        variant="ghost"
+                        size="xs"
+                        :icon="
+                          offer.isActive ? 'i-lucide-pause' : 'i-lucide-play'
+                        "
+                        @click="onToggleOfferActive(offer)"
+                      />
+                    </UTooltip>
+                    <UTooltip
+                      v-if="isOfferDraft(offer)"
+                      :text="t('admin.planDetail.offerEditTooltip')"
+                    >
+                      <UButton
+                        color="neutral"
+                        variant="ghost"
+                        size="xs"
+                        icon="i-lucide-pencil"
+                        @click="openEditOfferModal(offer)"
+                      />
+                    </UTooltip>
+                    <UTooltip
+                      v-if="isOfferDraft(offer)"
+                      :text="t('admin.planDetail.offerDeleteTooltip')"
+                    >
+                      <UButton
+                        color="error"
+                        variant="ghost"
+                        size="xs"
+                        icon="i-lucide-trash-2"
+                        @click="onDeleteOffer(offer.id)"
+                      />
+                    </UTooltip>
                   </div>
                 </td>
               </tr>
@@ -1456,19 +1644,27 @@ async function confirmDelete() {
         </div>
       </UCard>
 
-      <!-- Create Offer Modal -->
+      <!-- Create / Edit Offer Modal -->
       <AppModal
         v-model:open="isOfferModalOpen"
-        :title="t('admin.planDetail.addOffer')"
+        :title="
+          editingOfferId
+            ? t('admin.planDetail.editOffer')
+            : t('admin.planDetail.addOffer')
+        "
         size="md"
       >
-        <form class="space-y-4" @submit.prevent="onCreateOffer">
-          <UFormField :label="t('admin.fields.version')">
+        <form class="space-y-4" @submit.prevent="onSaveOffer">
+          <UFormField
+            :label="t('admin.planDetail.offerPlanVersion')"
+            :description="t('admin.planDetail.offerPlanVersionHint')"
+          >
             <USelect
               v-model="offerForm.planVersionId"
               :items="offerVersionOptions"
               value-key="value"
               label-key="label"
+              :disabled="Boolean(editingOfferId)"
               class="w-full"
             />
           </UFormField>
@@ -1519,18 +1715,29 @@ async function confirmDelete() {
             </UFormField>
           </div>
 
-          <div class="grid grid-cols-2 gap-3">
+          <div
+            class="grid gap-3"
+            :class="
+              offerForm.source === 'manual' ? 'grid-cols-1' : 'grid-cols-2'
+            "
+          >
             <UFormField :label="t('admin.planDetail.offerRegion')">
-              <UInput
+              <USelectMenu
                 v-model="offerForm.region"
-                placeholder="US"
-                class="w-full font-mono"
+                :items="offerRegionOptions"
+                value-key="value"
+                label-key="label"
+                class="w-full"
               />
             </UFormField>
-            <UFormField :label="t('admin.planDetail.offerExternalId')">
+            <UFormField
+              v-if="offerForm.source !== 'manual'"
+              :label="t('admin.planDetail.offerExternalId')"
+              :description="offerExternalIdMeta.hint"
+            >
               <UInput
                 v-model="offerForm.externalPriceId"
-                placeholder="price_..."
+                :placeholder="offerExternalIdMeta.placeholder"
                 class="w-full font-mono"
               />
             </UFormField>
@@ -1555,7 +1762,7 @@ async function confirmDelete() {
               {{ t("common.cancel") }}
             </UButton>
             <UButton type="submit" color="primary" :loading="isOfferSubmitting">
-              {{ t("common.create") }}
+              {{ editingOfferId ? t("common.save") : t("common.create") }}
             </UButton>
           </div>
         </form>
