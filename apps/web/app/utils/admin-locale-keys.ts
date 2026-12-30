@@ -132,6 +132,7 @@ export const auditActions = defineLocaleKeys({
   rate: "admin.audit.actions.rate",
   updateRate: "admin.audit.actions.updateRate",
   markup: "admin.audit.actions.markup",
+  updateMarkup: "admin.audit.actions.updateMarkup",
   limitPolicy: "admin.audit.actions.limitPolicy",
   updateLimitPolicy: "admin.audit.actions.updateLimitPolicy",
   entitlementKey: "admin.audit.actions.entitlementKey",

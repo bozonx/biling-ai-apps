@@ -95,8 +95,8 @@ export const ALL_MODEL_PROVIDERS = AI_PROVIDERS;
 export const JSON_TEMPLATES: Record<string, object> = {
   tiers: [
     {
-      upToCostNanoUsd: "1000000000",
-      percent: 20,
+      fromCostNanos: "0",
+      multiplierBps: 15000,
     },
   ],
   items: [
@@ -263,6 +263,22 @@ export function getFieldConfig(
           status?: string;
         }>;
         let filtered = models.filter((m) => m.status !== "disabled");
+        if (action === "productAiModel" && field === "modelId") {
+          const pid = String(values?.productId ?? scope?.productId ?? "");
+          if (pid) {
+            const assigned = new Set(
+              (
+                (catalog.productAiModels ?? []) as Array<{
+                  productId: string;
+                  modelId: string;
+                }>
+              )
+                .filter((pm) => pm.productId === pid)
+                .map((pm) => pm.modelId),
+            );
+            filtered = filtered.filter((m) => !assigned.has(m.id));
+          }
+        }
         if (field === "defaultModelId") {
           const pid = String(values?.productId ?? scope?.productId ?? "");
           if (pid) {

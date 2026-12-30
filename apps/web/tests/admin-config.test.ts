@@ -13,6 +13,52 @@ describe("admin field config", () => {
       expect(config.control).toBe("json");
       expect(config.template).toEqual(JSON_TEMPLATES[field]);
     }
+    expect(JSON_TEMPLATES.tiers).toEqual([
+      { fromCostNanos: "0", multiplierBps: 15000 },
+    ]);
+  });
+
+  test("filters already assigned models when assigning a product AI model", () => {
+    const config = getFieldConfig("productAiModel", "modelId");
+    expect(config.control).toBe("select");
+    const opts = config.getCatalogOptions?.(
+      {
+        aiModels: [
+          {
+            id: "m-1",
+            provider: "openai",
+            model: "gpt-4o",
+            variant: "standard",
+            kind: "llm",
+            status: "active",
+          },
+          {
+            id: "m-2",
+            provider: "anthropic",
+            model: "claude-sonnet-4",
+            variant: "standard",
+            kind: "llm",
+            status: "active",
+          },
+          {
+            id: "m-3",
+            provider: "google",
+            model: "gemini-old",
+            variant: "standard",
+            kind: "llm",
+            status: "disabled",
+          },
+        ],
+        productAiModels: [{ productId: "prod-1", modelId: "m-1" }],
+      },
+      { productId: "prod-1" },
+    );
+    expect(opts).toEqual([
+      {
+        label: "anthropic / claude-sonnet-4 [standard] (llm)",
+        value: "m-2",
+      },
+    ]);
   });
 
   test("identifies datetime fields", () => {

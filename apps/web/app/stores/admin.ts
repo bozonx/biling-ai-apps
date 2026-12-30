@@ -119,29 +119,7 @@ export const useAdminStore = defineStore("admin", () => {
       }
       if (can("analytics:read")) {
         try {
-          const rows = await $fetch<
-            {
-              productId: string;
-              modelId: string | null;
-              provider: string | null;
-              model: string | null;
-              _sum: {
-                creditsChargedMilli: string | null;
-                costNanos: string | null;
-              };
-              _count: number;
-              valueNanos: string | null;
-              marginNanos: string | null;
-            }[]
-          >("/api/v1/admin/margin", {
-            headers: authHeaders(),
-          });
-          cat.margin = rows.map((row) => ({
-            ...row,
-            creditsChargedMilli: row._sum.creditsChargedMilli ?? "0",
-            costNanos: row._sum.costNanos ?? "0",
-            requests: row._count,
-          }));
+          cat.margin = await fetchMargin();
         } catch {
           // margin is optional in some configurations or test environments
         }
@@ -762,6 +740,48 @@ export const useAdminStore = defineStore("admin", () => {
     }
   }
 
+  interface MarginApiRow {
+    productId: string;
+    modelId: string | null;
+    provider: string | null;
+    model: string | null;
+    creditRateVersionId?: string | null;
+    _sum: {
+      creditsChargedMilli: string | null;
+      costNanos: string | null;
+    };
+    _count: number;
+    valueNanos: string | null;
+    marginNanos: string | null;
+  }
+
+  function normalizeMarginRow(row: MarginApiRow): Record<string, unknown> {
+    return {
+      ...row,
+      creditsChargedMilli: row._sum.creditsChargedMilli ?? "0",
+      costNanos: row._sum.costNanos ?? "0",
+      valueNanos: row.valueNanos ?? "0",
+      marginNanos: row.marginNanos ?? "0",
+      requests: row._count,
+    };
+  }
+
+  async function fetchMargin(params?: {
+    productId?: string;
+    from?: string;
+    to?: string;
+  }): Promise<Array<Record<string, unknown>>> {
+    const query: Record<string, string> = {};
+    if (params?.productId) query.productId = params.productId;
+    if (params?.from) query.from = params.from;
+    if (params?.to) query.to = params.to;
+    const rows = await $fetch<MarginApiRow[]>("/api/v1/admin/margin", {
+      headers: authHeaders(),
+      query,
+    });
+    return rows.map(normalizeMarginRow);
+  }
+
   return {
     authMode,
     busy,
@@ -800,6 +820,7 @@ export const useAdminStore = defineStore("admin", () => {
     updateStaff,
     fetchAudit,
     fetchUsage,
+    fetchMargin,
     rotateWebhookSecret,
     sendTestWebhook,
     fetchWebhookDeliveries,

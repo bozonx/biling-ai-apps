@@ -229,6 +229,7 @@ export const adminEditFieldDefinitions: Record<string, string[]> = {
   key: ["name", "scopes"],
   price: ["creditsMilli", "unit", "per"],
   rate: ["creditValueMicros"],
+  markup: ["tiers", "minChargeMilli", "effectiveFrom"],
   limitPolicy: ["window", "meter", "max", "isActive"],
   entitlementKey: ["enumValues", "keepOnReadOnly", "description"],
 };

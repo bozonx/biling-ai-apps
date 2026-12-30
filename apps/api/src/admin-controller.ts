@@ -112,6 +112,16 @@ const actionSchema = z.discriminatedUnion("action", [
     effectiveFrom: z.iso.datetime(),
   }),
   z.object({
+    action: z.literal("updateMarkup"),
+    id,
+    tiers: tiersSchema.optional(),
+    minChargeMilli: z
+      .string()
+      .regex(/^(0|[1-9][0-9]{0,18})$/)
+      .optional(),
+    effectiveFrom: z.iso.datetime().optional(),
+  }),
+  z.object({
     action: z.literal("limitPolicy"),
     productId: id,
     window: limitRule.shape.window,
@@ -870,10 +880,44 @@ export class AdminController {
     );
   }
   @Get("margin")
-  async margin(@Headers("authorization") auth?: string) {
+  async margin(
+    @Headers("authorization") auth?: string,
+    @Query("productId") productId?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
     await this.staff.authorize(auth, "analytics:read");
+    const validProductId =
+      productId && productId.trim() !== ""
+        ? id.safeParse(productId.trim())
+        : null;
+    const validFrom =
+      from && from.trim() !== ""
+        ? z.iso.datetime().safeParse(from.trim())
+        : null;
+    const validTo =
+      to && to.trim() !== "" ? z.iso.datetime().safeParse(to.trim()) : null;
+    if (
+      (validProductId && !validProductId.success) ||
+      (validFrom && !validFrom.success) ||
+      (validTo && !validTo.success)
+    ) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    const where: Prisma.UsageEventWhereInput = {
+      ...(validProductId?.success ? { productId: validProductId.data } : {}),
+      ...(validFrom?.success || validTo?.success
+        ? {
+            createdAt: {
+              ...(validFrom?.success ? { gte: new Date(validFrom.data) } : {}),
+              ...(validTo?.success ? { lte: new Date(validTo.data) } : {}),
+            },
+          }
+        : {}),
+    };
     const rows = await this.db.usageEvent.groupBy({
       by: ["productId", "modelId", "provider", "model", "creditRateVersionId"],
+      where,
       _sum: { creditsChargedMilli: true, costNanos: true },
       _count: true,
     });
@@ -2970,6 +3014,30 @@ export class AdminController {
             },
           });
           break;
+        case "updateMarkup": {
+          const existing = await tx.markupPolicyVersion.findUnique({
+            where: { id: input.id },
+          });
+          if (!existing) {
+            throw new NotFoundException({ code: "MARKUP_NOT_FOUND" });
+          }
+          if (existing.publishedAt) {
+            throw new ConflictException({ code: "PUBLISHED_IMMUTABLE" });
+          }
+          result = await tx.markupPolicyVersion.update({
+            where: { id: input.id },
+            data: {
+              ...(input.tiers !== undefined ? { tiers: input.tiers } : {}),
+              ...(input.minChargeMilli !== undefined
+                ? { minChargeMilli: BigInt(input.minChargeMilli) }
+                : {}),
+              ...(input.effectiveFrom !== undefined
+                ? { effectiveFrom: new Date(input.effectiveFrom) }
+                : {}),
+            },
+          });
+          break;
+        }
         case "delete": {
           if (input.target === "productAiModel") {
             if (!input.productId || !input.modelId) {
@@ -3037,11 +3105,18 @@ export class AdminController {
                   where: { id: targetId },
                 });
                 break;
-              case "markup":
+              case "markup": {
+                const existing = await tx.markupPolicyVersion.findUnique({
+                  where: { id: targetId },
+                });
+                if (existing?.publishedAt) {
+                  throw new ConflictException({ code: "PUBLISHED_IMMUTABLE" });
+                }
                 result = await tx.markupPolicyVersion.delete({
                   where: { id: targetId },
                 });
                 break;
+              }
               case "modelPrice":
                 result = await tx.modelPriceVersion.delete({
                   where: { id: targetId },

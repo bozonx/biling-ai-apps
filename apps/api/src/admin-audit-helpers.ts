@@ -22,6 +22,7 @@ const ACTION_TARGET_TYPE: Record<string, string> = {
   rate: "rate",
   updateRate: "rate",
   markup: "markup",
+  updateMarkup: "markup",
   limitPolicy: "limitPolicy",
   updateLimitPolicy: "limitPolicy",
   entitlementKey: "entitlementKey",

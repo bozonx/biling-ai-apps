@@ -60,6 +60,11 @@ describe("admin modals and entity mappings", () => {
       "isActive",
       "requires",
     ]);
+    expect(adminEditFieldDefinitions.markup).toEqual([
+      "tiers",
+      "minChargeMilli",
+      "effectiveFrom",
+    ]);
     expect(adminEditFieldDefinitions.key).toEqual(["name", "scopes"]);
     expect(adminEditFieldDefinitions.limitPolicy).toEqual([
       "window",
