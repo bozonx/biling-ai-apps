@@ -7,7 +7,7 @@ export const logger = pino({
       "req.headers['x-api-key']",
       "req.headers['x-byok-api-key']",
       "req.headers.cookie",
-      "res.headers.set-cookie",
+      "res.headers['set-cookie']",
       "authorization",
       "secret",
       "secretEncrypted",

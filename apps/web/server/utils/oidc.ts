@@ -103,6 +103,15 @@ function postLogoutPath(realm: AuthRealm): string {
   return realm === "admin" ? "/admin" : "/login";
 }
 
+export function isValidRfc8707Resource(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return !parsed.search && !parsed.hash;
+  } catch {
+    return false;
+  }
+}
+
 export async function startOidcLogin(
   realm: AuthRealm,
   event: H3Event,
@@ -149,8 +158,9 @@ export async function startOidcLogin(
     state,
     nonce,
   };
-  if (cfg.audience?.trim()) {
-    params.resource = cfg.audience.trim();
+  const audience = cfg.audience?.trim();
+  if (audience && isValidRfc8707Resource(audience)) {
+    params.resource = audience;
   }
 
   return oidc.buildAuthorizationUrl(oidcConfig, params).href;
@@ -198,9 +208,11 @@ export async function completeOidcCallback(
   const oidcConfig = await getOidcConfiguration(cfg);
   const origin = resolveRequestOrigin(event, runtimeConfig.publicOrigin);
   const currentUrl = new URL(event.path, origin);
-  const extraParams = cfg.audience?.trim()
-    ? { resource: cfg.audience.trim() }
-    : undefined;
+  const audience = cfg.audience?.trim();
+  const extraParams =
+    audience && isValidRfc8707Resource(audience)
+      ? { resource: audience }
+      : undefined;
 
   const tokens = await oidc.authorizationCodeGrant(
     oidcConfig,
@@ -241,9 +253,11 @@ export async function refreshOidcTokens(
   expiresInSec?: number;
 }> {
   const oidcConfig = await getOidcConfiguration(cfg);
-  const extraParams = cfg.audience?.trim()
-    ? { resource: cfg.audience.trim() }
-    : undefined;
+  const audience = cfg.audience?.trim();
+  const extraParams =
+    audience && isValidRfc8707Resource(audience)
+      ? { resource: audience }
+      : undefined;
   const tokens = await oidc.refreshTokenGrant(
     oidcConfig,
     refreshToken,

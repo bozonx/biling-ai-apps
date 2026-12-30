@@ -74,6 +74,7 @@ export const accountContextSchema = z.object({
   accountId: z.uuid(),
   productId: z.uuid(),
   email: z.string().nullable().optional(),
+  emailVerified: z.boolean().optional(),
   displayName: z.string().nullable().optional(),
   country: z.string().nullable().optional(),
   locale: z.string().optional(),

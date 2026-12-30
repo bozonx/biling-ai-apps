@@ -8,6 +8,7 @@ import {
   signCookieValue,
   verifySignedCookieValue,
 } from "../server/utils/security";
+import { isValidRfc8707Resource } from "../server/utils/oidc";
 import {
   createBffSession,
   getValidAccessToken,
@@ -239,5 +240,21 @@ describe("enforceAuthRateLimit", () => {
     await expect(
       enforceAuthRateLimit(event, store, "test-login", 2, 60),
     ).rejects.toThrow(/Too many auth requests/);
+  });
+});
+
+describe("isValidRfc8707Resource", () => {
+  it("accepts absolute URIs without query or fragment and rejects others", () => {
+    expect(isValidRfc8707Resource("https://billing.example.com/api")).toBe(
+      true,
+    );
+    expect(isValidRfc8707Resource("http://localhost:3010/api")).toBe(true);
+    expect(isValidRfc8707Resource("default")).toBe(false);
+    expect(
+      isValidRfc8707Resource("https://billing.example.com/api?foo=1"),
+    ).toBe(false);
+    expect(isValidRfc8707Resource("https://billing.example.com/api#frag")).toBe(
+      false,
+    );
   });
 });

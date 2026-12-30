@@ -202,6 +202,7 @@ export class DevAccountController {
         accountId,
         productId,
         email: acc.email,
+        emailVerified: acc.emailVerifiedAt !== null,
         displayName: acc.owner?.displayName ?? null,
         country: acc.country,
         locale: acc.locale,
