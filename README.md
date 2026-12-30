@@ -45,6 +45,32 @@ Integration smoke запускает изолированные PostgreSQL/Redis
 
 `apps/api` — NestJS/Fastify и отдельный worker; `apps/gateway` — отдельный HTTP-процесс; `apps/web` — Nuxt 4/UI/Pinia; `packages/core` — чистый домен, `contracts` — Zod, `client` — HTTP SDK. Prisma и миграции находятся в корне. Для новой миграции: `pnpm db:migrate --name description`.
 
+### Профили Docker Compose
+
+Команды выполняются из корня репозитория. Без профилей Compose запускает
+PostgreSQL (`localhost:5433`) и Redis (`localhost:6380`).
+
+| Что запустить | Команда | Сервисы |
+| --- | --- | --- |
+| Базовая инфраструктура | `docker compose up -d --wait` | `postgres`, `redis` |
+| Все сервисы приложения | `docker compose --profile app up -d --build` | `postgres`, `redis`, `api`, `worker`, `gateway` |
+| Gateway и его зависимости | `docker compose up -d --build gateway` | `postgres`, `redis`, `api`, `gateway` |
+| Только тестовый OIDC-провайдер | `docker compose --profile oidc up -d mock-oidc` | `mock-oidc` |
+| Все сервисы Compose | `docker compose --profile app --profile oidc up -d --build` | `postgres`, `redis`, `api`, `worker`, `gateway`, `mock-oidc` |
+
+При явном указании `gateway` Compose автоматически запускает его зависимости.
+Проверить состояние можно через `docker compose ps`. API доступен на
+`http://localhost:3010/health`, gateway — на `http://localhost:3011/health`.
+При запуске этих контейнеров остановите одноимённые локальные процессы, чтобы
+освободить порты. Для запуска только UI используйте `pnpm --filter @billing/web dev`.
+
+`mock-oidc` доступен с хоста на `http://127.0.0.1:8088`. Для локальных
+процессов API и gateway укажите в корневом `.env` параметры `USER_OIDC_*`
+из комментария в [`.env.example`](.env.example). Для API и gateway в Compose
+задайте `USER_OIDC_JWKS_URL=http://mock-oidc:8080/default/jwks` и
+`USER_OIDC_USERINFO_URL=http://mock-oidc:8080/default/userinfo`. Значение
+`USER_OIDC_ISSUER` должно совпадать с `iss` в токене.
+
 ### Первый срез ядра биллинга
 
 API использует PostgreSQL из `DATABASE_URL`; перед запуском выполните
