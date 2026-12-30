@@ -231,6 +231,9 @@ export const useAdminStore = defineStore("admin", () => {
         }
         body[field] = [
           "version",
+          "sortOrder",
+          "intervalCount",
+          "trialDays",
           "creditGrantIntervalCount",
           "defaultHoldTtlSec",
           "lateCommitWindowSec",
@@ -329,6 +332,9 @@ export const useAdminStore = defineStore("admin", () => {
         } else if (
           [
             "version",
+            "sortOrder",
+            "intervalCount",
+            "trialDays",
             "creditGrantIntervalCount",
             "defaultHoldTtlSec",
             "lateCommitWindowSec",
