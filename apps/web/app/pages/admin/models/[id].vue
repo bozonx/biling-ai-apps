@@ -112,6 +112,8 @@ const activeProductsCount = computed(
 
 const isEditModalOpen = ref(false);
 const isPriceModalOpen = ref(false);
+const isViewPriceOpen = ref(false);
+const viewPriceVersion = ref<Record<string, any> | null>(null);
 const isAssignProductModalOpen = ref(false);
 const isHistoryExpanded = ref(false);
 const editingProduct = ref<{
@@ -125,6 +127,11 @@ const clonePriceItems = ref<ModelPriceItem[] | undefined>(undefined);
 const editingPriceVersion = ref<EditableModelPriceVersion | null>(null);
 
 const isPublishingId = ref<string | null>(null);
+
+function openViewPriceModal(pv: Record<string, any>) {
+  viewPriceVersion.value = pv;
+  isViewPriceOpen.value = true;
+}
 
 function openCreatePriceModal() {
   editingPriceVersion.value = null;
@@ -486,15 +493,28 @@ async function onDeleteModel() {
                 {{ t("admin.routes.noPricesConfigured") }}
               </p>
             </div>
-            <UButton
-              color="primary"
-              size="xs"
-              icon="i-lucide-plus"
-              class="whitespace-nowrap shrink-0"
-              @click="openCreatePriceModal"
-            >
-              {{ t("admin.routes.addPriceVersion") }}
-            </UButton>
+            <div class="flex items-center gap-2 shrink-0">
+              <UButton
+                v-if="activePriceVersion"
+                color="neutral"
+                variant="outline"
+                size="xs"
+                icon="i-lucide-eye"
+                class="whitespace-nowrap"
+                @click="openViewPriceModal(activePriceVersion)"
+              >
+                {{ t("admin.routes.viewPriceVersion") }}
+              </UButton>
+              <UButton
+                color="primary"
+                size="xs"
+                icon="i-lucide-plus"
+                class="whitespace-nowrap"
+                @click="openCreatePriceModal"
+              >
+                {{ t("admin.routes.addPriceVersion") }}
+              </UButton>
+            </div>
           </div>
         </template>
 
@@ -599,9 +619,6 @@ async function onDeleteModel() {
                     />
                   </span>
                 </th>
-                <th class="px-4 py-3 whitespace-nowrap">
-                  {{ t("admin.fields.status") }}
-                </th>
                 <th class="px-4 py-3 text-right whitespace-nowrap">
                   {{ t("admin.actionsColumn") }}
                 </th>
@@ -610,7 +627,7 @@ async function onDeleteModel() {
             <tbody class="divide-y divide-default">
               <tr v-if="modelPriceVersions.length === 0">
                 <td
-                  colspan="6"
+                  colspan="5"
                   class="px-4 py-8 text-center text-muted text-sm"
                 >
                   {{ t("admin.routes.noPricesConfigured") }}
@@ -621,11 +638,35 @@ async function onDeleteModel() {
                 :key="pv.id"
                 class="hover:bg-muted/20 transition-colors"
               >
-                <!-- Version -->
-                <td
-                  class="px-4 py-3 font-mono font-bold text-xs whitespace-nowrap"
-                >
-                  v{{ pv.version }}
+                <!-- Version & Status -->
+                <td class="px-4 py-3 whitespace-nowrap">
+                  <div class="flex items-center gap-2">
+                    <button
+                      type="button"
+                      class="font-mono font-bold text-xs hover:text-primary hover:underline cursor-pointer"
+                      @click="openViewPriceModal(pv)"
+                    >
+                      v{{ pv.version }}
+                    </button>
+                    <UBadge
+                      :color="
+                        getStatusBadgeColor(
+                          getPriceVersionStatus(pv, activePriceVersion?.id),
+                        )
+                      "
+                      variant="subtle"
+                      size="xs"
+                    >
+                      {{
+                        t(
+                          localeKeyFor(
+                            priceStatuses,
+                            getPriceVersionStatus(pv, activePriceVersion?.id),
+                          ),
+                        )
+                      }}
+                    </UBadge>
+                  </div>
                 </td>
 
                 <!-- Effective From -->
@@ -668,31 +709,17 @@ async function onDeleteModel() {
                   }}
                 </td>
 
-                <!-- Status -->
-                <td class="px-4 py-3 whitespace-nowrap">
-                  <UBadge
-                    :color="
-                      getStatusBadgeColor(
-                        getPriceVersionStatus(pv, activePriceVersion?.id),
-                      )
-                    "
-                    variant="subtle"
-                    size="xs"
-                  >
-                    {{
-                      t(
-                        localeKeyFor(
-                          priceStatuses,
-                          getPriceVersionStatus(pv, activePriceVersion?.id),
-                        ),
-                      )
-                    }}
-                  </UBadge>
-                </td>
-
                 <!-- Actions -->
                 <td class="px-4 py-3 text-right whitespace-nowrap">
                   <div class="flex items-center justify-end gap-1.5">
+                    <UButton
+                      color="neutral"
+                      variant="ghost"
+                      size="xs"
+                      icon="i-lucide-eye"
+                      :title="t('admin.routes.viewPriceVersion')"
+                      @click="openViewPriceModal(pv)"
+                    />
                     <UButton
                       v-if="!pv.publishedAt"
                       color="neutral"
@@ -871,6 +898,216 @@ async function onDeleteModel() {
           </table>
         </div>
       </UCard>
+
+      <!-- View Price Version Modal -->
+      <AppModal
+        v-model:open="isViewPriceOpen"
+        :title="
+          t('admin.routes.viewPriceVersionTitle', {
+            version: viewPriceVersion?.version ?? '',
+          })
+        "
+        size="lg"
+      >
+        <div v-if="viewPriceVersion" class="space-y-4">
+          <div class="flex flex-wrap items-center gap-2">
+            <UBadge
+              :color="
+                getStatusBadgeColor(
+                  getPriceVersionStatus(
+                    viewPriceVersion,
+                    activePriceVersion?.id,
+                  ),
+                )
+              "
+              variant="subtle"
+              size="sm"
+            >
+              {{
+                t(
+                  localeKeyFor(
+                    priceStatuses,
+                    getPriceVersionStatus(
+                      viewPriceVersion,
+                      activePriceVersion?.id,
+                    ),
+                  ),
+                )
+              }}
+            </UBadge>
+            <UBadge
+              v-if="viewPriceVersion.source"
+              color="neutral"
+              variant="outline"
+              size="sm"
+            >
+              {{ getSourceLabel(String(viewPriceVersion.source)) }}
+            </UBadge>
+            <span class="text-xs text-muted font-mono ml-auto">
+              ID: <AppCopyValue :value="String(viewPriceVersion.id)" />
+            </span>
+          </div>
+
+          <div
+            class="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-lg border border-default bg-muted/10 p-3 text-xs"
+          >
+            <div>
+              <span class="text-muted">
+                {{ t("admin.routes.effectiveFrom") }}:
+              </span>
+              <div class="font-medium mt-0.5">
+                <AppDateTime
+                  v-if="viewPriceVersion.effectiveFrom"
+                  :value="String(viewPriceVersion.effectiveFrom)"
+                />
+                <span v-else>—</span>
+              </div>
+            </div>
+            <div v-if="viewPriceVersion.publishedAt">
+              <span class="text-muted">
+                {{ t("admin.fields.publishedAt") }}:
+              </span>
+              <div class="font-medium mt-0.5">
+                <AppDateTime :value="String(viewPriceVersion.publishedAt)" />
+              </div>
+            </div>
+            <div v-if="viewPriceVersion.createdAt">
+              <span class="text-muted">
+                {{ t("admin.fields.createdAt") }}:
+              </span>
+              <div class="font-medium mt-0.5">
+                <AppDateTime :value="String(viewPriceVersion.createdAt)" />
+              </div>
+            </div>
+            <div v-if="viewPriceVersion.approvedBy">
+              <span class="text-muted">
+                {{ t("admin.routes.approvedBy") }}:
+              </span>
+              <div class="font-mono mt-0.5">
+                <AppCopyValue :value="String(viewPriceVersion.approvedBy)" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Rate Items -->
+          <div class="rounded-lg border border-default p-3 space-y-2.5">
+            <div class="text-xs font-medium text-muted">
+              {{ t("admin.routes.rateItems") }}
+            </div>
+            <div
+              v-if="
+                parseModelPriceItems(viewPriceVersion.items || []).details
+                  .length > 0
+              "
+              class="space-y-2"
+            >
+              <div
+                v-for="(item, idx) in parseModelPriceItems(
+                  viewPriceVersion.items || [],
+                ).details"
+                :key="idx"
+                class="rounded-md border border-default bg-muted/15 px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+              >
+                <div class="min-w-0 space-y-0.5">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-xs font-medium">
+                      {{ getMeterLabel(item.meter) }}
+                    </span>
+                    <span class="text-[11px] font-mono text-muted">
+                      ({{ item.meter }})
+                    </span>
+                    <UBadge
+                      v-if="item.tierLabel"
+                      color="info"
+                      variant="subtle"
+                      size="xs"
+                    >
+                      {{ item.tierLabel }}
+                    </UBadge>
+                    <UBadge
+                      v-if="item.minBillableUnits"
+                      color="neutral"
+                      variant="outline"
+                      size="xs"
+                    >
+                      {{
+                        t("admin.routes.minBillable", {
+                          units: item.minBillableUnits,
+                        })
+                      }}
+                    </UBadge>
+                  </div>
+                  <div
+                    v-if="item.unitNanos !== undefined"
+                    class="text-[11px] font-mono text-muted"
+                  >
+                    {{
+                      t("admin.routes.rawRate", {
+                        nanos: item.unitNanos,
+                        per: item.per ?? "1",
+                      })
+                    }}
+                  </div>
+                </div>
+                <div class="font-mono text-sm font-semibold whitespace-nowrap">
+                  {{ item.formatted }}
+                </div>
+              </div>
+            </div>
+            <div v-else class="text-xs text-muted">
+              {{ t("common.noData") }}
+            </div>
+          </div>
+        </div>
+
+        <template #footer>
+          <div class="flex items-center justify-end gap-2 w-full">
+            <UButton
+              v-if="viewPriceVersion && !viewPriceVersion.publishedAt"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-pencil"
+              @click="
+                isViewPriceOpen = false;
+                openEditPriceModal(viewPriceVersion);
+              "
+            >
+              {{ t("common.edit") }}
+            </UButton>
+            <UButton
+              v-if="viewPriceVersion && !viewPriceVersion.publishedAt"
+              color="primary"
+              variant="subtle"
+              icon="i-lucide-check-circle"
+              :loading="isPublishingId === viewPriceVersion.id"
+              @click="
+                isViewPriceOpen = false;
+                onPublishPrice(
+                  viewPriceVersion.id,
+                  viewPriceVersion.effectiveFrom,
+                );
+              "
+            >
+              {{ t("admin.routes.publishNow") }}
+            </UButton>
+            <UButton
+              v-if="viewPriceVersion?.publishedAt"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-copy-plus"
+              @click="
+                isViewPriceOpen = false;
+                openClonePriceModal(viewPriceVersion.items || []);
+              "
+            >
+              {{ t("admin.routes.cloneVersion") }}
+            </UButton>
+            <UButton color="primary" @click="isViewPriceOpen = false">
+              {{ t("common.close") }}
+            </UButton>
+          </div>
+        </template>
+      </AppModal>
 
       <!-- Edit AI Model Modal -->
       <AdminEntityModal

@@ -29,6 +29,8 @@ export interface ModelPriceDetail {
   formatted: string;
   tierLabel?: string;
   minBillableUnits?: string;
+  unitNanos?: string;
+  per?: string;
 }
 
 export type ModelPriceStatus = "active" | "scheduled" | "archived" | "draft";
@@ -97,6 +99,8 @@ export function parseModelPriceItems(items: ModelPriceItem[]): {
       Number(item.minBillableUnits) > 0
         ? String(item.minBillableUnits)
         : undefined;
+    const unitNanosStr = String(item.unitNanos);
+    const perStr = String(item.per ?? 1);
 
     if (item.meter === "input_tokens") {
       const rate = +(usdPerUnit * 1_000_000).toFixed(4);
@@ -106,6 +110,8 @@ export function parseModelPriceItems(items: ModelPriceItem[]): {
         formatted: `$${rate.toFixed(rate >= 1 ? 2 : 4)} / 1M`,
         tierLabel,
         minBillableUnits,
+        unitNanos: unitNanosStr,
+        per: perStr,
       });
     } else if (item.meter === "cached_input_tokens") {
       const rate = +(usdPerUnit * 1_000_000).toFixed(4);
@@ -115,6 +121,8 @@ export function parseModelPriceItems(items: ModelPriceItem[]): {
         formatted: `$${rate.toFixed(rate >= 1 ? 2 : 4)} / 1M`,
         tierLabel,
         minBillableUnits,
+        unitNanos: unitNanosStr,
+        per: perStr,
       });
     } else if (item.meter === "cache_write_tokens") {
       const rate = +(usdPerUnit * 1_000_000).toFixed(4);
@@ -124,6 +132,8 @@ export function parseModelPriceItems(items: ModelPriceItem[]): {
         formatted: `$${rate.toFixed(rate >= 1 ? 2 : 4)} / 1M`,
         tierLabel,
         minBillableUnits,
+        unitNanos: unitNanosStr,
+        per: perStr,
       });
     } else if (item.meter === "audio_input_tokens") {
       const rate = +(usdPerUnit * 1_000_000).toFixed(4);
@@ -133,6 +143,8 @@ export function parseModelPriceItems(items: ModelPriceItem[]): {
         formatted: `$${rate.toFixed(rate >= 1 ? 2 : 4)} / 1M`,
         tierLabel,
         minBillableUnits,
+        unitNanos: unitNanosStr,
+        per: perStr,
       });
     } else if (item.meter === "output_tokens") {
       const rate = +(usdPerUnit * 1_000_000).toFixed(4);
@@ -142,6 +154,8 @@ export function parseModelPriceItems(items: ModelPriceItem[]): {
         formatted: `$${rate.toFixed(rate >= 1 ? 2 : 4)} / 1M`,
         tierLabel,
         minBillableUnits,
+        unitNanos: unitNanosStr,
+        per: perStr,
       });
     } else if (item.meter === "reasoning_tokens") {
       const rate = +(usdPerUnit * 1_000_000).toFixed(4);
@@ -151,6 +165,8 @@ export function parseModelPriceItems(items: ModelPriceItem[]): {
         formatted: `$${rate.toFixed(rate >= 1 ? 2 : 4)} / 1M`,
         tierLabel,
         minBillableUnits,
+        unitNanos: unitNanosStr,
+        per: perStr,
       });
     } else if (item.meter === "audio_seconds") {
       const rate = +(usdPerUnit * 60).toFixed(4);
@@ -160,6 +176,8 @@ export function parseModelPriceItems(items: ModelPriceItem[]): {
         formatted: `$${rate.toFixed(rate >= 1 ? 2 : 4)} / min`,
         tierLabel,
         minBillableUnits,
+        unitNanos: unitNanosStr,
+        per: perStr,
       });
     } else {
       const perLabel =
@@ -170,6 +188,8 @@ export function parseModelPriceItems(items: ModelPriceItem[]): {
         formatted: `$${priceUsd.toFixed(4)}${perLabel ? ` / ${perLabel}` : ""}`,
         tierLabel,
         minBillableUnits,
+        unitNanos: unitNanosStr,
+        per: perStr,
       });
     }
   }
