@@ -1,3 +1,11 @@
+import { resolve } from "node:path";
+
+try {
+  process.loadEnvFile(resolve(import.meta.dirname, "../../.env"));
+} catch {
+  // Root .env is optional (in production containers env vars are injected directly).
+}
+
 export default defineNuxtConfig({
   compatibilityDate: "2026-11-15",
   modules: ["@nuxt/ui", "@pinia/nuxt", "@nuxtjs/i18n", "@nuxt/icon"],
