@@ -240,7 +240,7 @@ export class GatewayAuthService {
         {
           issuer: oidcConfig.issuer,
           audience: oidcConfig.audience,
-          algorithms: ["RS256", "ES256"],
+          algorithms: ["RS256", "ES256", "ES384", "ES512", "PS256"],
           requiredClaims: ["sub", "exp"],
         },
       );

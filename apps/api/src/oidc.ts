@@ -122,7 +122,7 @@ export class OidcJwtVerifier {
     const { payload } = await jwtVerify(token, jwks, {
       issuer: config.issuer,
       audience: config.audience,
-      algorithms: ["RS256", "ES256"],
+      algorithms: ["RS256", "ES256", "ES384", "ES512", "PS256"],
       requiredClaims: ["sub", "exp"],
     });
     const subject = payload.sub!;
