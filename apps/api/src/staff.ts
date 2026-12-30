@@ -73,6 +73,18 @@ export interface ResolvedStaff {
   permissions: StaffPermission[];
 }
 
+export function parseBootstrapOwnerSubjects(
+  raw: string | undefined = process.env.STAFF_BOOTSTRAP_OWNER_SUBJECTS,
+): Set<string> {
+  const result = new Set<string>();
+  if (!raw) return result;
+  for (const part of raw.split(",")) {
+    const trimmed = part.trim();
+    if (trimmed) result.add(trimmed);
+  }
+  return result;
+}
+
 @Injectable()
 export class StaffAccess {
   private readonly oidc: OidcJwtVerifier;
@@ -118,12 +130,54 @@ export class StaffAccess {
     } catch {
       throw new UnauthorizedException({ code: "STAFF_AUTH_REQUIRED" });
     }
-    const binding = await this.db.identityBinding.findUnique({
+    let binding = await this.db.identityBinding.findUnique({
       where: { issuer_subject: { issuer: oidcConfig.issuer, subject } },
       include: { identity: true },
     });
+
+    const isBootstrapOwner = parseBootstrapOwnerSubjects().has(subject);
+    if (!binding && isBootstrapOwner) {
+      try {
+        const created = await this.db.identity.create({
+          data: {
+            bindings: {
+              create: {
+                issuer: oidcConfig.issuer,
+                subject,
+              },
+            },
+          },
+          include: {
+            bindings: {
+              where: { issuer: oidcConfig.issuer, subject },
+            },
+          },
+        });
+        const createdBinding = created.bindings[0];
+        if (createdBinding) {
+          binding = { ...createdBinding, identity: created };
+        }
+      } catch {
+        binding = await this.db.identityBinding.findUnique({
+          where: { issuer_subject: { issuer: oidcConfig.issuer, subject } },
+          include: { identity: true },
+        });
+      }
+    }
+
     if (!binding || binding.deletedAt || binding.identity.deletedAt)
       throw new ForbiddenException({ code: "STAFF_ACCESS_DENIED" });
+
+    if (isBootstrapOwner) {
+      await this.db.staffRole.upsert({
+        where: {
+          identityId_role: { identityId: binding.identityId, role: "owner" },
+        },
+        create: { identityId: binding.identityId, role: "owner" },
+        update: {},
+      });
+    }
+
     const roleRows = await this.db.staffRole.findMany({
       where: { identityId: binding.identityId },
     });

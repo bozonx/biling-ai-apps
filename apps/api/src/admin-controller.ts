@@ -1685,8 +1685,10 @@ export class AdminController {
   async staffList(
     @Headers("authorization") auth?: string,
     @Query("q") q?: string,
+    @Query("includeAll") includeAll?: string,
   ) {
-    await this.staff.authorize(auth, "staff:read");
+    const showAll = includeAll === "true";
+    await this.staff.authorize(auth, showAll ? "staff:manage" : "staff:read");
     const search = q?.trim() || "";
     const isUuid =
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
@@ -1694,12 +1696,17 @@ export class AdminController {
       );
     const where: Prisma.IdentityWhereInput = {
       deletedAt: null,
-      staffRoles: { some: {} },
+      ...(showAll ? {} : { staffRoles: { some: {} } }),
       ...(search
         ? {
             OR: [
               ...(isUuid ? [{ id: search }] : []),
               { displayName: { contains: search, mode: "insensitive" } },
+              {
+                personalAccount: {
+                  email: { contains: search, mode: "insensitive" },
+                },
+              },
               {
                 bindings: {
                   some: {
@@ -1717,6 +1724,7 @@ export class AdminController {
       take: 100,
       include: {
         staffRoles: { orderBy: { createdAt: "asc" } },
+        personalAccount: { select: { id: true, email: true } },
         bindings: {
           where: { deletedAt: null },
           select: { id: true, issuer: true, subject: true, createdAt: true },

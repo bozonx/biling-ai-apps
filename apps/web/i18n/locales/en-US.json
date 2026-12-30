@@ -278,12 +278,10 @@
       "deleteTitle": "Delete provider key",
       "deleteConfirm": "Remove the {provider} credential for this product? Gateway will immediately fall back to .env defaults."
     },
-    "token": "Staff access token",
     "tokenHint": "The token is stored in the browser. IdentityBinding and StaffRole are required.",
     "signInSso": "Sign in with single account",
     "ssoUnavailable": "Staff single sign-on is not configured yet",
     "signInDev": "Sign in as developer",
-    "load": "Load",
     "disconnect": "Disconnect",
     "actionsColumn": "Actions",
     "deleteConfirmTitle": "Confirm Deletion",
@@ -708,6 +706,10 @@
       "name": "Staff member",
       "namePlaceholder": "e.g. Jane Doe",
       "unnamed": "Unnamed",
+      "addMember": "Add staff member",
+      "addMemberTitle": "Add staff member",
+      "addMemberDescription": "Search for a user by name, email, or subject and assign staff roles.",
+      "manageRoles": "Staff roles",
       "roles": "Roles",
       "rolesHint": "A staff member must have at least one role.",
       "auditCount": "Actions",
@@ -959,7 +961,6 @@
       "info": "Log of background billing and reconciliation tasks: recurring accruals, balance reconciliations, and payment gateway syncs."
     },
     "fieldHints": {
-      "adminToken": "Secret staff token for authentication against the billing admin API.",
       "code": "Unique alphanumeric slug in lowercase without spaces (e.g. ai-chat, pro-monthly).",
       "name": "Human-readable display name shown in the catalog and user receipts (e.g. Pro Monthly).",
       "productId": "Unique product identifier (UUID) that this entity or operation belongs to.",

@@ -154,7 +154,9 @@ export async function enforceAuthRateLimit(
     .filter(Boolean);
   const ip =
     readHeader(event, "x-real-ip")?.trim() ||
-    (forwardedFor?.length ? forwardedFor[forwardedFor.length - 1] : undefined) ||
+    (forwardedFor?.length
+      ? forwardedFor[forwardedFor.length - 1]
+      : undefined) ||
     event.node?.req?.socket?.remoteAddress ||
     "unknown";
   const key = `billing:web:rl:${bucket}:${ip}`;

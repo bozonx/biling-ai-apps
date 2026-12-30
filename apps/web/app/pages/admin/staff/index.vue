@@ -8,6 +8,32 @@ useHead({ title: () => t("admin.nav.staff") });
 const searchQuery = ref("");
 const members = ref<Array<Record<string, any>>>([]);
 const loading = ref(false);
+const canManageStaff = computed(() => admin.can("staff:manage"));
+
+const isAddModalOpen = ref(false);
+const candidateQuery = ref("");
+const candidates = ref<Array<Record<string, any>>>([]);
+const candidatesLoading = ref(false);
+
+async function loadCandidates() {
+  if (!canManageStaff.value) return;
+  candidatesLoading.value = true;
+  try {
+    candidates.value = await admin.fetchStaff(candidateQuery.value, {
+      includeAll: true,
+    });
+  } catch {
+    candidates.value = [];
+  } finally {
+    candidatesLoading.value = false;
+  }
+}
+
+function openAddModal() {
+  candidateQuery.value = "";
+  isAddModalOpen.value = true;
+  void loadCandidates();
+}
 
 async function loadStaff() {
   if (!admin.isAuthenticated) return;
@@ -75,8 +101,88 @@ function roleColor(role: string) {
         >
           {{ t("common.search") }}
         </UButton>
+        <UButton
+          v-if="canManageStaff"
+          color="primary"
+          size="sm"
+          icon="i-lucide-user-plus"
+          @click="openAddModal"
+        >
+          {{ t("admin.staff.addMember") }}
+        </UButton>
       </form>
     </div>
+
+    <UModal
+      v-model:open="isAddModalOpen"
+      :title="t('admin.staff.addMemberTitle')"
+      :description="t('admin.staff.addMemberDescription')"
+    >
+      <template #body>
+        <div class="space-y-4">
+          <form
+            class="flex items-center gap-2"
+            @submit.prevent="loadCandidates"
+          >
+            <UInput
+              v-model="candidateQuery"
+              :placeholder="t('admin.staff.searchPlaceholder')"
+              icon="i-lucide-search"
+              size="sm"
+              class="flex-1"
+            />
+            <UButton
+              type="submit"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              :loading="candidatesLoading"
+            >
+              {{ t("common.search") }}
+            </UButton>
+          </form>
+
+          <div
+            v-if="!candidatesLoading && candidates.length === 0"
+            class="py-6 text-center text-sm text-muted"
+          >
+            {{ t("admin.staff.empty") }}
+          </div>
+
+          <div v-else class="divide-y divide-default max-h-80 overflow-y-auto">
+            <div
+              v-for="cand in candidates"
+              :key="cand.id"
+              class="flex items-center justify-between gap-3 py-2.5"
+            >
+              <div class="min-w-0">
+                <div class="font-medium text-sm truncate">
+                  {{
+                    cand.displayName ||
+                    cand.personalAccount?.email ||
+                    primaryBinding(cand) ||
+                    t("admin.staff.unnamed")
+                  }}
+                </div>
+                <div class="text-xs text-muted font-mono truncate">
+                  {{ primaryBinding(cand) || cand.id }}
+                </div>
+              </div>
+              <UButton
+                :to="`/admin/staff/${cand.id}`"
+                size="xs"
+                color="primary"
+                variant="subtle"
+                icon="i-lucide-shield-check"
+                @click="isAddModalOpen = false"
+              >
+                {{ t("admin.staff.manageRoles") }}
+              </UButton>
+            </div>
+          </div>
+        </div>
+      </template>
+    </UModal>
 
     <UCard :ui="{ body: 'p-0 overflow-x-auto' }">
       <template #header>

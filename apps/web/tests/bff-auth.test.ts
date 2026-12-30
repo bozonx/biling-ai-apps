@@ -221,7 +221,9 @@ describe("getValidAccessToken", () => {
       },
     });
     expect(transientToken).toBeNull();
-    expect(await readBffSession(store, "admin", transientSessionId)).not.toBeNull();
+    expect(
+      await readBffSession(store, "admin", transientSessionId),
+    ).not.toBeNull();
 
     const sessionId = await createBffSession(store, {
       realm: "admin",

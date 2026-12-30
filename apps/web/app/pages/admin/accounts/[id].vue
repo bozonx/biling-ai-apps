@@ -11,6 +11,7 @@ const loading = ref(false);
 const isGrantModalOpen = ref(false);
 const grantLockedProductId = ref<string | undefined>(undefined);
 const canWriteCustomers = computed(() => admin.can("customers:write"));
+const canManageStaff = computed(() => admin.can("staff:manage"));
 
 function openGrantModal(productId?: string) {
   grantLockedProductId.value = productId;
@@ -299,10 +300,24 @@ async function revokeOverride(overrideId: string) {
           </div>
 
           <div
-            v-if="account.status !== 'deleted' && canWriteCustomers"
+            v-if="
+              account.status !== 'deleted' &&
+              (canWriteCustomers || (canManageStaff && account.ownerIdentityId))
+            "
             class="flex flex-wrap items-center gap-2"
           >
             <UButton
+              v-if="canManageStaff && account.ownerIdentityId"
+              :to="`/admin/staff/${account.ownerIdentityId}`"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              icon="i-lucide-shield-check"
+            >
+              {{ t("admin.staff.manageRoles") }}
+            </UButton>
+            <UButton
+              v-if="canWriteCustomers"
               color="neutral"
               variant="outline"
               size="sm"

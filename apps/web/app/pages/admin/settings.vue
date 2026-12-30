@@ -61,9 +61,7 @@ async function onReload() {
           >
             {{ t("admin.settings.oidcSession") }}
           </UBadge>
-          <UBadge v-else color="warning" variant="subtle">
-            dev-admin
-          </UBadge>
+          <UBadge v-else color="warning" variant="subtle"> dev-admin </UBadge>
         </div>
       </AppSettingRow>
 

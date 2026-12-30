@@ -597,9 +597,13 @@ export const useAdminStore = defineStore("admin", () => {
     });
   }
 
-  async function fetchStaff(q?: string) {
+  async function fetchStaff(q?: string, options?: { includeAll?: boolean }) {
     if (!hasCredential.value) return [];
-    const query = q?.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
+    const params = new URLSearchParams();
+    if (q?.trim()) params.set("q", q.trim());
+    if (options?.includeAll) params.set("includeAll", "true");
+    const qs = params.toString();
+    const query = qs ? `?${qs}` : "";
     return $fetch<Array<Record<string, unknown>>>(
       `/api/v1/admin/staff${query}`,
       {
