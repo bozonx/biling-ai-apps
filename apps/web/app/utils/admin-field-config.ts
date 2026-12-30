@@ -592,6 +592,13 @@ export function getFieldConfig(
       control: "select",
       optionLabels: adminValues,
       options: ADMIN_ENUM_OPTIONS.planKind,
+      getCatalogOptions: (_catalog, _values, scope) => {
+        const base = ADMIN_ENUM_OPTIONS.planKind ?? [];
+        const opts = scope?.productCode
+          ? base.filter((k) => k !== "bundle")
+          : base;
+        return opts.map((k) => ({ label: k, value: k }));
+      },
     };
   }
 

@@ -55,7 +55,7 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
     items: [
       {
         labelKey: localeKey("admin.nav.plans"),
-        to: "/admin/plans",
+        to: "/admin/bundles",
         icon: "i-lucide-boxes",
         permission: "catalog:read",
       },
@@ -218,6 +218,32 @@ export function filterNavGroups(
 export function extractProductIdFromPath(path: string): string | null {
   const match = path.match(/^\/admin\/products\/([^/]+)/);
   return match?.[1] ? decodeURIComponent(match[1]) : null;
+}
+
+export function getAdminPlanPath(
+  plan:
+    { id?: string; kind?: string; productScope?: string[] } | null | undefined,
+  products?: Array<{ id?: string; code?: string }>,
+  currentProductId?: string | null,
+): string | null {
+  if (!plan?.id) return null;
+  const planId = encodeURIComponent(String(plan.id));
+  if (plan.kind === "bundle") {
+    return `/admin/bundles/${planId}`;
+  }
+  if (currentProductId) {
+    return `/admin/products/${encodeURIComponent(String(currentProductId))}/plans/${planId}`;
+  }
+  const firstCode = Array.isArray(plan.productScope)
+    ? plan.productScope[0]
+    : undefined;
+  if (firstCode && Array.isArray(products)) {
+    const matched = products.find((p) => p.code === firstCode && p.id);
+    if (matched?.id) {
+      return `/admin/products/${encodeURIComponent(String(matched.id))}/plans/${planId}`;
+    }
+  }
+  return `/admin/bundles/${planId}`;
 }
 
 export function productNavPath(productId: string, segment: string): string {

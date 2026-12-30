@@ -838,6 +838,8 @@
     "plans": {
       "info": "Manage subscription plans and their version lifecycle. Create plans, publish version updates with limits and grants, or sunset deprecated versions.",
       "bundlesInfo": "Cross-product bundles combining multiple products in one plan. Single-product plans are managed inside each product workspace.",
+      "includedInBundles": "Included in bundles",
+      "includedInBundlesDesc": "Cross-product bundles that include this product.",
       "noVersions": "No versions",
       "bundleMinProducts": "A bundle plan must include at least 2 products.",
       "singleProductRequired": "A base or add-on plan must belong to exactly 1 product.",
@@ -1105,7 +1107,10 @@
     },
     "planDetail": {
       "backToPlans": "Back to plans",
+      "backToBundles": "Back to bundles",
       "switchPlan": "Switch plan",
+      "switchBundle": "Switch bundle",
+      "fillFromPlan": "Fill from plan…",
       "product": "Product",
       "productScope": "Product scope",
       "trialCredits": "Trial credits",

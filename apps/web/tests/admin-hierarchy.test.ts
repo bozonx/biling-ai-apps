@@ -4,6 +4,7 @@ import {
   extractProductIdFromPath,
   filterNavGroups,
   findAdminNavItem,
+  getAdminPlanPath,
   getProductNavigation,
   isAdminNavActive,
   switchProductPath,
@@ -45,7 +46,11 @@ describe("admin hierarchy navigation", () => {
     expect(
       findAdminNavItem("/admin/products/prod-123/integrations")?.item.labelKey,
     ).toBe("admin.nav.product.integrations");
-    expect(findAdminNavItem("/admin/plans/plan-456")?.item.labelKey).toBe(
+    expect(
+      findAdminNavItem("/admin/products/prod-123/plans/plan-456")?.item
+        .labelKey,
+    ).toBe("admin.nav.product.plans");
+    expect(findAdminNavItem("/admin/bundles/bundle-456")?.item.labelKey).toBe(
       "admin.nav.plans",
     );
     expect(findAdminNavItem("/admin/models/model-789")?.item.labelKey).toBe(
@@ -98,7 +103,7 @@ describe("admin hierarchy navigation", () => {
       g.items.map((i) => i.to),
     );
     expect(analystGlobalItems).toContain("/admin/margins");
-    expect(analystGlobalItems).toContain("/admin/plans");
+    expect(analystGlobalItems).toContain("/admin/bundles");
     expect(analystGlobalItems).not.toContain("/admin/staff");
     expect(analystGlobalItems).not.toContain("/admin/tasks");
 
@@ -128,7 +133,7 @@ describe("admin hierarchy navigation", () => {
       adminPerms.has(p),
     ).flatMap((g) => g.items.map((i) => i.to));
     expect(adminGlobalItems).not.toContain("/admin/margins");
-    expect(adminGlobalItems).toContain("/admin/plans");
+    expect(adminGlobalItems).toContain("/admin/bundles");
     expect(adminGlobalItems).toContain("/admin/tasks");
 
     const adminProductItems = filterNavGroups(getProductNavigation("p1"), (p) =>
@@ -158,12 +163,40 @@ describe("admin hierarchy navigation", () => {
         true,
       ),
     ).toBe(false);
-    expect(isAdminNavActive("/admin/plans/01931a2c", "/admin/plans")).toBe(
+    expect(isAdminNavActive("/admin/bundles/01931a2c", "/admin/bundles")).toBe(
       true,
     );
     expect(isAdminNavActive("/admin/models/01931a2d", "/admin/models")).toBe(
       true,
     );
+  });
+
+  test("resolves plan detail paths for product plans and bundles", () => {
+    const products = [
+      { id: "prod-tyco", code: "tyco" },
+      { id: "prod-fastcat", code: "fastcat" },
+    ];
+    expect(
+      getAdminPlanPath(
+        { id: "b1", kind: "bundle", productScope: ["tyco", "fastcat"] },
+        products,
+        "prod-tyco",
+      ),
+    ).toBe("/admin/bundles/b1");
+    expect(
+      getAdminPlanPath(
+        { id: "p1", kind: "base", productScope: ["tyco"] },
+        products,
+        "prod-tyco",
+      ),
+    ).toBe("/admin/products/prod-tyco/plans/p1");
+    expect(
+      getAdminPlanPath(
+        { id: "p2", kind: "addon", productScope: ["fastcat"] },
+        products,
+      ),
+    ).toBe("/admin/products/prod-fastcat/plans/p2");
+    expect(getAdminPlanPath(null, products)).toBeNull();
   });
 
   test("has matching i18n keys for global and product workspace navigation", () => {

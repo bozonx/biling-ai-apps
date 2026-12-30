@@ -94,6 +94,8 @@ describe("admin navigation", () => {
     expect(isAdminNavActive("/admin/products/item-1", "/admin/products")).toBe(
       false,
     );
-    expect(isAdminNavActive("/admin/plans/item-1", "/admin/plans")).toBe(true);
+    expect(isAdminNavActive("/admin/bundles/item-1", "/admin/bundles")).toBe(
+      true,
+    );
   });
 });

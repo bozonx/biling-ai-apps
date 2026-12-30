@@ -214,6 +214,132 @@ function limitUnitLabel(meter: LimitRuleRow["meter"]): string {
   return t("admin.planDetail.limitUnits.requests");
 }
 
+function buildProductDraft(
+  code: string,
+  src: Record<string, any> | null,
+): ProductVersionDraft {
+  const srcGrants = (src?.creditGrants ?? {}) as Record<string, unknown>;
+  const srcTrialGrants = (src?.trialCreditGrants ?? {}) as Record<
+    string,
+    unknown
+  >;
+  const srcEntitlements = (src?.entitlements ?? {}) as Record<
+    string,
+    Record<string, unknown>
+  >;
+  const srcLimits = (src?.limits ?? {}) as Record<
+    string,
+    Array<Record<string, unknown>>
+  >;
+
+  const rawMilli = srcGrants[code];
+  const credits =
+    rawMilli !== undefined && rawMilli !== null && rawMilli !== ""
+      ? Number(rawMilli) / 1000
+      : undefined;
+  const rawTrialMilli = srcTrialGrants[code];
+  const trialCredits =
+    rawTrialMilli !== undefined &&
+    rawTrialMilli !== null &&
+    rawTrialMilli !== ""
+      ? Number(rawTrialMilli) / 1000
+      : undefined;
+
+  const knownKeys = getEntitlementKeysForProduct(code);
+  const knownEntitlements: Record<string, string> = {};
+
+  const productEnts = srcEntitlements[code] ?? {};
+  for (const ek of knownKeys) {
+    const k = String(ek.key);
+    const val = productEnts[k];
+    if (val !== undefined && val !== null) {
+      knownEntitlements[k] = String(val);
+    } else {
+      knownEntitlements[k] =
+        ek.type === "bool" || ek.type === "enum" ? "__unset__" : "";
+    }
+  }
+
+  const productLimits = Array.isArray(srcLimits[code])
+    ? srcLimits[code].map((rule) => {
+        const meter =
+          (rule.meter as "requests" | "credits" | "cost_nanos") || "requests";
+        return {
+          scope: (rule.scope as "account" | "actor") || "account",
+          window: (rule.window as "minute" | "hour" | "day" | "month") || "day",
+          meter,
+          max: fromRawLimitMax(meter, rule.max),
+          feature: rule.feature ? String(rule.feature) : ALL_FEATURES,
+        };
+      })
+    : [];
+
+  return {
+    credits: Number.isFinite(credits) ? credits : undefined,
+    trialCredits: Number.isFinite(trialCredits) ? trialCredits : undefined,
+    knownEntitlements,
+    limits: productLimits,
+  };
+}
+
+function getSourceVersionForPlan(planId: string): Record<string, any> | null {
+  const versions = (
+    (admin.catalog.versions ?? []) as Array<Record<string, any>>
+  ).filter((v) => v.planId === planId && !v.revokedAt);
+  if (!versions.length) return null;
+
+  const now = Date.now();
+  const active = versions
+    .filter((v) => {
+      if (!v.publishedAt) return false;
+      const from = v.effectiveFrom ? new Date(v.effectiveFrom).getTime() : 0;
+      const to = v.effectiveTo ? new Date(v.effectiveTo).getTime() : Infinity;
+      return from <= now && to > now;
+    })
+    .sort((a, b) => {
+      const diff =
+        new Date(b.effectiveFrom).getTime() -
+        new Date(a.effectiveFrom).getTime();
+      if (diff !== 0) return diff;
+      return Number(b.version) - Number(a.version);
+    });
+  if (active.length > 0) return active[0] ?? null;
+
+  return (
+    versions.sort((a, b) => Number(b.version) - Number(a.version))[0] ?? null
+  );
+}
+
+function getPlanTemplateOptions(code: string) {
+  const plans = (admin.catalog.plans ?? []) as Array<Record<string, any>>;
+  const options: Array<{ label: string; value: string }> = [];
+  for (const p of plans) {
+    if (
+      p.kind === "bundle" ||
+      p.id === props.planId ||
+      !Array.isArray(p.productScope) ||
+      !p.productScope.includes(code)
+    ) {
+      continue;
+    }
+    const ver = getSourceVersionForPlan(String(p.id));
+    if (!ver?.id) continue;
+    options.push({
+      label: `${p.name} (${p.code}) · v${ver.version}`,
+      value: String(ver.id),
+    });
+  }
+  return options;
+}
+
+function applyProductFromPlanVersion(code: string, versionId: string) {
+  if (!versionId) return;
+  const versions = (admin.catalog.versions ?? []) as Array<Record<string, any>>;
+  const sourceVersion = versions.find((v) => String(v.id) === versionId);
+  if (!sourceVersion) return;
+  drafts[code] = buildProductDraft(code, sourceVersion);
+}
+
 function initForm() {
   formError.value = "";
   publishImmediately.value = false;
@@ -230,70 +356,8 @@ function initForm() {
     ? String(src.requiresBasePlanId)
     : ANY_BASE_PLAN;
 
-  const srcGrants = (src?.creditGrants ?? {}) as Record<string, unknown>;
-  const srcTrialGrants = (src?.trialCreditGrants ?? {}) as Record<
-    string,
-    unknown
-  >;
-  const srcEntitlements = (src?.entitlements ?? {}) as Record<
-    string,
-    Record<string, unknown>
-  >;
-  const srcLimits = (src?.limits ?? {}) as Record<
-    string,
-    Array<Record<string, unknown>>
-  >;
-
   for (const code of props.productScope) {
-    const rawMilli = srcGrants[code];
-    const credits =
-      rawMilli !== undefined && rawMilli !== null && rawMilli !== ""
-        ? Number(rawMilli) / 1000
-        : undefined;
-    const rawTrialMilli = srcTrialGrants[code];
-    const trialCredits =
-      rawTrialMilli !== undefined &&
-      rawTrialMilli !== null &&
-      rawTrialMilli !== ""
-        ? Number(rawTrialMilli) / 1000
-        : undefined;
-
-    const knownKeys = getEntitlementKeysForProduct(code);
-    const knownEntitlements: Record<string, string> = {};
-
-    const productEnts = srcEntitlements[code] ?? {};
-    for (const ek of knownKeys) {
-      const k = String(ek.key);
-      const val = productEnts[k];
-      if (val !== undefined && val !== null) {
-        knownEntitlements[k] = String(val);
-      } else {
-        knownEntitlements[k] =
-          ek.type === "bool" || ek.type === "enum" ? "__unset__" : "";
-      }
-    }
-
-    const productLimits = Array.isArray(srcLimits[code])
-      ? srcLimits[code].map((rule) => {
-          const meter =
-            (rule.meter as "requests" | "credits" | "cost_nanos") || "requests";
-          return {
-            scope: (rule.scope as "account" | "actor") || "account",
-            window:
-              (rule.window as "minute" | "hour" | "day" | "month") || "day",
-            meter,
-            max: fromRawLimitMax(meter, rule.max),
-            feature: rule.feature ? String(rule.feature) : ALL_FEATURES,
-          };
-        })
-      : [];
-
-    drafts[code] = {
-      credits: Number.isFinite(credits) ? credits : undefined,
-      trialCredits: Number.isFinite(trialCredits) ? trialCredits : undefined,
-      knownEntitlements,
-      limits: productLimits,
-    };
+    drafts[code] = buildProductDraft(code, src);
   }
 }
 
@@ -635,13 +699,32 @@ async function onSubmit() {
       >
         <div
           v-if="isBundle"
-          class="flex items-center gap-2 pb-2 border-b border-default"
+          class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-default"
         >
-          <UIcon name="i-lucide-package" class="size-4 text-primary" />
-          <span class="font-semibold text-sm">
-            {{ findProductByCode(code)?.name ?? code }}
-          </span>
-          <span class="text-xs text-muted font-mono">({{ code }})</span>
+          <div class="flex items-center gap-2 min-w-0">
+            <UIcon
+              name="i-lucide-package"
+              class="size-4 text-primary shrink-0"
+            />
+            <span class="font-semibold text-sm truncate">
+              {{ findProductByCode(code)?.name ?? code }}
+            </span>
+            <span class="text-xs text-muted font-mono">({{ code }})</span>
+          </div>
+
+          <USelect
+            v-if="getPlanTemplateOptions(code).length > 0"
+            model-value=""
+            :items="getPlanTemplateOptions(code)"
+            value-key="value"
+            label-key="label"
+            :placeholder="t('admin.planDetail.fillFromPlan')"
+            size="xs"
+            class="w-56"
+            @update:model-value="
+              (val) => applyProductFromPlanVersion(code, String(val || ''))
+            "
+          />
         </div>
 
         <template v-if="drafts[code]">

@@ -288,7 +288,7 @@ const openTasksCount = computed(() => {
 
       <NuxtLink
         v-if="canViewCatalog"
-        to="/admin/plans"
+        to="/admin/bundles"
         class="flex items-center justify-between rounded-lg border border-default px-4 py-3 hover:bg-elevated/60 transition-colors"
       >
         <span class="text-xs font-medium text-muted">

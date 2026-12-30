@@ -7,6 +7,7 @@ import {
 } from "~/utils/admin-definitions";
 
 import type { AdminFieldScope } from "~/utils/admin-field-config";
+import { getAdminPlanPath } from "~/utils/admin-navigation";
 
 const props = withDefaults(
   defineProps<{
@@ -439,11 +440,24 @@ function formatFeatureFixedPrice(price: Record<string, any>): string {
   return credits;
 }
 
+function getPlanDetailLink(
+  plan: Record<string, any> | null | undefined,
+): string {
+  return (
+    getAdminPlanPath(
+      plan,
+      admin.catalog.products as
+        Array<{ id?: string; code?: string }> | undefined,
+      props.scope?.productId ?? null,
+    ) ?? "/admin/bundles"
+  );
+}
+
 function getDetailLink(row: unknown): string | null {
   const r = row as Record<string, any>;
   if (!r?.id) return null;
   if (props.section === "products") return `/admin/products/${r.id}`;
-  if (props.section === "plans") return `/admin/plans/${r.id}`;
+  if (props.section === "plans") return getPlanDetailLink(r);
   if (props.section === "aiModels") return `/admin/models/${r.id}`;
   if (props.section === "features" && r.productId) {
     return `/admin/products/${r.productId}/features/${r.id}`;
@@ -759,7 +773,7 @@ async function confirmDelete() {
                   </span>
                   <NuxtLink
                     v-else
-                    :to="`/admin/plans/${(row as any).id}`"
+                    :to="getPlanDetailLink(row as any)"
                     class="inline-flex items-center gap-1 text-primary hover:underline font-medium font-sans"
                   >
                     <span>{{ formatAdminCell(row, col) }}</span>
@@ -798,7 +812,7 @@ async function confirmDelete() {
                   </div>
                   <NuxtLink
                     v-else
-                    :to="`/admin/plans/${(row as any).id}`"
+                    :to="getPlanDetailLink(row as any)"
                     class="inline-flex items-center gap-1.5 font-sans hover:opacity-80 transition-opacity"
                   >
                     <template
@@ -855,7 +869,7 @@ async function confirmDelete() {
                 <template v-else-if="col === 'planId'">
                   <NuxtLink
                     v-if="findPlan((row as any)[col])"
-                    :to="`/admin/plans/${findPlan((row as any)[col])!.id}`"
+                    :to="getPlanDetailLink(findPlan((row as any)[col]))"
                     class="inline-flex items-center gap-1 text-primary hover:underline font-sans font-medium"
                   >
                     <UIcon
