@@ -123,7 +123,7 @@ export class MeController {
   private async context(
     authorization?: string,
     productIdQuery?: string,
-    options?: { allowSuspended?: boolean },
+    options?: { allowSuspended?: boolean; idToken?: string },
   ): Promise<{ accountId: string; productId: string }> {
     const allowSuspended = options?.allowSuspended === true;
     if (authorization !== undefined) {
@@ -141,6 +141,27 @@ export class MeController {
       } catch {
         throw new UnauthorizedException({ code: "INVALID_TOKEN" });
       }
+      let email = claims.email;
+      let emailVerified = claims.emailVerified;
+      let displayName = claims.name;
+      const trimmedIdToken = options?.idToken?.trim();
+      if (
+        trimmedIdToken &&
+        (email === undefined ||
+          emailVerified === undefined ||
+          displayName === undefined)
+      ) {
+        const idTokenClaims = await this.oidc.verifyIdToken(
+          trimmedIdToken,
+          oidcConfig,
+          { subject: claims.subject, clientId: claims.clientId },
+        );
+        if (idTokenClaims) {
+          email = email ?? idTokenClaims.email;
+          emailVerified = emailVerified ?? idTokenClaims.emailVerified;
+          displayName = displayName ?? idTokenClaims.name;
+        }
+      }
       const productId = await this.resolveDefaultProductId(
         productIdQuery,
         claims.clientId,
@@ -148,9 +169,9 @@ export class MeController {
       const resolved = await this.identityResolver.resolveOrCreate({
         issuer: claims.issuer,
         subject: claims.subject,
-        email: claims.email,
-        emailVerified: claims.emailVerified,
-        displayName: claims.name,
+        email,
+        emailVerified,
+        displayName,
         accessToken: token,
         oidcConfig,
         productId,
@@ -188,9 +209,11 @@ export class MeController {
   async account(
     @Headers("authorization") auth?: string,
     @Query("productId") productIdQuery?: string,
+    @Headers("x-oidc-id-token") idToken?: string,
   ) {
     const { accountId, productId } = await this.context(auth, productIdQuery, {
       allowSuspended: true,
+      idToken,
     });
     const acc = await this.db.billingAccount.findUnique({
       where: { id: accountId },

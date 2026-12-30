@@ -898,4 +898,174 @@ describe("OIDC discovery caching and email verification enforcement", () => {
     expect(account.emailVerifiedAt).toBeNull();
     expect(grantCalls).toBe(1);
   });
+
+  test("verifyIdToken returns profile claims for matching sub and aud, null otherwise", async () => {
+    const stub = await startOidcStubServer();
+    try {
+      const verifier = new OidcJwtVerifier();
+      const cfg = {
+        issuer: stub.issuer,
+        audience: "billing-user-api",
+        jwksUrl: stub.jwksUrl,
+      };
+
+      const validIdToken = await new SignJWT({
+        email: "verified@example.com",
+        email_verified: true,
+        name: "Verified User",
+      })
+        .setProtectedHeader({ alg: "RS256", kid: "rs-1" })
+        .setIssuer(stub.issuer)
+        .setAudience("tyco-client-id")
+        .setSubject("sub-123")
+        .setExpirationTime("5m")
+        .sign(stub.rsPrivate);
+
+      await expect(
+        verifier.verifyIdToken(validIdToken, cfg, {
+          subject: "sub-123",
+          clientId: "tyco-client-id",
+        }),
+      ).resolves.toEqual({
+        email: "verified@example.com",
+        emailVerified: true,
+        name: "Verified User",
+      });
+
+      await expect(
+        verifier.verifyIdToken(validIdToken, cfg, {
+          subject: "other-sub",
+          clientId: "tyco-client-id",
+        }),
+      ).resolves.toBeNull();
+
+      await expect(
+        verifier.verifyIdToken(validIdToken, cfg, {
+          subject: "sub-123",
+          clientId: "wrong-client-id",
+        }),
+      ).resolves.toBeNull();
+
+      const forgedIdToken = await new SignJWT({
+        email: "forged@example.com",
+        email_verified: true,
+      })
+        .setProtectedHeader({ alg: "RS256", kid: "rs-1" })
+        .setIssuer(stub.issuer)
+        .setAudience("tyco-client-id")
+        .setSubject("sub-123")
+        .setExpirationTime("5m")
+        .sign(stub.rsOtherPrivate);
+
+      await expect(
+        verifier.verifyIdToken(forgedIdToken, cfg, {
+          subject: "sub-123",
+          clientId: "tyco-client-id",
+        }),
+      ).resolves.toBeNull();
+    } finally {
+      await stub.close();
+    }
+  });
+
+  test("MeController.account populates email, emailVerified and displayName from x-oidc-id-token", async () => {
+    const stub = await startOidcStubServer();
+    const prevEnv = {
+      USER_OIDC_ISSUER: process.env.USER_OIDC_ISSUER,
+      USER_OIDC_AUDIENCE: process.env.USER_OIDC_AUDIENCE,
+      USER_OIDC_JWKS_URL: process.env.USER_OIDC_JWKS_URL,
+      USER_OIDC_USERINFO_URL: process.env.USER_OIDC_USERINFO_URL,
+    };
+    process.env.USER_OIDC_ISSUER = stub.issuer;
+    process.env.USER_OIDC_AUDIENCE = "billing-user-api";
+    process.env.USER_OIDC_JWKS_URL = stub.jwksUrl;
+    process.env.USER_OIDC_USERINFO_URL = stub.userinfoUrl;
+    stub.setUserinfoStatus(401);
+
+    try {
+      const accessToken = await new SignJWT({ azp: "tyco-client-id" })
+        .setProtectedHeader({ alg: "RS256", kid: "rs-1" })
+        .setIssuer(stub.issuer)
+        .setAudience("billing-user-api")
+        .setSubject("sub-logto")
+        .setExpirationTime("5m")
+        .sign(stub.rsPrivate);
+
+      const idToken = await new SignJWT({
+        email: "logto@example.com",
+        email_verified: true,
+        name: "Logto User",
+      })
+        .setProtectedHeader({ alg: "RS256", kid: "rs-1" })
+        .setIssuer(stub.issuer)
+        .setAudience("tyco-client-id")
+        .setSubject("sub-logto")
+        .setExpirationTime("5m")
+        .sign(stub.rsPrivate);
+
+      const accountId = "0193a000-0000-7000-8000-000000000099";
+      const productId = "0193a000-0000-7000-8000-000000000001";
+      let resolvedInput: Record<string, unknown> | undefined;
+
+      const db = {
+        product: {
+          findUnique: async () => null,
+          findFirst: async () => ({ id: productId }),
+        },
+        billingAccount: {
+          findUnique: async () => ({
+            id: accountId,
+            email: "logto@example.com",
+            emailVerifiedAt: new Date("2026-01-01T00:00:00.000Z"),
+            country: null,
+            locale: "en",
+            status: "active",
+            owner: { displayName: "Logto User" },
+            wallets: [],
+          }),
+        },
+      } as unknown as Database;
+
+      const resolver = {
+        resolveOrCreate: async (input: Record<string, unknown>) => {
+          resolvedInput = input;
+          return {
+            identityId: "id-logto",
+            accountId,
+            status: "active",
+            email: input.email ?? null,
+            emailVerifiedAt: input.emailVerified ? new Date() : null,
+            created: false,
+          };
+        },
+      } as unknown as IdentityResolverService;
+
+      const controller = new MeController(
+        db,
+        {} as WalletService,
+        undefined,
+        new OidcJwtVerifier(),
+        resolver,
+      );
+
+      const result = await controller.account(
+        `Bearer ${accessToken}`,
+        undefined,
+        idToken,
+      );
+
+      expect(resolvedInput?.email).toBe("logto@example.com");
+      expect(resolvedInput?.emailVerified).toBe(true);
+      expect(resolvedInput?.displayName).toBe("Logto User");
+      expect(result.email).toBe("logto@example.com");
+      expect(result.emailVerified).toBe(true);
+      expect(result.displayName).toBe("Logto User");
+    } finally {
+      for (const [k, v] of Object.entries(prevEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      await stub.close();
+    }
+  });
 });

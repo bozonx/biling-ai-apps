@@ -7,7 +7,7 @@ import {
 import { assertSameOrigin, resolveSessionSecret } from "../../utils/security";
 import {
   clearSessionCookie,
-  getValidAccessToken,
+  getValidSessionTokens,
   hasSessionCookie,
   readSessionIdFromCookie,
   type AuthRealm,
@@ -44,6 +44,7 @@ export default defineEventHandler(async (event) => {
   const headers: Record<string, string | undefined> = {
     cookie: undefined,
     authorization: allowDevAdminHeader ? incomingAuth : undefined,
+    "x-oidc-id-token": undefined,
   };
 
   if (hasSessionCookie(event, realm)) {
@@ -62,7 +63,7 @@ export default defineEventHandler(async (event) => {
 
     const store = getRedisStore(runtimeConfig);
     const oidcConfig = getRealmOidcConfig(runtimeConfig, realm);
-    const accessToken = await getValidAccessToken({
+    const tokens = await getValidSessionTokens({
       store,
       realm,
       sessionId,
@@ -74,7 +75,7 @@ export default defineEventHandler(async (event) => {
       },
     });
 
-    if (!accessToken) {
+    if (!tokens) {
       clearSessionCookie(event, realm, runtimeConfig.cookieSecure);
       throw createError({
         statusCode: 401,
@@ -85,7 +86,10 @@ export default defineEventHandler(async (event) => {
       });
     }
 
-    headers.authorization = `Bearer ${accessToken}`;
+    headers.authorization = `Bearer ${tokens.accessToken}`;
+    if (realm === "user" && tokens.idToken) {
+      headers["x-oidc-id-token"] = tokens.idToken;
+    }
   }
 
   return proxyRequest(

@@ -135,13 +135,22 @@ export class IdentityResolverService {
       const account = existing.identity.personalAccount;
       let email = input.email;
       let emailVerified = input.emailVerified;
+      let displayName = input.displayName;
 
       if (emailVerified !== true && account.emailVerifiedAt === null) {
         const userInfo = await this.maybeFetchUserInfo(input);
         if (userInfo) {
           email = email ?? userInfo.email;
           emailVerified = emailVerified ?? userInfo.emailVerified;
+          displayName = displayName ?? userInfo.name;
         }
+      }
+
+      if (existing.identity.displayName === null && displayName) {
+        await this.db.identity.update({
+          where: { id: existing.identityId },
+          data: { displayName },
+        });
       }
 
       const synced = await this.syncAccountEmail(account, email, emailVerified);

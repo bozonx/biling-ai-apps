@@ -41,7 +41,15 @@ export const SESSION_CONFIG: Record<
 };
 
 const REFRESH_LEEWAY_MS = 60_000;
-const inflightRefreshes = new Map<string, Promise<string | null>>();
+export interface ValidSessionTokens {
+  accessToken: string;
+  idToken?: string;
+}
+
+const inflightRefreshes = new Map<
+  string,
+  Promise<ValidSessionTokens | null>
+>();
 
 function sessionKey(realm: AuthRealm, sessionId: string): string {
   return `${SESSION_CONFIG[realm].keyPrefix}${sessionId}`;
@@ -181,7 +189,7 @@ function isPermanentRefreshError(error: unknown): boolean {
   return false;
 }
 
-export async function getValidAccessToken(params: {
+export async function getValidSessionTokens(params: {
   store: SessionStore;
   realm: AuthRealm;
   sessionId: string;
@@ -192,7 +200,7 @@ export async function getValidAccessToken(params: {
     idToken?: string;
     expiresInSec?: number;
   }>;
-}): Promise<string | null> {
+}): Promise<ValidSessionTokens | null> {
   const nowMs = params.nowMs ?? Date.now();
   const session = await readBffSession(
     params.store,
@@ -202,7 +210,10 @@ export async function getValidAccessToken(params: {
   if (!session) return null;
 
   if (nowMs < session.expiresAt - REFRESH_LEEWAY_MS) {
-    return session.accessToken;
+    return {
+      accessToken: session.accessToken,
+      ...(session.idToken !== undefined ? { idToken: session.idToken } : {}),
+    };
   }
 
   if (!session.refreshToken) {
@@ -239,7 +250,12 @@ export async function getValidAccessToken(params: {
         params.sessionId,
         nextSession,
       );
-      return nextSession.accessToken;
+      return {
+        accessToken: nextSession.accessToken,
+        ...(nextSession.idToken !== undefined
+          ? { idToken: nextSession.idToken }
+          : {}),
+      };
     } catch (error) {
       if (isPermanentRefreshError(error)) {
         await deleteBffSession(params.store, params.realm, params.sessionId);
@@ -252,4 +268,20 @@ export async function getValidAccessToken(params: {
 
   inflightRefreshes.set(inflightKey, promise);
   return promise;
+}
+
+export async function getValidAccessToken(params: {
+  store: SessionStore;
+  realm: AuthRealm;
+  sessionId: string;
+  nowMs?: number;
+  refreshFn: (refreshToken: string) => Promise<{
+    accessToken: string;
+    refreshToken?: string;
+    idToken?: string;
+    expiresInSec?: number;
+  }>;
+}): Promise<string | null> {
+  const tokens = await getValidSessionTokens(params);
+  return tokens?.accessToken ?? null;
 }

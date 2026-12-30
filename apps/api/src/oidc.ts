@@ -165,4 +165,33 @@ export class OidcJwtVerifier {
       return null;
     }
   }
+
+  async verifyIdToken(
+    idToken: string,
+    config: OidcVerifierConfig,
+    expected: { subject: string; clientId?: string },
+  ): Promise<OidcUserInfo | null> {
+    try {
+      const jwks = this.getJwks(config.jwksUrl);
+      const { payload } = await jwtVerify(idToken, jwks, {
+        issuer: config.issuer,
+        ...(expected.clientId ? { audience: expected.clientId } : {}),
+        algorithms: ["RS256", "ES256", "ES384", "ES512", "PS256"],
+        requiredClaims: ["sub", "exp"],
+      });
+      if (payload.sub !== expected.subject) {
+        return null;
+      }
+      const email = extractOptionalString(payload.email);
+      const emailVerified = extractOptionalBoolean(payload.email_verified);
+      const name = extractOptionalString(payload.name);
+      return {
+        ...(email !== undefined ? { email } : {}),
+        ...(emailVerified !== undefined ? { emailVerified } : {}),
+        ...(name !== undefined ? { name } : {}),
+      };
+    } catch {
+      return null;
+    }
+  }
 }
