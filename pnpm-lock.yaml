@@ -366,15 +366,9 @@ importers:
       '@fastify/rate-limit':
         specifier: 'catalog:'
         version: 11.3.1
-      '@nestjs/bullmq':
-        specifier: 'catalog:'
-        version: 12.1.0(@nestjs/common@12.7.6(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.7.6(@nestjs/common@12.7.6(reflect-metadata@0.2.2)(rxjs@7.8.2))(reflect-metadata@0.2.2)(rxjs@7.8.2))(bullmq@6.9.2(ioredis@6.2.0)(pg@8.23.1))
       '@nestjs/common':
         specifier: 'catalog:'
         version: 12.7.6(reflect-metadata@0.2.2)(rxjs@7.8.2)
-      '@nestjs/config':
-        specifier: 'catalog:'
-        version: 12.1.2(@nestjs/common@12.7.6(reflect-metadata@0.2.2)(rxjs@7.8.2))(rxjs@7.8.2)
       '@nestjs/core':
         specifier: 'catalog:'
         version: 12.7.6(@nestjs/common@12.7.6(reflect-metadata@0.2.2)(rxjs@7.8.2))(reflect-metadata@0.2.2)(rxjs@7.8.2)
@@ -393,9 +387,6 @@ importers:
       ai:
         specifier: 'catalog:'
         version: 7.0.173(zod@4.6.7)
-      bullmq:
-        specifier: 'catalog:'
-        version: 6.9.2(ioredis@6.2.0)(pg@8.23.1)
       fastify:
         specifier: 'catalog:'
         version: 5.12.10
