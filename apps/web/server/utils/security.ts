@@ -148,9 +148,13 @@ export async function enforceAuthRateLimit(
   limit = 30,
   windowSec = 60,
 ): Promise<void> {
+  const forwardedFor = readHeader(event, "x-forwarded-for")
+    ?.split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
   const ip =
-    readHeader(event, "x-forwarded-for")?.split(",")[0]?.trim() ||
     readHeader(event, "x-real-ip")?.trim() ||
+    (forwardedFor?.length ? forwardedFor[forwardedFor.length - 1] : undefined) ||
     event.node?.req?.socket?.remoteAddress ||
     "unknown";
   const key = `billing:web:rl:${bucket}:${ip}`;

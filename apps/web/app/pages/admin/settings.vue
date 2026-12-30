@@ -7,13 +7,6 @@ const config = useRuntimeConfig();
 
 useHead({ title: () => t("admin.settings.title") });
 
-const maskedToken = computed(() => {
-  if (!admin.token) return "";
-  if (admin.token === "dev-admin") return "dev-admin";
-  if (admin.token.length <= 8) return "••••••••";
-  return `${admin.token.slice(0, 4)}••••${admin.token.slice(-4)}`;
-});
-
 const reloadSuccess = ref(false);
 
 async function onReload() {
@@ -68,12 +61,8 @@ async function onReload() {
           >
             {{ t("admin.settings.oidcSession") }}
           </UBadge>
-          <UBadge
-            v-else
-            :color="admin.token === 'dev-admin' ? 'warning' : 'neutral'"
-            variant="subtle"
-          >
-            {{ maskedToken }}
+          <UBadge v-else color="warning" variant="subtle">
+            dev-admin
           </UBadge>
         </div>
       </AppSettingRow>

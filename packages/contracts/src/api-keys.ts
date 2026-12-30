@@ -2,13 +2,12 @@ export const API_KEYS_INVALIDATION_CHANNEL = "billing:api-keys:invalidate";
 
 export const API_KEY_PREFIXES = {
   product: "bill_prod_",
-  pat: "bill_pat_",
   staff: "bill_adm_",
 } as const;
 
 export type ApiKeyKind = keyof typeof API_KEY_PREFIXES;
 
-export type GatewayTokenKind = "jwt" | "pat" | "product" | "invalid";
+export type GatewayTokenKind = "jwt" | "product" | "invalid";
 
 const CRC32_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -84,17 +83,10 @@ export function classifyGatewayToken(token: string): GatewayTokenKind {
   if (JWT_PATTERN.test(trimmed)) {
     return "jwt";
   }
-  if (trimmed.startsWith(API_KEY_PREFIXES.pat)) {
-    return verifyPrefixedApiKeyFormat(trimmed, "pat").valid ? "pat" : "invalid";
-  }
   if (trimmed.startsWith(API_KEY_PREFIXES.product)) {
     return verifyPrefixedApiKeyFormat(trimmed, "product").valid
       ? "product"
       : "invalid";
   }
-  if (trimmed.startsWith("bill_")) {
-    return "invalid";
-  }
-  // Legacy S2S ProductApiKey before prefix/CRC32 format migration.
-  return "product";
+  return "invalid";
 }

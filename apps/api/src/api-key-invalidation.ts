@@ -4,7 +4,7 @@ import { API_KEYS_INVALIDATION_CHANNEL } from "@billing/contracts";
 
 export type ApiKeyInvalidationPayload =
   | { scope: "product_api_key"; keyHash?: string; productId?: string }
-  | { scope: "pat"; keyId?: string; keyHash?: string; accountId?: string };
+  | { scope: "account"; accountId: string };
 
 @Injectable()
 export class ApiKeyInvalidationPublisher implements OnModuleDestroy {

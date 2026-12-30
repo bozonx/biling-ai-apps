@@ -19,15 +19,11 @@ import { WalletService } from "../../apps/api/src/wallet.js";
 import { BillingController } from "../../apps/api/src/billing-controller.js";
 import { IdentityResolverService } from "../../apps/api/src/identity-resolver.js";
 import { InternalServiceAuth } from "../../apps/api/src/internal-auth.js";
-import {
-  InternalController,
-  PAT_RESOLVER,
-  type PatResolver,
-} from "../../apps/api/src/internal-controller.js";
+import { InternalController } from "../../apps/api/src/internal-controller.js";
 import { OidcJwtVerifier } from "../../apps/api/src/oidc.js";
 import { handleDeepgramLiveUpgrade } from "../../apps/gateway/src/stt-deepgram.js";
 
-test("gateway enforces three-mode auth (User JWT, PAT, S2S), ignores spoofed accountId, and supports ws-ticket", async () => {
+test("gateway enforces two-mode auth (User JWT, S2S), ignores spoofed accountId, and supports ws-ticket", async () => {
   if (nock.isActive()) nock.restore();
 
   const [postgres, redis] = await Promise.all([
@@ -46,18 +42,6 @@ test("gateway enforces three-mode auth (User JWT, PAT, S2S), ignores spoofed acc
   let mockDgWss: WebSocketServer | undefined;
   let api: NestFastifyApplication | undefined;
   let gateway: NestFastifyApplication | undefined;
-  let patMap = new Map<
-    string,
-    {
-      keyId: string;
-      accountId: string;
-      identityId: string;
-      status: "active" | "suspended" | "deleted";
-      productId: string;
-      productCode: string;
-      scopes: string[];
-    }
-  >();
 
   try {
     jwksServer = createServer((req, res) => {
@@ -92,10 +76,6 @@ test("gateway enforces three-mode auth (User JWT, PAT, S2S), ignores spoofed acc
 
     execFileSync("pnpm", ["db:deploy"], { env: process.env, stdio: "pipe" });
 
-    const testPatResolver: PatResolver = {
-      resolvePat: async (apiKey) => patMap.get(apiKey) ?? null,
-    };
-
     @Module({
       providers: [
         Database,
@@ -103,7 +83,6 @@ test("gateway enforces three-mode auth (User JWT, PAT, S2S), ignores spoofed acc
         OidcJwtVerifier,
         IdentityResolverService,
         InternalServiceAuth,
-        { provide: PAT_RESOLVER, useValue: testPatResolver },
       ],
       controllers: [BillingController, InternalController],
     })
@@ -139,13 +118,6 @@ test("gateway enforces three-mode auth (User JWT, PAT, S2S), ignores spoofed acc
       data: {
         ownerIdentityId: victimIdentity.id,
         personalOwnerId: victimIdentity.id,
-      },
-    });
-    const patIdentity = await db.identity.create({ data: {} });
-    const patAccount = await db.billingAccount.create({
-      data: {
-        ownerIdentityId: patIdentity.id,
-        personalOwnerId: patIdentity.id,
       },
     });
 
@@ -238,7 +210,7 @@ test("gateway enforces three-mode auth (User JWT, PAT, S2S), ignores spoofed acc
       ],
     });
 
-    // Resolve JWT user lazily via API and grant credits to all three accounts
+    // Resolve JWT user lazily via API and grant credits to both accounts
     const jwtResolved = await api.get(IdentityResolverService).resolveOrCreate({
       issuer,
       subject: "jwt-user-1",
@@ -246,33 +218,13 @@ test("gateway enforces three-mode auth (User JWT, PAT, S2S), ignores spoofed acc
       emailVerified: true,
       productId: product.id,
     });
-    for (const accId of [
-      jwtResolved.accountId,
-      patAccount.id,
-      victimAccount.id,
-    ]) {
+    for (const accId of [jwtResolved.accountId, victimAccount.id]) {
       await wallets.grant(product.id, `seed-${accId}`, {
         accountId: accId,
         amountMilli: "100000",
         creditRateVersionId: rate.id,
       });
     }
-
-    const patKey = formatPrefixedApiKey("pat", "PatIntegrationSecret12345");
-    patMap = new Map([
-      [
-        patKey,
-        {
-          keyId: "pat-key-1",
-          accountId: patAccount.id,
-          identityId: patIdentity.id,
-          status: "active",
-          productId: product.id,
-          productCode: product.code,
-          scopes: ["ai:invoke"],
-        },
-      ],
-    ]);
 
     const { AppModule, GatewayService } =
       await import("../../apps/gateway/src/module.js");
@@ -393,32 +345,6 @@ test("gateway enforces three-mode auth (User JWT, PAT, S2S), ignores spoofed acc
     });
     expect(jwtSttRes.status).toBe(200);
 
-    // 2. Mode B (PAT) LLM & STT ignore spoofed x-billing-account-id
-    const patLlmRes = await fetch(`${gwUrl}/api/v1/chat/completions`, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${patKey}`,
-        "x-billing-account-id": victimAccount.id,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "openai/gpt-4o-mini",
-        messages: [{ role: "user", content: "hi" }],
-      }),
-    });
-    expect(patLlmRes.status).toBe(200);
-
-    const patSttRes = await fetch(`${gwUrl}/api/v1/stt/deepgram/v1/listen`, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${patKey}`,
-        "x-billing-account-id": victimAccount.id,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ url: "https://example.com/a.mp3" }),
-    });
-    expect(patSttRes.status).toBe(200);
-
     const flushAll = async () => {
       for (let i = 0; i < 20; i += 1) {
         await gwService.outbox.flush();
@@ -430,16 +356,13 @@ test("gateway enforces three-mode auth (User JWT, PAT, S2S), ignores spoofed acc
       }
     };
 
-    // Flush outbox and assert victimAccount was untouched while JWT & PAT accounts were charged
+    // Flush outbox and assert victimAccount was untouched while JWT account was charged
     await flushAll();
     expect(
       (await wallets.balance(victimAccount.id, product.id)).balanceMilli,
     ).toBe(100000n);
     expect(
       (await wallets.balance(jwtResolved.accountId, product.id)).balanceMilli,
-    ).toBeLessThan(100000n);
-    expect(
-      (await wallets.balance(patAccount.id, product.id)).balanceMilli,
     ).toBeLessThan(100000n);
 
     // 3. Mode C (S2S ProductApiKey) still charges x-billing-account-id

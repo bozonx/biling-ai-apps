@@ -606,3 +606,5 @@ export {
   type ApiKeyKind,
   type GatewayTokenKind,
 } from "./api-keys.js";
+
+export { parseOidcProductClients } from "./oidc.js";

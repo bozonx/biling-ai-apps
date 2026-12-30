@@ -52,10 +52,9 @@ export class GatewayController {
 
   private async authenticate(
     auth: string | undefined,
-    productCodeHeader?: string,
   ): Promise<GatewayAuthContext> {
     const token = this.extractBearerToken(auth);
-    return this.service.auth.authenticate(token, { productCodeHeader });
+    return this.service.auth.authenticate(token);
   }
 
   private parseByokMode(raw: string | undefined): ByokMode | undefined {
@@ -87,10 +86,9 @@ export class GatewayController {
   async createWsTicket(
     @Headers("authorization") auth: string | undefined,
     @Headers("x-billing-account-id") accountIdHeader: string | undefined,
-    @Headers("x-billing-product-code") productCodeHeader: string | undefined,
     @Body() body: unknown,
   ) {
-    const authContext = await this.authenticate(auth, productCodeHeader);
+    const authContext = await this.authenticate(auth);
     const parsed = wsTicketRequestSchema.safeParse(body);
     if (!parsed.success) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
@@ -109,10 +107,9 @@ export class GatewayController {
   @Get("models")
   async models(
     @Headers("authorization") auth: string | undefined,
-    @Headers("x-billing-product-code") productCodeHeader: string | undefined,
     @Query("kind") kindRaw: string | undefined,
   ) {
-    const authContext = await this.authenticate(auth, productCodeHeader);
+    const authContext = await this.authenticate(auth);
     let kindFilter: "llm" | "stt" | "all" = "llm";
     if (kindRaw !== undefined && kindRaw.trim() !== "") {
       const parsed = z
@@ -133,7 +130,6 @@ export class GatewayController {
     @Headers("idempotency-key") idempotencyKey: string | undefined,
     @Headers("x-billing-account-id") accountId: string | undefined,
     @Headers("x-billing-feature-id") featureId: string | undefined,
-    @Headers("x-billing-product-code") productCodeHeader: string | undefined,
     @Headers("x-billing-byok-mode") byokModeRaw: string | undefined,
     @Headers("x-byok-api-key") byokApiKey: string | undefined,
     @Headers("content-type") contentType: string | undefined,
@@ -141,9 +137,7 @@ export class GatewayController {
     @Body() body: unknown,
   ) {
     const token = extractDeepgramApiKey(auth);
-    const authContext = await this.service.auth.authenticate(token, {
-      productCodeHeader,
-    });
+    const authContext = await this.service.auth.authenticate(token);
     if (
       idempotencyKey !== undefined &&
       !/^[a-zA-Z0-9_-]{1,120}$/.test(idempotencyKey)
@@ -171,14 +165,13 @@ export class GatewayController {
     @Headers("idempotency-key") idempotencyKey: string | undefined,
     @Headers("x-billing-account-id") accountId: string | undefined,
     @Headers("x-billing-feature-id") featureId: string | undefined,
-    @Headers("x-billing-product-code") productCodeHeader: string | undefined,
     @Headers("x-billing-byok-mode") byokModeRaw: string | undefined,
     @Headers("x-byok-api-key") byokApiKey: string | undefined,
     @Body() body: unknown,
     @Req() req: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
-    const authContext = await this.authenticate(auth, productCodeHeader);
+    const authContext = await this.authenticate(auth);
     const parsed = openAiChatRequestSchema.safeParse(body);
     if (!parsed.success)
       throw new BadRequestException({ code: "INVALID_REQUEST" });
@@ -212,12 +205,11 @@ export class GatewayController {
   async generate(
     @Headers("authorization") auth: string | undefined,
     @Headers("idempotency-key") key: string | undefined,
-    @Headers("x-billing-product-code") productCodeHeader: string | undefined,
     @Headers("x-billing-byok-mode") byokModeRaw: string | undefined,
     @Headers("x-byok-api-key") byokApiKey: string | undefined,
     @Body() body: unknown,
   ) {
-    const authContext = await this.authenticate(auth, productCodeHeader);
+    const authContext = await this.authenticate(auth);
     const parsed = z
       .object({
         accountId: z.uuid(),

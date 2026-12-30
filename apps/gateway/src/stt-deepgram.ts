@@ -503,9 +503,7 @@ export async function handleDeepgramLiveUpgrade(
       const token = extractDeepgramApiKey(
         headerValue(req.headers, "authorization"),
       );
-      authContext = await service.auth.authenticate(token, {
-        productCodeHeader: headerValue(req.headers, "x-billing-product-code"),
-      });
+      authContext = await service.auth.authenticate(token);
     }
     const headerAccountId = headerValue(req.headers, "x-billing-account-id");
     const headerFeatureId = headerValue(req.headers, "x-billing-feature-id");

@@ -25,8 +25,15 @@ export default defineEventHandler(async (event) => {
       ? "admin"
       : "user";
 
+  const incomingAuth = getHeader(event, "authorization");
+  const allowDevAdminHeader =
+    runtimeConfig.devAccountEnabled === true &&
+    realm === "admin" &&
+    incomingAuth === "Bearer dev-admin";
+
   const headers: Record<string, string | undefined> = {
     cookie: undefined,
+    authorization: allowDevAdminHeader ? incomingAuth : undefined,
   };
 
   if (hasSessionCookie(event, realm)) {

@@ -2,6 +2,7 @@ import "dotenv/config";
 import { createHash } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../apps/api/src/generated/prisma/client.js";
+import { formatPrefixedApiKey } from "@billing/contracts";
 
 // Fixed IDs for the real TyCo product (see .env.example).
 const TYCO_PRODUCT_ID = "0193a000-0000-7000-8000-000000000001";
@@ -72,8 +73,14 @@ const USAGE_IDS = [
 ] as const;
 
 const INITIAL_GRANT_MILLI = 1_000_000n; // 1000 credits
-const TYCO_DEV_BILLING_API_KEY = "tyco_dev_billing_key_local";
-const DEMO_DEV_BILLING_API_KEY = "demo_dev_billing_key_local";
+const TYCO_DEV_BILLING_API_KEY = formatPrefixedApiKey(
+  "product",
+  "tyco_dev_billing_key_local",
+);
+const DEMO_DEV_BILLING_API_KEY = formatPrefixedApiKey(
+  "product",
+  "demo_dev_billing_key_local",
+);
 const EFFECTIVE_FROM = new Date("2026-01-01T00:00:00Z");
 const PER_MILLION = 1_000_000n;
 

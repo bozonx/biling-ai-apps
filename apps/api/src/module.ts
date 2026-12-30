@@ -1,6 +1,6 @@
 import { StaffAccess } from "./staff.js";
 import { AdminController } from "./admin-controller.js";
-import { DevAccountController } from "./dev-account.js";
+import { MeController } from "./me-controller.js";
 import { Database } from "./database.js";
 import { WalletService } from "./wallet.js";
 import { ProviderCredentialsService } from "./provider-credentials.js";
@@ -39,7 +39,7 @@ export class HealthController {
     EstimateController,
     BillingController,
     InternalController,
-    DevAccountController,
+    MeController,
   ],
 })
 export class AppModule {}

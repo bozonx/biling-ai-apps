@@ -283,10 +283,12 @@ export async function logoutOidcSession(
   const sessionId = readSessionIdFromCookie(event, realm, secret);
 
   let idToken: string | undefined;
+  let refreshToken: string | undefined;
   if (sessionId) {
     try {
       const existing = await readBffSession(store, realm, sessionId);
       idToken = existing?.idToken;
+      refreshToken = existing?.refreshToken;
     } catch {
       // Proceed to delete cookie even if Redis read fails.
     }
@@ -305,6 +307,15 @@ export async function logoutOidcSession(
 
   try {
     const oidcConfig = await getOidcConfiguration(cfg);
+    if (refreshToken && oidcConfig.serverMetadata().revocation_endpoint) {
+      try {
+        await oidc.tokenRevocation(oidcConfig, refreshToken, {
+          token_type_hint: "refresh_token",
+        });
+      } catch {
+        // Best-effort revocation; local logout and end_session must still proceed.
+      }
+    }
     if (!oidcConfig.serverMetadata().end_session_endpoint) {
       return null;
     }

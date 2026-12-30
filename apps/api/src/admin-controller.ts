@@ -20,6 +20,7 @@ import { z } from "zod";
 import {
   aiModelKindSchema,
   aiModelStatusSchema,
+  formatPrefixedApiKey,
   productApiKeyScopeSchema,
   productWebhookEventSchema,
   providerCredentialConfigSchema,
@@ -1144,61 +1145,61 @@ export class AdminController {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
     const input = parsed.data;
-    return json(
-      await this.db.$transaction(async (tx) => {
-        const existing = await tx.billingAccount.findUnique({
-          where: { id: accountId },
-          include: { owner: true },
+    const result = await this.db.$transaction(async (tx) => {
+      const existing = await tx.billingAccount.findUnique({
+        where: { id: accountId },
+        include: { owner: true },
+      });
+      if (!existing) {
+        throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND" });
+      }
+      if (existing.status === "deleted") {
+        throw new ConflictException({ code: "ACCOUNT_DELETED" });
+      }
+      const updated = await tx.billingAccount.update({
+        where: { id: accountId },
+        data: {
+          ...(input.status !== undefined ? { status: input.status } : {}),
+          ...(input.reviewFlag !== undefined
+            ? { reviewFlag: input.reviewFlag }
+            : {}),
+          ...(input.email !== undefined ? { email: input.email || null } : {}),
+          ...(input.country !== undefined
+            ? { country: input.country || null }
+            : {}),
+          ...(input.locale !== undefined ? { locale: input.locale } : {}),
+        },
+      });
+      if (input.displayName !== undefined && existing.ownerIdentityId) {
+        await tx.identity.update({
+          where: { id: existing.ownerIdentityId },
+          data: { displayName: input.displayName || null },
         });
-        if (!existing) {
-          throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND" });
-        }
-        if (existing.status === "deleted") {
-          throw new ConflictException({ code: "ACCOUNT_DELETED" });
-        }
-        const updated = await tx.billingAccount.update({
-          where: { id: accountId },
-          data: {
-            ...(input.status !== undefined ? { status: input.status } : {}),
-            ...(input.reviewFlag !== undefined
-              ? { reviewFlag: input.reviewFlag }
-              : {}),
-            ...(input.email !== undefined
-              ? { email: input.email || null }
-              : {}),
-            ...(input.country !== undefined
-              ? { country: input.country || null }
-              : {}),
-            ...(input.locale !== undefined ? { locale: input.locale } : {}),
+      }
+      await tx.adminAuditLog.create({
+        data: {
+          actorIdentityId,
+          action: "account.update",
+          targetType: "BillingAccount",
+          targetId: accountId,
+          before: {
+            status: existing.status,
+            reviewFlag: existing.reviewFlag,
+            locale: existing.locale,
           },
-        });
-        if (input.displayName !== undefined && existing.ownerIdentityId) {
-          await tx.identity.update({
-            where: { id: existing.ownerIdentityId },
-            data: { displayName: input.displayName || null },
-          });
-        }
-        await tx.adminAuditLog.create({
-          data: {
-            actorIdentityId,
-            action: "account.update",
-            targetType: "BillingAccount",
-            targetId: accountId,
-            before: {
-              status: existing.status,
-              reviewFlag: existing.reviewFlag,
-              locale: existing.locale,
-            },
-            after: {
-              status: updated.status,
-              reviewFlag: updated.reviewFlag,
-              locale: updated.locale,
-            },
+          after: {
+            status: updated.status,
+            reviewFlag: updated.reviewFlag,
+            locale: updated.locale,
           },
-        });
-        return updated;
-      }),
-    );
+        },
+      });
+      return { updated, statusChanged: existing.status !== updated.status };
+    });
+    if (result.statusChanged) {
+      await this.apiKeyInvalidation?.publish({ scope: "account", accountId });
+    }
+    return json(result.updated);
   }
 
   @Post("accounts/:id/delete")
@@ -1210,56 +1211,58 @@ export class AdminController {
     if (!id.safeParse(accountId).success) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
-    return json(
-      await this.db.$transaction(async (tx) => {
-        const existing = await tx.billingAccount.findUnique({
-          where: { id: accountId },
+    const result = await this.db.$transaction(async (tx) => {
+      const existing = await tx.billingAccount.findUnique({
+        where: { id: accountId },
+      });
+      if (!existing) {
+        throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND" });
+      }
+      if (existing.status === "deleted") {
+        return { updated: existing, deletedNow: false };
+      }
+      const now = new Date();
+      const updated = await tx.billingAccount.update({
+        where: { id: accountId },
+        data: {
+          status: "deleted",
+          email: null,
+          country: null,
+          reviewFlag: false,
+        },
+      });
+      if (existing.ownerIdentityId && existing.kind === "personal") {
+        await tx.identityBinding.updateMany({
+          where: { identityId: existing.ownerIdentityId, deletedAt: null },
+          data: { issuer: null, subject: null, deletedAt: now },
         });
-        if (!existing) {
-          throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND" });
-        }
-        if (existing.status === "deleted") {
-          return existing;
-        }
-        const now = new Date();
-        const updated = await tx.billingAccount.update({
-          where: { id: accountId },
-          data: {
-            status: "deleted",
-            email: null,
-            country: null,
-            reviewFlag: false,
-          },
+        await tx.identity.update({
+          where: { id: existing.ownerIdentityId },
+          data: { displayName: null, deletedAt: now },
         });
-        if (existing.ownerIdentityId && existing.kind === "personal") {
-          await tx.identityBinding.updateMany({
-            where: { identityId: existing.ownerIdentityId, deletedAt: null },
-            data: { issuer: null, subject: null, deletedAt: now },
-          });
-          await tx.identity.update({
-            where: { id: existing.ownerIdentityId },
-            data: { displayName: null, deletedAt: now },
-          });
-        }
-        await tx.mailOutbox.deleteMany({ where: { accountId } });
-        await tx.accountProviderCredential.deleteMany({ where: { accountId } });
-        await tx.billingWebhookEvent.updateMany({
-          where: { accountId },
-          data: { payload: Prisma.DbNull, payloadPurgedAt: now },
-        });
-        await tx.adminAuditLog.create({
-          data: {
-            actorIdentityId,
-            action: "account.delete",
-            targetType: "BillingAccount",
-            targetId: accountId,
-            before: { status: existing.status },
-            after: { status: "deleted" },
-          },
-        });
-        return updated;
-      }),
-    );
+      }
+      await tx.mailOutbox.deleteMany({ where: { accountId } });
+      await tx.accountProviderCredential.deleteMany({ where: { accountId } });
+      await tx.billingWebhookEvent.updateMany({
+        where: { accountId },
+        data: { payload: Prisma.DbNull, payloadPurgedAt: now },
+      });
+      await tx.adminAuditLog.create({
+        data: {
+          actorIdentityId,
+          action: "account.delete",
+          targetType: "BillingAccount",
+          targetId: accountId,
+          before: { status: existing.status },
+          after: { status: "deleted" },
+        },
+      });
+      return { updated, deletedNow: true };
+    });
+    if (result.deletedNow) {
+      await this.apiKeyInvalidation?.publish({ scope: "account", accountId });
+    }
+    return json(result.updated);
   }
 
   @Post("accounts/:id/plan-grants")
@@ -2586,14 +2589,17 @@ export class AdminController {
           });
           break;
         case "key": {
-          secret = `bill_${randomBytes(32).toString("base64url")}`;
+          secret = formatPrefixedApiKey(
+            "product",
+            randomBytes(32).toString("base64url"),
+          );
           result = await tx.productApiKey.create({
             data: {
               productId: input.productId,
               name: input.name,
               scopes: Array.from(new Set(input.scopes)),
               expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
-              prefix: secret.slice(0, 12),
+              prefix: secret.slice(0, 16),
               keyHash: createHash("sha256").update(secret).digest("hex"),
             },
           });

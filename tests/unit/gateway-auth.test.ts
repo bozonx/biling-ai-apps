@@ -7,7 +7,6 @@ import {
   formatPrefixedApiKey,
   verifyPrefixedApiKeyFormat,
 } from "../../packages/contracts/src/index.js";
-import { BillingHttpError } from "../../packages/client/src/index.js";
 import { InternalBillingClient } from "../../apps/gateway/src/internal-client.js";
 import {
   WS_TICKET_TTL_SEC,
@@ -50,58 +49,47 @@ function createInMemoryTicketStore(): WsTicketStore & {
 }
 
 describe("API key prefix and CRC32 classification", () => {
-  test("formats and verifies bill_prod_, bill_pat_, and bill_adm_ keys", () => {
+  test("formats and verifies bill_prod_ and bill_adm_ keys", () => {
     const prod = formatPrefixedApiKey("product", SECRET_A);
-    const pat = formatPrefixedApiKey("pat", SECRET_A);
     const staff = formatPrefixedApiKey("staff", SECRET_A);
 
     expect(prod.startsWith("bill_prod_")).toBe(true);
-    expect(pat.startsWith("bill_pat_")).toBe(true);
     expect(staff.startsWith("bill_adm_")).toBe(true);
 
     expect(verifyPrefixedApiKeyFormat(prod, "product")).toEqual({
       valid: true,
       kind: "product",
     });
-    expect(verifyPrefixedApiKeyFormat(pat, "pat")).toEqual({
-      valid: true,
-      kind: "pat",
-    });
     expect(verifyPrefixedApiKeyFormat(staff, "staff")).toEqual({
       valid: true,
       kind: "staff",
     });
-    expect(verifyPrefixedApiKeyFormat(pat, "product")).toEqual({
+    expect(verifyPrefixedApiKeyFormat(staff, "product")).toEqual({
       valid: false,
     });
 
     // Tampered checksum
-    const tampered = `${pat.slice(0, -1)}${pat.endsWith("0") ? "1" : "0"}`;
-    expect(verifyPrefixedApiKeyFormat(tampered, "pat")).toEqual({
+    const tampered = `${prod.slice(0, -1)}${prod.endsWith("0") ? "1" : "0"}`;
+    expect(verifyPrefixedApiKeyFormat(tampered, "product")).toEqual({
       valid: false,
     });
-    expect(computeCrc32Hex("bill_pat_test")).toMatch(/^[0-9a-f]{8}$/);
+    expect(computeCrc32Hex("bill_prod_test")).toMatch(/^[0-9a-f]{8}$/);
   });
 
   test("classifies gateway tokens deterministically", () => {
-    const pat = formatPrefixedApiKey("pat", SECRET_A);
     const prod = formatPrefixedApiKey("product", SECRET_A);
     const staff = formatPrefixedApiKey("staff", SECRET_A);
 
     expect(classifyGatewayToken("aaa.bbb.ccc")).toBe("jwt");
-    expect(classifyGatewayToken(pat)).toBe("pat");
     expect(classifyGatewayToken(prod)).toBe("product");
     expect(classifyGatewayToken(staff)).toBe("invalid");
-    expect(classifyGatewayToken("bill_pat_badchecksum00000000")).toBe(
-      "invalid",
-    );
     expect(classifyGatewayToken("bill_prod_badchecksum00000000")).toBe(
       "invalid",
     );
     expect(classifyGatewayToken("bill_unknown_1234567890123456")).toBe(
       "invalid",
     );
-    expect(classifyGatewayToken("legacy-s2s-product-key")).toBe("product");
+    expect(classifyGatewayToken("legacy-s2s-product-key")).toBe("invalid");
     expect(classifyGatewayToken("a b")).toBe("invalid");
   });
 });
@@ -165,9 +153,6 @@ describe("GatewayAuthService", () => {
           status,
           emailVerified: true,
         };
-      },
-      resolvePat: async () => {
-        throw new Error("should not be called");
       },
       resolveProductApiKey: async () => {
         throw new Error("should not be called");
@@ -252,9 +237,6 @@ describe("GatewayAuthService", () => {
         status: "active" as const,
         emailVerified,
       }),
-      resolvePat: async () => {
-        throw new Error("unexpected");
-      },
       resolveProductApiKey: async () => {
         throw new Error("unexpected");
       },
@@ -284,49 +266,17 @@ describe("GatewayAuthService", () => {
     expect(ctx.accountId).toBe(ACCOUNT_ID);
   });
 
-  test("Mode B: authenticates bound and cross-product PAT and enforces scope", async () => {
-    const boundPat = formatPrefixedApiKey("pat", "BoundSecret1234567890");
-    const crossPat = formatPrefixedApiKey("pat", "CrossSecret1234567890");
-    const noScopePat = formatPrefixedApiKey("pat", "NoScopeSecret12345678");
-
+  test("evicts identityCache on scope:account Pub/Sub invalidation", async () => {
+    let calls = 0;
     const auth = new GatewayAuthService({
       resolveIdentity: async () => {
-        throw new Error("should not be called");
-      },
-      resolvePat: async (key) => {
-        if (key === boundPat) {
-          return {
-            keyId: "pat-1",
-            accountId: ACCOUNT_ID,
-            identityId: IDENTITY_ID,
-            status: "active",
-            productId: PRODUCT_ID,
-            productCode: "tyco",
-            scopes: ["ai:invoke"],
-          };
-        }
-        if (key === crossPat) {
-          return {
-            keyId: "pat-2",
-            accountId: ACCOUNT_ID,
-            identityId: IDENTITY_ID,
-            status: "active",
-            allowedProductCodes: ["tyco"],
-            scopes: ["ai:invoke"],
-          };
-        }
-        if (key === noScopePat) {
-          return {
-            keyId: "pat-3",
-            accountId: ACCOUNT_ID,
-            identityId: IDENTITY_ID,
-            status: "active",
-            productId: PRODUCT_ID,
-            productCode: "tyco",
-            scopes: ["wallet:read"],
-          };
-        }
-        throw new BillingHttpError(401, "INVALID_API_KEY");
+        calls += 1;
+        return {
+          identityId: IDENTITY_ID,
+          accountId: ACCOUNT_ID,
+          status: calls === 1 ? "active" : "suspended",
+          emailVerified: true,
+        };
       },
       resolveProductApiKey: async () => {
         throw new Error("should not be called");
@@ -339,45 +289,32 @@ describe("GatewayAuthService", () => {
       }),
     });
 
-    // Bound PAT
-    const boundCtx = await auth.authenticate(boundPat);
-    expect(boundCtx).toEqual({
-      mode: "pat",
-      productId: PRODUCT_ID,
-      productCode: "tyco",
-      accountId: ACCOUNT_ID,
-      actorId: IDENTITY_ID,
-      principalKey: "pat:pat-1",
-    });
+    const jwt = await new SignJWT({ azp: "tyco-desktop" })
+      .setProtectedHeader({ alg: "RS256", kid: "test-kid" })
+      .setIssuer(issuer)
+      .setAudience("billing-api")
+      .setSubject("invalidate-user")
+      .setIssuedAt()
+      .setExpirationTime("1h")
+      .sign(privateKey);
 
-    // Cross-product PAT requires allowed product header
-    await expect(auth.authenticate(crossPat)).rejects.toMatchObject({
-      response: { code: "PRODUCT_NOT_ALLOWED" },
-    });
-    const crossCtx = await auth.authenticate(crossPat, {
-      productCodeHeader: "tyco",
-    });
-    expect(crossCtx.productId).toBe(PRODUCT_ID);
+    expect((await auth.authenticate(jwt)).mode).toBe("user_jwt");
+    expect(calls).toBe(1);
 
-    // Missing ai:invoke scope
-    await expect(auth.authenticate(noScopePat)).rejects.toMatchObject({
-      response: { code: "INSUFFICIENT_SCOPE" },
+    auth.handleInvalidationMessage(
+      JSON.stringify({ scope: "account", accountId: ACCOUNT_ID }),
+    );
+    await expect(auth.authenticate(jwt)).rejects.toMatchObject({
+      response: { code: "ACCOUNT_SUSPENDED" },
     });
-
-    // Bad CRC32 fails without calling resolvePat
-    await expect(
-      auth.authenticate("bill_pat_AbCdEfGhIjKlMnOpQrStUvWx00000000"),
-    ).rejects.toMatchObject({ response: { code: "INVALID_API_KEY" } });
+    expect(calls).toBe(2);
   });
 
-  test("Mode C: caches S2S ProductApiKey and invalidates via Pub/Sub message", async () => {
+  test("Mode B: caches S2S ProductApiKey and invalidates via Pub/Sub message", async () => {
     let calls = 0;
     const prodKey = formatPrefixedApiKey("product", "ProdSecret123456789012");
     const auth = new GatewayAuthService({
       resolveIdentity: async () => {
-        throw new Error("should not be called");
-      },
-      resolvePat: async () => {
         throw new Error("should not be called");
       },
       resolveProductApiKey: async () => {

@@ -409,9 +409,7 @@ export async function handleGeminiLiveUpgrade(
       authContext = await service.wsTickets.consume(ticket, "live");
     } else {
       const token = extractGoogleLiveApiKey(req.headers);
-      authContext = await service.auth.authenticate(token, {
-        productCodeHeader: headerValue(req.headers, "x-billing-product-code"),
-      });
+      authContext = await service.auth.authenticate(token);
     }
     accountId = service.resolveAccountId(
       authContext,

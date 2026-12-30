@@ -3,6 +3,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Headers,
   Inject,
@@ -38,7 +39,7 @@ import {
 import { IdentityResolverService } from "./identity-resolver.js";
 
 @Controller("me")
-export class DevAccountController {
+export class MeController {
   private readonly oidc: OidcJwtVerifier;
   private readonly identityResolver: IdentityResolverService;
   private readonly catalogService: CatalogService;
@@ -122,7 +123,9 @@ export class DevAccountController {
   private async context(
     authorization?: string,
     productIdQuery?: string,
+    options?: { allowSuspended?: boolean },
   ): Promise<{ accountId: string; productId: string }> {
+    const allowSuspended = options?.allowSuspended === true;
     if (authorization !== undefined) {
       if (!authorization.startsWith("Bearer ")) {
         throw new UnauthorizedException({ code: "AUTH_REQUIRED" });
@@ -151,8 +154,11 @@ export class DevAccountController {
         accessToken: token,
         oidcConfig,
         productId,
-        requireActive: true,
+        requireActive: !allowSuspended,
       });
+      if (allowSuspended && resolved.status === "deleted") {
+        throw new ForbiddenException({ code: "ACCOUNT_DELETED" });
+      }
       return { accountId: resolved.accountId, productId };
     }
 
@@ -183,7 +189,9 @@ export class DevAccountController {
     @Headers("authorization") auth?: string,
     @Query("productId") productIdQuery?: string,
   ) {
-    const { accountId, productId } = await this.context(auth, productIdQuery);
+    const { accountId, productId } = await this.context(auth, productIdQuery, {
+      allowSuspended: true,
+    });
     const acc = await this.db.billingAccount.findUnique({
       where: { id: accountId },
       include: {

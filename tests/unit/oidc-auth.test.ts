@@ -7,7 +7,7 @@ import {
   parseOidcProductClients,
 } from "../../apps/api/src/oidc.js";
 import { IdentityResolverService } from "../../apps/api/src/identity-resolver.js";
-import { DevAccountController } from "../../apps/api/src/dev-account.js";
+import { MeController } from "../../apps/api/src/me-controller.js";
 import { InternalServiceAuth } from "../../apps/api/src/internal-auth.js";
 import { InternalController } from "../../apps/api/src/internal-controller.js";
 import type { Database } from "../../apps/api/src/database.js";
@@ -526,8 +526,8 @@ describe("IdentityResolverService", () => {
   });
 });
 
-describe("DevAccountController (/api/v1/me) with Bearer JWT", () => {
-  test("authenticates via Bearer JWT even in production, rejects invalid/missing tokens, and blocks suspended accounts", async () => {
+describe("MeController (/api/v1/me) with Bearer JWT", () => {
+  test("authenticates via Bearer JWT even in production, allows suspended on GET /me, and blocks suspended mutations and deleted accounts", async () => {
     const stub = await startOidcStubServer();
     const prev = { ...process.env };
     try {
@@ -562,10 +562,14 @@ describe("DevAccountController (/api/v1/me) with Bearer JWT", () => {
       } as unknown as Database;
 
       const resolver = {
-        resolveOrCreate: async () => {
-          if (accountStatus === "suspended") {
+        resolveOrCreate: async (input: { requireActive?: boolean }) => {
+          if (input.requireActive !== false && accountStatus === "suspended") {
             const { ForbiddenException } = await import("@nestjs/common");
             throw new ForbiddenException({ code: "ACCOUNT_SUSPENDED" });
+          }
+          if (input.requireActive !== false && accountStatus === "deleted") {
+            const { ForbiddenException } = await import("@nestjs/common");
+            throw new ForbiddenException({ code: "ACCOUNT_DELETED" });
           }
           return {
             identityId: "019a85e0-3333-7333-8333-333333333333",
@@ -578,7 +582,7 @@ describe("DevAccountController (/api/v1/me) with Bearer JWT", () => {
         },
       } as unknown as IdentityResolverService;
 
-      const controller = new DevAccountController(
+      const controller = new MeController(
         db,
         {} as WalletService,
         undefined,
@@ -614,10 +618,20 @@ describe("DevAccountController (/api/v1/me) with Bearer JWT", () => {
       expect(res.productId).toBe(productId);
       expect(res.email).toBe("jwt@example.com");
 
-      // Suspended account -> 403
+      // Suspended account -> GET /me returns 200 with status: "suspended"
       accountStatus = "suspended";
+      const suspendedRes = await controller.account(`Bearer ${token}`);
+      expect(suspendedRes.status).toBe("suspended");
+
+      // Suspended account -> mutations still return 403 ACCOUNT_SUSPENDED
+      await expect(
+        controller.updateProfile({ locale: "en-US" }, `Bearer ${token}`),
+      ).rejects.toMatchObject({ response: { code: "ACCOUNT_SUSPENDED" } });
+
+      // Deleted account -> GET /me returns 403 ACCOUNT_DELETED
+      accountStatus = "deleted";
       await expect(controller.account(`Bearer ${token}`)).rejects.toMatchObject(
-        { response: { code: "ACCOUNT_SUSPENDED" } },
+        { response: { code: "ACCOUNT_DELETED" } },
       );
     } finally {
       process.env = prev;

@@ -13,7 +13,6 @@ import type {
   InternalBillingClient,
   ProductByCode,
   ResolvedIdentity,
-  ResolvedPat,
   ResolvedProductApiKey,
 } from "./internal-client.js";
 
@@ -22,10 +21,10 @@ const DEFAULT_CACHE_TTL_MS = 45_000;
 
 export type ApiKeyInvalidationMessage =
   | { scope: "product_api_key"; keyHash?: string; productId?: string }
-  | { scope: "pat"; keyId?: string; keyHash?: string; accountId?: string };
+  | { scope: "account"; accountId: string };
 
 export interface GatewayAuthContext {
-  mode: "user_jwt" | "pat" | "s2s" | "ws_ticket";
+  mode: "user_jwt" | "s2s" | "ws_ticket";
   productId: string;
   productCode: string;
   accountId?: string;
@@ -90,23 +89,18 @@ export class GatewayAuthService {
   >(60 * 60 * 1000, 100);
   private readonly productByCodeCache: TtlCache<string, ProductByCode>;
   private readonly identityCache: TtlCache<string, ResolvedIdentity>;
-  private readonly patCache: TtlCache<string, ResolvedPat>;
   private readonly s2sKeyCache: TtlCache<string, ResolvedProductApiKey>;
 
   constructor(
     private readonly internalBilling: Pick<
       InternalBillingClient,
-      | "resolveIdentity"
-      | "resolvePat"
-      | "resolveProductApiKey"
-      | "productByCode"
+      "resolveIdentity" | "resolveProductApiKey" | "productByCode"
     >,
     private readonly redisConfig?: { host: string; port: number },
     private readonly ttlMs: number = DEFAULT_CACHE_TTL_MS,
   ) {
     this.productByCodeCache = new TtlCache(this.ttlMs, 1000);
     this.identityCache = new TtlCache(this.ttlMs, 5000);
-    this.patCache = new TtlCache(this.ttlMs, 5000);
     this.s2sKeyCache = new TtlCache(this.ttlMs, 5000);
   }
 
@@ -165,15 +159,9 @@ export class GatewayAuthService {
       }
       return;
     }
-    if (message.scope === "pat") {
-      if (message.keyHash) {
-        this.patCache.delete(message.keyHash);
-      }
-      if (message.keyId) {
-        this.patCache.deleteWhere((entry) => entry.keyId === message.keyId);
-      }
+    if (message.scope === "account") {
       if (message.accountId) {
-        this.patCache.deleteWhere(
+        this.identityCache.deleteWhere(
           (entry) => entry.accountId === message.accountId,
         );
       }
@@ -207,10 +195,7 @@ export class GatewayAuthService {
     return product;
   }
 
-  async authenticate(
-    token: string,
-    options?: { productCodeHeader?: string },
-  ): Promise<GatewayAuthContext> {
+  async authenticate(token: string): Promise<GatewayAuthContext> {
     const trimmed = token.trim();
     const kind = classifyGatewayToken(trimmed);
     if (kind === "invalid") {
@@ -219,9 +204,6 @@ export class GatewayAuthService {
 
     if (kind === "jwt") {
       return this.authenticateJwt(trimmed);
-    }
-    if (kind === "pat") {
-      return this.authenticatePat(trimmed, options?.productCodeHeader);
     }
     return this.authenticateS2sKey(trimmed);
   }
@@ -304,55 +286,6 @@ export class GatewayAuthService {
       accountId: identity.accountId,
       actorId: identity.identityId,
       principalKey: `jwt:${identity.identityId}`,
-    };
-  }
-
-  private async authenticatePat(
-    token: string,
-    productCodeHeader?: string,
-  ): Promise<GatewayAuthContext> {
-    const keyHash = sha256Hex(token);
-    let pat = this.patCache.get(keyHash);
-    if (!pat) {
-      pat = await this.internalBilling
-        .resolvePat(token, ["ai:invoke"])
-        .catch(mapBillingAuthError);
-      this.patCache.set(keyHash, pat);
-    }
-
-    if (pat.status !== "active") {
-      throw new ForbiddenException({ code: "ACCOUNT_SUSPENDED" });
-    }
-    if (!pat.scopes.includes("ai:invoke")) {
-      throw new ForbiddenException({ code: "INSUFFICIENT_SCOPE" });
-    }
-
-    let productId: string;
-    let productCode: string;
-    if (pat.productId && pat.productCode) {
-      productId = pat.productId;
-      productCode = pat.productCode;
-    } else {
-      const requestedCode = productCodeHeader?.trim();
-      if (
-        !requestedCode ||
-        !pat.allowedProductCodes ||
-        !pat.allowedProductCodes.includes(requestedCode)
-      ) {
-        throw new ForbiddenException({ code: "PRODUCT_NOT_ALLOWED" });
-      }
-      const product = await this.getActiveProductByCode(requestedCode);
-      productId = product.productId;
-      productCode = product.code;
-    }
-
-    return {
-      mode: "pat",
-      productId,
-      productCode,
-      accountId: pat.accountId,
-      actorId: pat.identityId,
-      principalKey: `pat:${pat.keyId}`,
     };
   }
 

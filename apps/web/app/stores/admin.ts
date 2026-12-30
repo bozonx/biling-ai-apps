@@ -2,26 +2,26 @@ import { errorMessageKey } from "~/utils/api-error";
 import { defineStore } from "pinia";
 import { EMPTY_SELECT_VALUE } from "~/utils/admin-field-config";
 
-const TOKEN_KEY = "billing.adminToken";
+const DEV_MODE_KEY = "billing.adminDevMode";
 
-function readStoredToken(): string {
+function readDevMode(): boolean {
   try {
-    return localStorage.getItem(TOKEN_KEY) ?? "";
+    return localStorage.getItem(DEV_MODE_KEY) === "1";
   } catch {
-    return "";
+    return false;
   }
 }
 
-function writeStoredToken(token: string | null) {
+function writeDevMode(enabled: boolean) {
   try {
-    if (token) localStorage.setItem(TOKEN_KEY, token);
-    else localStorage.removeItem(TOKEN_KEY);
+    if (enabled) localStorage.setItem(DEV_MODE_KEY, "1");
+    else localStorage.removeItem(DEV_MODE_KEY);
   } catch {
     // Storage may be unavailable (e.g. private browsing mode)
   }
 }
 
-export type AdminAuthMode = "oidc" | "token" | "dev";
+export type AdminAuthMode = "oidc" | "dev";
 
 interface AdminSessionResponse {
   authenticated: boolean;
@@ -35,12 +35,7 @@ export const useAdminStore = defineStore("admin", () => {
   const devEnabled = ref(config.public.devLoginEnabled === true);
   const oidcEnabled = ref(false);
 
-  const initialToken = readStoredToken();
-  const token = ref(initialToken);
-  const tokenInput = ref(initialToken);
-  const authMode = ref<AdminAuthMode | null>(
-    initialToken ? (initialToken === "dev-admin" ? "dev" : "token") : null,
-  );
+  const authMode = ref<AdminAuthMode | null>(null);
   const busy = ref(false);
   const error = ref("");
   const secret = ref("");
@@ -54,7 +49,7 @@ export const useAdminStore = defineStore("admin", () => {
   const resolved = ref(false);
 
   const hasCredential = computed(
-    () => authMode.value === "oidc" || Boolean(token.value),
+    () => authMode.value === "oidc" || authMode.value === "dev",
   );
 
   const isAuthenticated = computed(
@@ -62,8 +57,10 @@ export const useAdminStore = defineStore("admin", () => {
   );
 
   function authHeaders(): Record<string, string> {
-    if (authMode.value === "oidc" || !token.value) return {};
-    return { Authorization: `Bearer ${token.value}` };
+    if (authMode.value === "dev" && devEnabled.value) {
+      return { Authorization: "Bearer dev-admin" };
+    }
+    return {};
   }
 
   async function fetchSessionStatus(): Promise<AdminSessionResponse | null> {
@@ -151,15 +148,13 @@ export const useAdminStore = defineStore("admin", () => {
         }
       }
       catalog.value = cat;
-      if (authMode.value !== "oidc" && token.value) {
-        writeStoredToken(token.value);
+      if (authMode.value === "dev") {
+        writeDevMode(true);
       }
       return true;
     } catch {
       error.value = localeKey("admin.failed");
-      // Clear token on authorization failure
-      writeStoredToken(null);
-      token.value = "";
+      writeDevMode(false);
       authMode.value = null;
       catalog.value = {};
       staffMe.value = null;
@@ -184,33 +179,21 @@ export const useAdminStore = defineStore("admin", () => {
     }
   }
 
-  async function signInWithToken(inputVal?: string) {
-    const raw = inputVal !== undefined ? inputVal : tokenInput.value;
-    token.value = raw.trim();
-    if (!hasCredential.value) return false;
-    await clearOidcCookieQuietly();
-    authMode.value = token.value === "dev-admin" ? "dev" : "token";
-    return await load();
-  }
-
   async function signInDev() {
+    if (!devEnabled.value) return false;
     await clearOidcCookieQuietly();
-    token.value = "dev-admin";
-    tokenInput.value = "dev-admin";
     authMode.value = "dev";
     return await load();
   }
 
   async function disconnect() {
     const wasOidc = authMode.value === "oidc";
-    token.value = "";
-    tokenInput.value = "";
     authMode.value = null;
     secret.value = "";
     catalog.value = {};
     staffMe.value = null;
     error.value = "";
-    writeStoredToken(null);
+    writeDevMode(false);
     if (wasOidc) {
       try {
         const result = await $fetch<{ logoutUrl?: string | null }>(
@@ -759,16 +742,12 @@ export const useAdminStore = defineStore("admin", () => {
     }
     if (session?.authenticated) {
       authMode.value = "oidc";
-      token.value = "";
-      tokenInput.value = "";
+      writeDevMode(false);
       await load();
       return;
     }
-    const stored = readStoredToken();
-    if (stored) {
-      token.value = stored;
-      tokenInput.value = stored;
-      authMode.value = stored === "dev-admin" ? "dev" : "token";
+    if (devEnabled.value && readDevMode()) {
+      authMode.value = "dev";
       await load();
     } else {
       resolved.value = true;
@@ -776,8 +755,6 @@ export const useAdminStore = defineStore("admin", () => {
   }
 
   return {
-    token,
-    tokenInput,
     authMode,
     busy,
     error,
@@ -793,7 +770,6 @@ export const useAdminStore = defineStore("admin", () => {
     authHeaders,
     load,
     signInSso,
-    signInWithToken,
     signInDev,
     disconnect,
     signOut: disconnect,

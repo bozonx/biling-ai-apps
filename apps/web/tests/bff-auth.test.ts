@@ -200,9 +200,29 @@ describe("getValidAccessToken", () => {
     expect(saved?.refreshToken).toBe("refresh-initial");
   });
 
-  it("deletes session when refresh fails", async () => {
+  it("deletes session only on permanent invalid_grant errors and keeps it on transient failures", async () => {
     const store = createMemoryStore();
     const now = 1_700_000_000_000;
+    const transientSessionId = await createBffSession(store, {
+      realm: "admin",
+      accessToken: "expired-token",
+      refreshToken: "good-refresh",
+      expiresAt: now - 1000,
+      createdAt: now - 10_000,
+    });
+
+    const transientToken = await getValidAccessToken({
+      store,
+      realm: "admin",
+      sessionId: transientSessionId,
+      nowMs: now,
+      refreshFn: async () => {
+        throw new Error("ECONNRESET");
+      },
+    });
+    expect(transientToken).toBeNull();
+    expect(await readBffSession(store, "admin", transientSessionId)).not.toBeNull();
+
     const sessionId = await createBffSession(store, {
       realm: "admin",
       accessToken: "expired-token",
@@ -217,7 +237,9 @@ describe("getValidAccessToken", () => {
       sessionId,
       nowMs: now,
       refreshFn: async () => {
-        throw new Error("invalid_grant");
+        throw Object.assign(new Error("refresh rejected"), {
+          error: "invalid_grant",
+        });
       },
     });
 

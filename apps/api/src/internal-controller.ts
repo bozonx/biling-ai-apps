@@ -15,7 +15,6 @@ import {
 } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import {
-  API_KEY_PREFIXES,
   byokAuthorizeResponseSchema,
   byokUsageResponseSchema,
   gatewayCatalogSchema,
@@ -61,23 +60,6 @@ const resolveApiKeySchema = z
   })
   .strict();
 
-export interface ResolvedPatKey {
-  keyId: string;
-  accountId: string;
-  identityId: string;
-  status: "active" | "suspended" | "deleted";
-  productId?: string;
-  productCode?: string;
-  allowedProductCodes?: string[];
-  scopes: string[];
-}
-
-export interface PatResolver {
-  resolvePat(apiKey: string): Promise<ResolvedPatKey | null>;
-}
-
-export const PAT_RESOLVER = Symbol("PAT_RESOLVER");
-
 @Controller("internal")
 export class InternalController {
   constructor(
@@ -90,9 +72,6 @@ export class InternalController {
     @Optional()
     @Inject(ProviderCredentialsService)
     private readonly credentials?: ProviderCredentialsService,
-    @Optional()
-    @Inject(PAT_RESOLVER)
-    private readonly patResolver?: PatResolver,
   ) {}
 
   private requireCredentialsService(): ProviderCredentialsService {
@@ -154,33 +133,6 @@ export class InternalController {
     };
   }
 
-  @Post("pat/resolve")
-  async resolvePat(
-    @Headers("authorization") auth: string | undefined,
-    @Body() body: unknown,
-  ) {
-    this.internalAuth.authorize(auth);
-    const input = parse(resolveApiKeySchema, body);
-    if (!verifyPrefixedApiKeyFormat(input.apiKey, "pat").valid) {
-      throw new UnauthorizedException({ code: "INVALID_API_KEY" });
-    }
-    const resolved = (await this.patResolver?.resolvePat(input.apiKey)) ?? null;
-    if (!resolved) {
-      throw new UnauthorizedException({ code: "INVALID_API_KEY" });
-    }
-    if (resolved.status !== "active") {
-      throw new ForbiddenException({ code: "ACCOUNT_SUSPENDED" });
-    }
-    if (
-      input.requiredScopes &&
-      input.requiredScopes.length > 0 &&
-      !input.requiredScopes.every((scope) => resolved.scopes.includes(scope))
-    ) {
-      throw new ForbiddenException({ code: "INSUFFICIENT_SCOPE" });
-    }
-    return resolved;
-  }
-
   @Post("products/resolve-api-key")
   async resolveProductApiKey(
     @Headers("authorization") auth: string | undefined,
@@ -188,10 +140,7 @@ export class InternalController {
   ) {
     this.internalAuth.authorize(auth);
     const input = parse(resolveApiKeySchema, body);
-    if (
-      input.apiKey.startsWith(API_KEY_PREFIXES.product) &&
-      !verifyPrefixedApiKeyFormat(input.apiKey, "product").valid
-    ) {
+    if (!verifyPrefixedApiKeyFormat(input.apiKey, "product").valid) {
       throw new UnauthorizedException({ code: "INVALID_API_KEY" });
     }
     const keyHash = createHash("sha256").update(input.apiKey).digest("hex");

@@ -158,6 +158,29 @@ export async function deleteBffSession(
   await store.del(sessionKey(realm, sessionId));
 }
 
+function isPermanentRefreshError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as {
+    error?: unknown;
+    code?: unknown;
+    status?: unknown;
+    cause?: unknown;
+  };
+  const oauthError =
+    typeof candidate.error === "string"
+      ? candidate.error
+      : typeof candidate.code === "string"
+        ? candidate.code
+        : undefined;
+  if (oauthError === "invalid_grant" || oauthError === "invalid_token") {
+    return true;
+  }
+  if (candidate.cause) {
+    return isPermanentRefreshError(candidate.cause);
+  }
+  return false;
+}
+
 export async function getValidAccessToken(params: {
   store: SessionStore;
   realm: AuthRealm;
@@ -217,8 +240,10 @@ export async function getValidAccessToken(params: {
         nextSession,
       );
       return nextSession.accessToken;
-    } catch {
-      await deleteBffSession(params.store, params.realm, params.sessionId);
+    } catch (error) {
+      if (isPermanentRefreshError(error)) {
+        await deleteBffSession(params.store, params.realm, params.sessionId);
+      }
       return null;
     } finally {
       inflightRefreshes.delete(inflightKey);

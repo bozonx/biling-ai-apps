@@ -1,4 +1,4 @@
-import { DevAccountController } from "../../apps/api/src/dev-account.js";
+import { MeController } from "../../apps/api/src/me-controller.js";
 import type { Database } from "../../apps/api/src/database.js";
 import type { WalletService } from "../../apps/api/src/wallet.js";
 
@@ -18,7 +18,7 @@ test("development account is disabled by default and always disabled in producti
         }),
       },
     } as unknown as Database;
-    const controller = new DevAccountController(db, {} as WalletService);
+    const controller = new MeController(db, {} as WalletService);
     delete process.env.DEV_ACCOUNT_ENABLED;
     await expect(controller.account()).rejects.toThrow();
     process.env.DEV_ACCOUNT_ENABLED = "true";
@@ -65,7 +65,7 @@ test("updateProfile resets emailVerifiedAt when email changes", async () => {
       $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(db),
     } as unknown as Database;
 
-    const controller = new DevAccountController(db, {} as WalletService);
+    const controller = new MeController(db, {} as WalletService);
     await controller.updateProfile({ email: "new@example.com" });
     expect(updatedData).toEqual({
       email: "new@example.com",
@@ -152,7 +152,7 @@ test("catalog returns plans, creditPacks, and deduplicated activePlanCodes", asy
       },
     } as unknown as Database;
 
-    const controller = new DevAccountController(db, {} as WalletService);
+    const controller = new MeController(db, {} as WalletService);
     const res = await controller.catalog();
     expect(res.productId).toBe(productId);
     expect(res.productCode).toBe("app_a");
@@ -178,7 +178,7 @@ test("catalog throws PRODUCT_NOT_FOUND when product does not exist or is disable
       },
     } as unknown as Database;
 
-    const controller = new DevAccountController(db, {} as WalletService);
+    const controller = new MeController(db, {} as WalletService);
     await expect(controller.catalog()).rejects.toMatchObject({
       response: { code: "PRODUCT_NOT_FOUND" },
     });

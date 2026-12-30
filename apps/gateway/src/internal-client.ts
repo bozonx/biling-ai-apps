@@ -17,17 +17,6 @@ const resolvedIdentitySchema = z.object({
   emailVerified: z.boolean(),
 });
 
-const resolvedPatSchema = z.object({
-  keyId: z.string().min(1),
-  accountId: z.uuid(),
-  identityId: z.uuid(),
-  status: z.enum(["active", "suspended", "deleted"]),
-  productId: z.uuid().optional(),
-  productCode: z.string().min(1).optional(),
-  allowedProductCodes: z.array(z.string().min(1)).optional(),
-  scopes: z.array(z.string()),
-});
-
 const resolvedProductApiKeySchema = z.object({
   productId: z.uuid(),
   productCode: z.string().min(1),
@@ -42,7 +31,6 @@ const productByCodeSchema = z.object({
 });
 
 export type ResolvedIdentity = z.infer<typeof resolvedIdentitySchema>;
-export type ResolvedPat = z.infer<typeof resolvedPatSchema>;
 export type ResolvedProductApiKey = z.infer<typeof resolvedProductApiKeySchema>;
 export type ProductByCode = z.infer<typeof productByCodeSchema>;
 
@@ -123,18 +111,6 @@ export class InternalBillingClient {
   }): Promise<ResolvedIdentity> {
     return resolvedIdentitySchema.parse(
       await this.request("/api/v1/internal/identities/resolve", input),
-    );
-  }
-
-  async resolvePat(
-    apiKey: string,
-    requiredScopes?: string[],
-  ): Promise<ResolvedPat> {
-    return resolvedPatSchema.parse(
-      await this.request("/api/v1/internal/pat/resolve", {
-        apiKey,
-        ...(requiredScopes ? { requiredScopes } : {}),
-      }),
     );
   }
 
