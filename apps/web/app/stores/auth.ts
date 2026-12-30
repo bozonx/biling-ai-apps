@@ -114,6 +114,11 @@ export const useAuthStore = defineStore("auth", () => {
   }
 
   async function signInDev() {
+    try {
+      await $fetch("/auth/logout", { method: "POST" });
+    } catch {
+      // Ignore if no OIDC BFF session exists.
+    }
     account.value = await fetchAccount();
     method.value = "dev";
     resolved.value = true;

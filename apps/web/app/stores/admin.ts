@@ -176,15 +176,25 @@ export const useAdminStore = defineStore("admin", () => {
     );
   }
 
+  async function clearOidcCookieQuietly() {
+    try {
+      await $fetch("/auth/admin/logout", { method: "POST" });
+    } catch {
+      // Ignore if there is no active BFF session or route is mocked.
+    }
+  }
+
   async function signInWithToken(inputVal?: string) {
     const raw = inputVal !== undefined ? inputVal : tokenInput.value;
     token.value = raw.trim();
     if (!hasCredential.value) return false;
+    await clearOidcCookieQuietly();
     authMode.value = token.value === "dev-admin" ? "dev" : "token";
     return await load();
   }
 
   async function signInDev() {
+    await clearOidcCookieQuietly();
     token.value = "dev-admin";
     tokenInput.value = "dev-admin";
     authMode.value = "dev";
