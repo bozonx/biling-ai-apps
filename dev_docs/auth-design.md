@@ -4,7 +4,7 @@
 
 Основной дизайн биллинг-сервиса — [billing-service-design.md](./billing-service-design.md).
 
-**Статус:** дизайн принят; фазы 1, 2 и 3 реализованы (см. раздел 9). `apps/api` поддерживает единый OIDC-слой и внутренний контур `/api/v1/internal/*`, `apps/gateway` переведён на трёхрежимную аутентификацию (User JWT, PAT `bill_pat_...`, S2S `ProductApiKey`), внутренний канал и одноразовые `ws-ticket`, а `../tyco` переключён на OAuth 2.0 Authorization Code + PKCE с хранением `refresh_token` в системном keyring и `access_token` в памяти. Следующие шаги — фазы 4–6.
+**Статус:** дизайн принят; фазы 1, 2 (User JWT + S2S; PAT перенесён в фазу 5) и 3 реализованы, в фазе 4 готова кодовая часть Nuxt BFF (см. раздел 9). `apps/api` поддерживает единый OIDC-слой и внутренний контур `/api/v1/internal/*`, `apps/gateway` переведён на двухрежимную аутентификацию (User JWT и S2S `ProductApiKey`), внутренний канал и одноразовые `ws-ticket`, а `../tyco` переключён на OAuth 2.0 Authorization Code + PKCE (на базе крейта `openidconnect`) с хранением `refresh_token` в системном keyring и `access_token` в памяти. Следующие шаги — боевой Logto Cloud / Resend и фазы 5–6.
 
 ---
 
@@ -27,7 +27,7 @@
 | Уровень | Клиенты | Механизм | Срок жизни | Область действия | Статус |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **1. Публичные клиентские приложения** | `../tyco` (Tauri), мобильные/веб-приложения, расширения | OAuth 2.0 Authorization Code + PKCE (RFC 7636, RFC 8252) → JWT `access_token` + `refresh_token` | `access`: 1–24 ч; `refresh`: недели (с ротацией) | Конкретный `Identity` → его `BillingAccount` | ✅ Реализовано (фаза 3) |
-| **2. AI-шлюз (`apps/gateway`)** | Вход: User JWT (публичные клиенты), PAT `UserApiKey` (`bill_pat_...`) или `ProductApiKey` (S2S, `bill_prod_...`). Выход в `billing-api`: внутренний сервисный ключ | Трёхрежимная аутентификация на входе (маршрутизация по префиксу ключа / JWT) + сервисный ключ на изолированном канале `gateway → billing-api` | По типу входного токена; внутренний ключ — постоянный с ротацией без простоя (`GATEWAY_SERVICE_API_KEYS`) | User JWT / PAT: только владелец токена (игнор `x-billing-account-id`); S2S: `accountId` в рамках продукта | ✅ Реализовано (фаза 2) |
+| **2. AI-шлюз (`apps/gateway`)** | Вход: User JWT (публичные клиенты) или `ProductApiKey` (S2S, `bill_prod_...`); PAT `UserApiKey` (`bill_pat_...`) — целевой режим фазы 5. Выход в `billing-api`: внутренний сервисный ключ | Двухрежимная аутентификация на входе (User JWT / S2S, маршрутизация по формату токена) + сервисный ключ на изолированном канале `gateway → billing-api` | По типу входного токена; внутренний ключ — постоянный с ротацией без простоя (`GATEWAY_SERVICE_API_KEYS`) | User JWT (и будущий PAT): только владелец токена (игнор `x-billing-account-id`); S2S: `accountId` в рамках продукта | ✅ Реализовано (фаза 2: User JWT + S2S; PAT — фаза 5) |
 | **3. SaaS-продукты со своим бэкендом** | Сервер `../bloggerdog` и будущие SaaS | Постоянный `ProductApiKey` (S2S, `Authorization: Bearer`) | Долгоживущий, ротация без простоя (2 активных ключа) | Весь `Product` + `scopes` | ✅ Реализовано |
 | **4. Веб-портал (кабинет и админка)** | `apps/web` (личный кабинет, админка) | Тот же OIDC IdP + Nuxt BFF (серверная сессия в Redis + `HttpOnly; Secure; SameSite=Lax` cookie с `sessionId`); для админки — `StaffRole` + `AdminAuditLog` | Сессия в Redis + refresh на стороне BFF; мгновенный отзыв при logout | Кабинет: свой `BillingAccount`; админка: права по `StaffRole` | 🔄 Nuxt BFF реализован (ожидается подключение Logto Cloud) |
 | **5. Программный доступ (MCP, аналитика, CLI)** | MCP-серверы, дашборды, скрипты, автоматизации | `UserApiKey` (PAT, `bill_pat_...`) и `StaffApiKey` (`bill_adm_...`) | Обязательный `expiresAt` + мгновенный отзыв | PAT: свой `accountId` (и `productId` для `ai:invoke`) + узкие `scopes`; Admin Key: `StaffRole` + узкие `scopes` | ⏳ План (фаза 5) |
@@ -64,16 +64,16 @@ TyCo (Tauri/Rust)         Системный браузер          IdP (Logto 
       │    { access_token (JWT), refresh_token, expires_in }  │
 ```
 
-- **Callback URL:** на Linux/Flatpak/Windows/macOS предпочтителен локальный **loopback** (`http://127.0.0.1:<ephemeral-port>/callback`), который Rust-часть Tauri поднимает только на время авторизации.
-  - Перед подключением боевого Logto Cloud необходимо проверить поддержку wildcard-порта на `127.0.0.1` (RFC 8252 §7.3). Если облачный IdP не принимает произвольный эфемерный порт, используется пул фиксированных портов либо резервная custom URI scheme (`tyco://auth/callback`).
-  - Обязательны проверка `state`, короткий таймаут ожидания callback (например, 2–5 минут) и немедленное закрытие локального HTTP-сервера после получения `code` или ошибки.
+- **Callback URL:** на Linux/Flatpak/Windows/macOS предпочтителен локальный **loopback** (`http://127.0.0.1:<port>/callback`), который Rust-часть Tauri поднимает только на время авторизации.
+  - По документации **Logto** (проверено через MCP) для зарегистрированных **Native**-приложений wildcard в порте `redirect_uri` не поддерживается (точное совпадение строк; динамический порт на loopback документирован только для CIMD/dynamic apps). Поэтому для `../tyco` используется **пул фиксированных loopback-портов** через `TYCO_OIDC_REDIRECT_PORTS` (например, `43121,43122,43123`) либо резервная custom URI scheme (`tyco://auth/callback`).
+  - Обязательны проверка `state`, короткий таймаут ожидания callback (180 сек) и немедленное закрытие локального HTTP-сервера после получения `code` или ошибки.
 - **Хранение токенов:**
   - `refresh_token` (с ротацией на стороне IdP) хранится в системном хранилище секретов ОС (OS Keyring / Secret Service / Credential Manager / Keychain) через Rust.
   - `access_token` (JWT) хранится только в памяти и тихо обновляется до истечения `exp`.
   - В `localStorage` / обычные JSON-файлы конфига токены не пишутся.
 - **Выход (Logout):** при выходе из аккаунта приложение не просто удаляет токены из OS Keyring и памяти, но и вызывает **OIDC token revocation** (`POST /revoke`) для `refresh_token` на стороне IdP.
 - **Единый токен для всех операций:** TyCo отправляет `Authorization: Bearer <access_token>`:
-  - в `billing-api`: `GET /api/v1/me`, `/api/v1/me/wallet`, `/api/v1/me/entitlements`, `/api/v1/me/operations`, `/api/v1/me/usage`, `/api/v1/me/subscriptions`, `POST /api/v1/checkout`;
+  - в `billing-api`: реализованы `GET /api/v1/me`, `POST /api/v1/me/profile`, `GET /api/v1/me/wallet`, `GET /api/v1/me/entitlements`, `GET /api/v1/me/operations`, `GET /api/v1/me/usage`, `GET /api/v1/me/usage/daily`, `GET /api/v1/me/catalog`, `/api/v1/me/provider-credentials/*`; в плане — `/api/v1/me/subscriptions` и `POST /api/v1/checkout`;
   - в `apps/gateway`: `GET /api/v1/models`, `POST /api/v1/chat/completions`, `POST /api/v1/stt/*`, `WS /api/v1/stt/deepgram`, `WS /api/v1/live/google`, а позже `POST /api/v1/translate/*`.
 - **WebSocket-аутентификация (STT Deepgram, Gemini Live):**
   - Если WebSocket открывается из нативного **Rust**-процесса Tauri — передаётся обычный заголовок `Authorization: Bearer <access_token>`.
@@ -85,9 +85,9 @@ TyCo (Tauri/Rust)         Системный браузер          IdP (Logto 
 
 ---
 
-### 3.2. Уровень 2 — AI-шлюз (`apps/gateway`): трёхрежимный вход и внутренний канал
+### 3.2. Уровень 2 — AI-шлюз (`apps/gateway`): режимы входа и внутренний канал
 
-Сейчас `apps/gateway` принимает только `ProductApiKey` + `x-billing-account-id`. В целевой архитектуре шлюз поддерживает **три режима входной аутентификации** и отдельный **внутренний канал** к `billing-api`.
+`apps/gateway` поддерживает **два реализованных режима входной аутентификации** (User JWT и S2S `ProductApiKey`), целевой **третий режим PAT `UserApiKey`** (фаза 5) и отдельный **внутренний канал** к `billing-api`.
 
 **Детерминированная маршрутизация на входе:**
 - Строка формата JWT (три сегмента, разделённые точками) → **Режим A (User JWT)**.
@@ -164,7 +164,7 @@ SaaS-продукты с собственным сервером — это **co
 #### Админка
 
 - Вход через **тот же IdP** с **отдельными** `STAFF_OIDC_ISSUER`, `STAFF_OIDC_AUDIENCE`, `STAFF_OIDC_JWKS_URL`. Раздельные `audience` обязательны, чтобы обычный пользовательский `access_token` гарантированно не прошёл проверку в админ-эндпоинтах.
-- Обязательная MFA для сотрудников обеспечивается политикой отдельного приложения в Logto и, при необходимости, дополнительной проверкой клеймов `amr` / `acr` на стороне `apps/api`.
+- Обязательная MFA для сотрудников: по документации **Logto Cloud** (проверено через MCP) настройка принудительной MFA действует на уровне тенанта/организации (а не отдельного приложения); при необходимости дополнительной жёсткой изоляции выполняется проверка клеймов `amr` / `acr` на стороне `apps/api` либо выносится отдельный staff-тенант.
 - Права определяются **внутри биллинга** по таблице `StaffRole` (`owner`, `admin`, `analyst`, `support`, `viewer`) и матрице `ROLE_PERMISSIONS` в `apps/api/src/staff.ts`:
   - `analytics:read`, `catalog:read`, `catalog:write`, `customers:read`, `customers:write`, `integrations:read`, `integrations:write`, `audit:read`, `staff:read`, `staff:manage`.
 - Все изменяющие действия сотрудников пишутся в `AdminAuditLog` (без PII в `before`/`after`).
@@ -274,7 +274,8 @@ SaaS-продукты с собственным сервером — это **co
 - **Игнорирование `x-billing-account-id` в User JWT-режиме:** при аутентификации по пользовательскому JWT аккаунт определяется исключительно из проверенного `(iss, sub)`.
 - **Запрет передачи токенов и ключей в query string:** только `Authorization: Bearer ...` (или одноразовый `ws-ticket` для WebView WebSocket); access-логи `apps/gateway` обязаны срезать query string.
 - **Rate limiting на auth-эндпоинтах:** обязательные лимиты частоты для `/api/v1/ws-ticket` и BFF-маршрутов `/auth/*` (вход, callback, refresh, logout).
-- **Редактирование секретов в логах:** обязательный `redact` заголовков `authorization`, `cookie`, `set-cookie`, `x-api-key`, `x-byok-api-key` и полей с токенами в Pino-логгере (в текущем `apps/api/src/logging.ts` требуется додобавить `x-api-key`).
+- **Редактирование секретов в логах:** обязательный `redact` заголовков `authorization`, `cookie`, `set-cookie`, `x-api-key`, `x-byok-api-key` и полей с токенами в Pino-логгере (реализовано в `apps/api/src/logging.ts` и `apps/gateway/src/logging.ts`).
+- **Блокировка внутреннего контура в BFF:** `apps/web` прокси (`/api/v1/[...path].ts`) явно отклоняет запросы к `/api/v1/internal/*` с `404` до проксирования в `billing-api`.
 - **Хранение ключей в БД:** только SHA-256 хеш; секрет показывается пользователю/админу один раз при создании.
 - **Ротация без простоя:** для `ProductApiKey` (2 активных ключа), `GATEWAY_SERVICE_API_KEYS` (current + previous) и `ProductWebhookEndpoint` (`previousSecretEncrypted`).
 - **Изоляция ошибок в UI:** наружу отдаются стабильные коды ошибок (без внутренних стеков и сырых сообщений верификации JWT).
@@ -285,14 +286,21 @@ SaaS-продукты с собственным сервером — это **co
 
 | Переменная | Где | Назначение |
 | :--- | :--- | :--- |
-| `USER_OIDC_ISSUER` | `apps/api`, `apps/gateway` | URL издателя пользовательского OIDC (Logto / mock-OIDC) |
-| `USER_OIDC_AUDIENCE` | `apps/api`, `apps/gateway` | Ожидаемая аудитория (`aud`) пользовательских access token |
+| `USER_OIDC_ISSUER` | `apps/api`, `apps/gateway`, `apps/web` | URL издателя пользовательского OIDC (Logto / mock-OIDC) |
+| `USER_OIDC_AUDIENCE` | `apps/api`, `apps/gateway`, `apps/web` | Ожидаемая аудитория (`aud`) пользовательских access token |
 | `USER_OIDC_JWKS_URL` | `apps/api`, `apps/gateway` | URL JWKS для локальной проверки подписей |
-| `OIDC_PRODUCT_CLIENTS` | `apps/gateway` | Соответствие `client_id` / `azp` → `productCode` (например, `tyco`) |
-| `STAFF_OIDC_ISSUER` / `AUDIENCE` / `JWKS_URL` | `apps/api` | Параметры OIDC для входа сотрудников в админку (отдельный `audience`) |
+| `USER_OIDC_USERINFO_URL` | `apps/api` | Опциональный override URL `/userinfo` для fallback-получения `email` / `email_verified` |
+| `OIDC_PRODUCT_CLIENTS` | `apps/api`, `apps/gateway` | Соответствие `client_id` / `azp` → `productCode` (например, `tyco`) |
+| `STAFF_OIDC_ISSUER` / `AUDIENCE` / `JWKS_URL` | `apps/api`, `apps/web` | Параметры OIDC для входа сотрудников в админку (отдельный `audience`) |
+| `STAFF_BOOTSTRAP_OWNER_SUBJECTS` | `apps/api` | Список OIDC `sub`, автоматически получающих роль `owner` при первом входе (bootstrap) |
+| `WEB_SESSION_SECRET` | `apps/web` | Секрет подписи BFF-сессионных и OIDC-транзакционных cookie (≥ 32 символов, обязателен в production) |
+| `WEB_PUBLIC_ORIGIN` | `apps/web` | Публичный origin портала для `redirect_uri` и CSRF-проверки `Origin`/`Referer` |
+| `WEB_COOKIE_SECURE` | `apps/web` | Флаг `Secure` для cookie BFF (по умолчанию `true` при `NODE_ENV=production`) |
+| `WEB_USER_OIDC_CLIENT_ID` / `CLIENT_SECRET` / `SCOPES` | `apps/web` | Настройки OAuth-клиента личного кабинета в IdP |
+| `WEB_STAFF_OIDC_CLIENT_ID` / `CLIENT_SECRET` / `SCOPES` | `apps/web` | Настройки OAuth-клиента админки в IdP |
 | `GATEWAY_SERVICE_API_KEYS` | `apps/api`, `apps/gateway` | Список активных внутренних сервисных ключей для изолированного канала `gateway → billing-api` (поддержка ротации `current` + `previous` без простоя) |
-| `REDIS_URL` | `apps/web`, `apps/gateway`, `apps/api` | Redis для серверных сессий Nuxt BFF, одноразовых `ws-ticket` и опциональной Pub/Sub-инвалидации кэша ключей |
-| `DEV_ACCOUNT_ENABLED` / `DEV_ACCOUNT_ID` / `DEV_PRODUCT_ID` | `apps/api` | Временные dev-переключатели (запрещены в production) |
+| `REDIS_URL` *(или `REDIS_HOST` + `REDIS_PORT`)* | `apps/web`, `apps/gateway`, `apps/api` | Единый URL подключения к Redis (приоритетнее `REDIS_HOST`/`REDIS_PORT`; поддерживает `redis://`, `rediss://`, auth и db) для BFF-сессий, `ws-ticket`, rate limit, BullMQ и Pub/Sub-инвалидации кэша |
+| `DEV_ACCOUNT_ENABLED` / `DEV_ACCOUNT_ID` / `DEV_PRODUCT_ID` | `apps/api`, `apps/web` | Временные dev-переключатели (запрещены в production) |
 
 ---
 
@@ -335,22 +343,22 @@ SaaS-продукты с собственным сервером — это **co
 
 **Критерий готовности:** ✅ тесты на валидный/просроченный/поддельный JWT, гонку при ленивом создании аккаунта (`P2002`), блокировку `suspended` аккаунта; `/api/v1/me` работает через mock-OIDC.
 
-### Фаза 2. Трёхрежимная аутентификация в `apps/gateway` ✅
+### Фаза 2. Двухрежимная аутентификация в `apps/gateway` ✅
 
 - ✅ Перевести вызовы `apps/gateway → billing-api` на изолированный внутренний контур (`/api/v1/internal/*`) с `GATEWAY_SERVICE_API_KEYS` (ротация `current` + `previous`).
-- ✅ Поддержать на всех клиентских эндпоинтах (`GET /api/v1/models`, `POST /api/v1/chat/completions`, `POST/WS /api/v1/stt/*`, `WS /api/v1/live/*`, будущий `/api/v1/translate/*`) детерминированную маршрутизацию и все **три режима**:
+- ✅ Поддержать на всех клиентских эндпоинтах (`GET /api/v1/models`, `POST /api/v1/chat/completions`, `POST/WS /api/v1/stt/*`, `WS /api/v1/live/*`, будущий `/api/v1/translate/*`) детерминированную маршрутизацию и оба текущих режима:
   - ✅ **User JWT:** проверка по `USER_OIDC_*`, определение `productCode` по `azp`/`client_id`, резолв `accountId`, проверка `emailVerified === true` (`403 EMAIL_NOT_VERIFIED` без кэширования), принудительное игнорирование `x-billing-account-id`.
-  - ✅ **PAT `UserApiKey` (`bill_pat_...`):** проверка CRC32/хеша и scope `ai:invoke`, принудительное игнорирование `x-billing-account-id`, определение `productCode` из привязки ключа. *(Хранилище Prisma `UserApiKey` и UI выпуска/отзыва — в фазе 5.)*
-  - ✅ **S2S `ProductApiKey` (`bill_prod_...`):** сохранение текущего поведения для бэкендов SaaS с кэшем TTL 30–60 сек и публикацией инвалидации в Redis Pub/Sub канал `billing:api-keys:invalidate` из `apps/api` при отзыве/обновлении ключа и смене статуса продукта.
+  - ✅ **S2S `ProductApiKey` (`bill_prod_...`):** проверка CRC32/хеша (включая раннюю отсечку на `/api/v1/s2s/*`), кэш TTL 30–60 сек и публикация инвалидации в Redis Pub/Sub канал `billing:api-keys:invalidate` из `apps/api` при отзыве/обновлении ключа и смене статуса продукта (с очисткой `s2sKeyCache` и `productByCodeCache`).
+  - ⏳ **PAT `UserApiKey` (`bill_pat_...`):** перенесено целиком в фазу 5 вместе с Prisma-моделью `UserApiKey` и UI выпуска/отзыва.
 - ✅ Реализовать `POST /api/v1/ws-ticket` (одноразовый тикет в Redis с энтропией ≥ 128–256 бит и TTL ≤ 30 сек, с rate limit через `onRoute`, зарегистрированный до `@fastify/rate-limit`) для WebView WebSocket-клиентов; убедиться, что query string обрезается в логах `apps/gateway`.
 
-**Критерий готовности:** ✅ интеграционный тест подтверждает, что User JWT и PAT работают для LLM и STT, чужой `x-billing-account-id` в заголовке игнорируется в режимах A и B, а S2S `ProductApiKey` продолжает работать.
+**Критерий готовности:** ✅ интеграционный тест подтверждает, что User JWT работает для LLM и STT, чужой `x-billing-account-id` в заголовке игнорируется в режиме User JWT, а S2S `ProductApiKey` продолжает работать.
 
 ### Фаза 3. Переключение `../tyco` на OAuth 2.0 + PKCE ✅
 
-- ✅ Реализован в Rust-части Tauri поток Authorization Code + PKCE (`src-tauri/src/services/billing_auth/`: `pkce.rs`, `loopback.rs`, `oidc.rs`, `account.rs`, `mod.rs`) на уже подключённых крейтах (`reqwest`, `sha2`, `base64`, `url`, `getrandom`, `SystemKeychain`/`keyring-core`) с локальным loopback-сервером (`127.0.0.1:0`, проверкой `state`, таймаутом 180 сек, отменой и немедленным закрытием).
-- ✅ Поддержан как wildcard-порт loopback (`127.0.0.1:0`, RFC 8252 §7.3), так и опциональный пул фиксированных портов через `TYCO_OIDC_REDIRECT_PORTS`.
-- ✅ `refresh_token` хранится в системном keyring ОС отдельно от `SecretStore` (`auth.billing.refresh_token`), `access_token` — только в памяти с single-flight тихим обновлением (запас 60 сек); при **Logout** вызывается OIDC token revocation (`POST <revocation_endpoint>`) и очищаются память и keyring.
+- ✅ Реализован в Rust-части Tauri поток Authorization Code + PKCE (`src-tauri/src/services/billing_auth/`: `oidc.rs`, `loopback.rs`, `account.rs`, `mod.rs`) на крейте **`openidconnect`** с адаптером поверх `reqwest` (верификация `id_token` и `nonce`, без самописного `pkce.rs`), локальным loopback-сервером (`127.0.0.1:0`, проверкой `state`, таймаутом 180 сек, отменой и немедленным закрытием).
+- ✅ Поддержан как эфемерный порт loopback (`127.0.0.1:0`, RFC 8252 §7.3), так и пул фиксированных портов через `TYCO_OIDC_REDIRECT_PORTS` (обязателен для зарегистрированных Native-приложений в Logto Cloud).
+- ✅ `refresh_token` хранится в системном keyring ОС отдельно от `SecretStore` (`auth.billing.refresh_token`), `access_token` — только в памяти с single-flight тихим обновлением (запас 60 сек); при **Logout** вызывается OIDC token revocation (`POST <revocation_endpoint>`), очищаются память и keyring, а следующий вход запрашивает `prompt=login`.
 - ✅ Убран ручной ввод `ProductApiKey` для провайдера `billing` в UI настроек (`LlmConnectionCard.vue`); заменён на блок аккаунта с кнопками «Войти / Выйти», отменой входа, обновлением профиля и отображением баланса.
 - ✅ Единый `access_token` прозрачно подставляется Rust-прокси (`commands/net.rs`) для LLM, STT (Deepgram и Gemini Live) и синхронизации моделей без передачи токена в WebView; `GET /api/v1/me` используется для отображения аккаунта и баланса (при старте профиль догружается автоматически, если в keyring есть `refresh_token`). В `exchange_code` передаётся RFC 8707 параметр `resource` для совместимости с Logto Cloud.
 
@@ -359,8 +367,9 @@ SaaS-продукты с собственным сервером — это **co
 ### Фаза 4. Веб-портал `apps/web` (личный кабинет + админка) и боевой Logto Cloud
 
 - ✅ Реализовать Nuxt BFF-аутентификацию на базе **`openid-client` (v6)** с серверными сессиями в **Redis** и подписанной `HttpOnly; Secure; SameSite=Lax` cookie с `sessionId` (без токенов в cookie/`localStorage`). Раздельные контуры для личного кабинета (`/auth/*`, `USER_OIDC_*`) и админки (`/auth/admin/*`, `STAFF_OIDC_*`).
-- ✅ Добавить защиту от CSRF (`state` + `nonce` + `code_verifier` в короткоживущей подписанной cookie, проверка `Origin`/`Sec-Fetch-Site` на мутирующих BFF-запросах), rate limiting на `/auth/*` и полный **Logout** (удаление сессии в Redis + RP-Initiated Logout при наличии `end_session_endpoint`).
-- ⏳ Зарегистрировать приложения (`tyco`, `billing-web`, `billing-admin`) в боевом **Logto Cloud**, подключить Resend для писем, настроить `USER_OIDC_*` и раздельный `STAFF_OIDC_*` (отдельный `audience` и обязательная MFA для админки).
+- ✅ Добавить защиту от CSRF (`state` + `nonce` + `code_verifier` в короткоживущей подписанной cookie, проверка `Origin`/`Sec-Fetch-Site`/`Referer` на мутирующих BFF-запросах с запретом пустых заголовков в production), атомарный rate limiting на `/auth/*`, блокировку `/api/v1/internal/*` в прокси и полный **Logout** (удаление сессии в Redis + revocation + RP-Initiated Logout при наличии `end_session_endpoint`).
+- ✅ В dev-тенанте Logto Cloud `Bozonx` (`3d06nc`, проверено через MCP) зарегистрированы все три приложения с ротацией `refresh_token`: `Bozonx Billing User Profile` (`http://localhost:3012/auth/callback`), `Bozonx Billing Admin` (`http://localhost:3012/auth/admin/callback`), `TyCo` (Native, фиксированные порты `http://127.0.0.1:43121–43123/callback`).
+- ⏳ Настроить боевой тенант **Logto Cloud**, подключить Resend для писем, настроить раздельные API Resources для `USER_OIDC_*` и `STAFF_OIDC_*` (разные `audience`, MFA на уровне тенанта/организации).
 - ⏳ Проверить сквозной SSO-сценарий: вход в `../tyco` → переход в личный кабинет в браузере без повторного логина.
 
 **Критерий готовности:** боевой Logto Cloud работает для `../tyco`, личного кабинета и админки; dev-флаг `DEV_ACCOUNT_ENABLED` отключён в production; user-токен не принимается админкой.
@@ -368,8 +377,8 @@ SaaS-продукты с собственным сервером — это **co
 ### Фаза 5. Программные ключи (`UserApiKey` и `StaffApiKey`)
 
 - Добавить миграцию Prisma для `UserApiKey` (PAT, включая опциональную/обязательную привязку `productId` для `ai:invoke`) и `StaffApiKey` с полями `keyHash`, `prefix`, `scopes[]`, `expiresAt`, `lastUsedAt`, `revokedAt`.
-- Реализовать формат с префиксами (`bill_pat_`, `bill_adm_`, миграция формата `bill_prod_`) и контрольной суммой CRC32.
-- Поддержать ключи на эндпоинтах аналитики, статистики, удалённого управления и будущего MCP-сервера.
+- Реализовать формат с префиксами (`bill_pat_`, `bill_adm_`; `bill_prod_` уже реализован) и контрольной суммой CRC32.
+- Поддержать **третий режим PAT (`bill_pat_...`) в `apps/gateway`** (маршрутизация, валидация через `/api/v1/internal/*`, scope `ai:invoke`, игнор `x-billing-account-id`, `productCode` из ключа) и ключи на эндпоинтах аналитики, статистики, удалённого управления и будущего MCP-сервера.
 - Добавить UI выпуска/просмотра/отзыва PAT в личном кабинете и `StaffApiKey` в админке.
 
 **Критерий готовности:** можно выпустить PAT с узким scope, использовать его в CLI/MCP и мгновенно отозвать без сброса входа в `../tyco`.

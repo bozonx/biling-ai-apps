@@ -15,7 +15,13 @@ import { IdentityResolverService } from "../../apps/api/src/identity-resolver.js
 import { InternalServiceAuth } from "../../apps/api/src/internal-auth.js";
 import { InternalController } from "../../apps/api/src/internal-controller.js";
 import { OidcJwtVerifier } from "../../apps/api/src/oidc.js";
+import { formatPrefixedApiKey } from "../../packages/contracts/src/index.js";
 import nock from "nock";
+
+const TEST_PRODUCT_KEY = formatPrefixedApiKey(
+  "product",
+  "TestMeteringKey123456",
+);
 
 @Module({
   providers: [
@@ -60,7 +66,7 @@ test("gateway reserves, records provider usage durably and retries commit across
       data: {
         productId: product.id,
         prefix: "test",
-        keyHash: createHash("sha256").update("test-product-key").digest("hex"),
+        keyHash: createHash("sha256").update(TEST_PRODUCT_KEY).digest("hex"),
         scopes: ["holds:write"],
       },
     });
@@ -163,7 +169,7 @@ test("gateway reserves, records provider usage durably and retries commit across
     const response = await fetch(`${await gateway.getUrl()}/api/v1/generate`, {
       method: "POST",
       headers: {
-        authorization: "Bearer test-product-key",
+        authorization: `Bearer ${TEST_PRODUCT_KEY}`,
         "idempotency-key": "request-1",
         "content-type": "application/json",
       },
@@ -441,7 +447,7 @@ test("gateway OpenAI-compatible /models and /chat/completions (JSON + SSE) bill 
       data: {
         productId: product.id,
         prefix: "test",
-        keyHash: createHash("sha256").update("test-product-key").digest("hex"),
+        keyHash: createHash("sha256").update(TEST_PRODUCT_KEY).digest("hex"),
         scopes: ["holds:write"],
       },
     });
@@ -535,7 +541,7 @@ test("gateway OpenAI-compatible /models and /chat/completions (JSON + SSE) bill 
 
     // 1. List models
     const modelsRes = await fetch(`${gatewayUrl}/api/v1/models`, {
-      headers: { Authorization: "Bearer test-product-key" },
+      headers: { Authorization: `Bearer ${TEST_PRODUCT_KEY}` },
     });
     expect(modelsRes.status).toBe(200);
     const modelsBody = (await modelsRes.json()) as {
@@ -569,7 +575,7 @@ test("gateway OpenAI-compatible /models and /chat/completions (JSON + SSE) bill 
     const chatRes = await fetch(`${gatewayUrl}/api/v1/chat/completions`, {
       method: "POST",
       headers: {
-        Authorization: "Bearer test-product-key",
+        Authorization: `Bearer ${TEST_PRODUCT_KEY}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
@@ -609,7 +615,7 @@ test("gateway OpenAI-compatible /models and /chat/completions (JSON + SSE) bill 
     const streamRes = await fetch(`${gatewayUrl}/api/v1/chat/completions`, {
       method: "POST",
       headers: {
-        Authorization: "Bearer test-product-key",
+        Authorization: `Bearer ${TEST_PRODUCT_KEY}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({

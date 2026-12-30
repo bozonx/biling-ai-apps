@@ -3,6 +3,7 @@ import type {
   ProviderCredentialConfig,
   ResolvedProviderCredential,
 } from "@billing/contracts";
+import { createGatewayRedisClient, type GatewayRedisConfig } from "./redis.js";
 import type { InternalBillingClient } from "./internal-client.js";
 import { TtlCache } from "./ttl-cache.js";
 
@@ -41,7 +42,7 @@ export class CredentialCache {
       InternalBillingClient,
       "productCredentials" | "accountCredential"
     >,
-    private readonly redisConfig?: { host: string; port: number },
+    private readonly redisConfig?: GatewayRedisConfig,
     private readonly ttlMs: number = DEFAULT_TTL_MS,
   ) {
     this.productCache = new TtlCache(this.ttlMs, 1000);
@@ -52,9 +53,7 @@ export class CredentialCache {
     if (!this.redisConfig || this.subscriber) return;
     let sub: Redis | undefined;
     try {
-      sub = new Redis({
-        host: this.redisConfig.host,
-        port: this.redisConfig.port,
+      sub = createGatewayRedisClient(this.redisConfig, {
         lazyConnect: true,
         maxRetriesPerRequest: 1,
       });

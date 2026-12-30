@@ -31,6 +31,7 @@ import {
   byokAuthorizeResponseSchema,
   byokUsageResponseSchema,
   providerCredentialTestResultSchema,
+  verifyPrefixedApiKeyFormat,
 } from "@billing/contracts";
 import { z } from "zod";
 import { Database } from "./database.js";
@@ -98,9 +99,10 @@ export class BillingController {
   ) {
     if (!authorization?.startsWith("Bearer "))
       throw new UnauthorizedException({ code: "INVALID_API_KEY" });
-    const keyHash = createHash("sha256")
-      .update(authorization.slice(7))
-      .digest("hex");
+    const token = authorization.slice(7).trim();
+    if (!verifyPrefixedApiKeyFormat(token, "product").valid)
+      throw new UnauthorizedException({ code: "INVALID_API_KEY" });
+    const keyHash = createHash("sha256").update(token).digest("hex");
     const key = await this.db.productApiKey.findUnique({
       where: { keyHash },
       include: { product: true },

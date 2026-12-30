@@ -8,6 +8,7 @@ import {
   type NestFastifyApplication,
 } from "@nestjs/platform-fastify";
 import { config } from "./config.js";
+import { resolveRedisConnection } from "./redis.js";
 import helmet from "@fastify/helmet";
 import { AppModule } from "./module.js";
 async function main() {
@@ -23,10 +24,11 @@ async function main() {
   // Only deploy behind one trusted proxy; restrict direct access to prevent IP spoofing.
   app.setGlobalPrefix("api/v1", { exclude: ["health"] });
   await app.register(helmet);
-  await registerRateLimit(app.getHttpAdapter().getInstance(), {
+  const redisConnection = resolveRedisConnection(config) ?? {
     host: config.REDIS_HOST,
     port: config.REDIS_PORT,
-  });
+  };
+  await registerRateLimit(app.getHttpAdapter().getInstance(), redisConnection);
   app.enableShutdownHooks();
   await app.listen(config.API_PORT, "0.0.0.0");
 }

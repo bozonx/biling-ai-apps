@@ -129,6 +129,53 @@ describe("assertSameOrigin", () => {
     });
     expect(() => assertSameOrigin(event)).toThrow(/CSRF fetch site mismatch/);
   });
+
+  it("allows POST requests with matching Referer when Origin and Sec-Fetch-Site are absent", () => {
+    const event = createFakeEvent({
+      method: "POST",
+      headers: {
+        referer: "https://billing.example.com/admin/products",
+      },
+    });
+    expect(() =>
+      assertSameOrigin(event, "https://billing.example.com"),
+    ).not.toThrow();
+  });
+
+  it("rejects POST requests with mismatched or invalid Referer", () => {
+    const mismatched = createFakeEvent({
+      method: "POST",
+      headers: {
+        referer: "https://evil.example.com/attack",
+      },
+    });
+    expect(() =>
+      assertSameOrigin(mismatched, "https://billing.example.com"),
+    ).toThrow(/CSRF referer mismatch/);
+
+    const invalid = createFakeEvent({
+      method: "POST",
+      headers: {
+        referer: "not-a-valid-url",
+      },
+    });
+    expect(() =>
+      assertSameOrigin(invalid, "https://billing.example.com"),
+    ).toThrow(/CSRF referer mismatch/);
+  });
+
+  it("rejects POST requests in production when Origin, Sec-Fetch-Site, and Referer are all missing", () => {
+    const previousEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    try {
+      const event = createFakeEvent({ method: "POST", headers: {} });
+      expect(() =>
+        assertSameOrigin(event, "https://billing.example.com"),
+      ).toThrow(/Missing CSRF origin headers/);
+    } finally {
+      process.env.NODE_ENV = previousEnv;
+    }
+  });
 });
 
 describe("getValidAccessToken", () => {

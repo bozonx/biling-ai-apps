@@ -55,8 +55,6 @@ export default defineNuxtConfig({
     public: {
       // Product name shown in the UI (NUXT_PUBLIC_APP_NAME).
       appName: "Billing AI",
-      // Shows the developer sign-in button (NUXT_PUBLIC_DEV_LOGIN_ENABLED).
-      devLoginEnabled: false,
     },
   },
   i18n: {

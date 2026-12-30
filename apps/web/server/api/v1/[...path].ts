@@ -20,6 +20,16 @@ export default defineEventHandler(async (event) => {
   assertSameOrigin(event, runtimeConfig.publicOrigin);
 
   const pathname = event.path.split("?")[0] ?? event.path;
+  if (
+    pathname === "/api/v1/internal" ||
+    pathname.startsWith("/api/v1/internal/")
+  ) {
+    throw createError({
+      statusCode: 404,
+      data: { code: "NOT_FOUND" },
+      message: "Not found",
+    });
+  }
   const realm: AuthRealm =
     pathname === "/api/v1/admin" || pathname.startsWith("/api/v1/admin/")
       ? "admin"

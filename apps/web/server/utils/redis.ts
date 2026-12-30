@@ -13,6 +13,9 @@ export interface RedisConfig {
   redisPort?: number;
 }
 
+const INCR_WITH_EXPIRE_LUA =
+  "local c = redis.call('INCR', KEYS[1]); if c == 1 or redis.call('TTL', KEYS[1]) == -1 then redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1])) end; return c;";
+
 class IoRedisStore implements SessionStore {
   private readonly client: Redis;
 
@@ -57,11 +60,14 @@ class IoRedisStore implements SessionStore {
 
   async incrWithExpire(key: string, ttlSec: number): Promise<number> {
     await this.ensureConnected();
-    const count = await this.client.incr(key);
-    if (count === 1) {
-      await this.client.expire(key, Math.max(1, Math.floor(ttlSec)));
-    }
-    return count;
+    const safeTtl = Math.max(1, Math.floor(ttlSec));
+    const count = await this.client.eval(
+      INCR_WITH_EXPIRE_LUA,
+      1,
+      key,
+      String(safeTtl),
+    );
+    return Number(count);
   }
 }
 

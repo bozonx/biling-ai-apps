@@ -3,7 +3,6 @@ definePageMeta({ layout: "admin" });
 
 const { t } = useI18n();
 const admin = useAdminStore();
-const config = useRuntimeConfig();
 
 useHead({ title: () => t("admin.settings.title") });
 
@@ -69,10 +68,10 @@ async function onReload() {
 
       <AppSettingRow :title="t('admin.settings.devMode')">
         <UBadge
-          :color="config.public.devLoginEnabled ? 'success' : 'neutral'"
+          :color="admin.devEnabled ? 'success' : 'neutral'"
           variant="subtle"
         >
-          {{ config.public.devLoginEnabled ? "Enabled" : "Disabled" }}
+          {{ admin.devEnabled ? "Enabled" : "Disabled" }}
         </UBadge>
       </AppSettingRow>
 

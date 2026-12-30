@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import rateLimit from "@fastify/rate-limit";
-import { Redis } from "ioredis";
 import type { FastifyInstance } from "fastify";
+import { createRedisClient, type RedisConnectionConfig } from "./redis.js";
 
 export async function registerRateLimit(
   app: FastifyInstance,
-  connection: { host: string; port: number },
+  connection: RedisConnectionConfig,
 ) {
-  const redis = new Redis({ ...connection, maxRetriesPerRequest: 1 });
+  const redis = createRedisClient(connection, { maxRetriesPerRequest: 1 });
   app.addHook("onClose", async () => {
     await redis.quit();
   });

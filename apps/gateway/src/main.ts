@@ -7,9 +7,9 @@ import {
   type NestFastifyApplication,
 } from "@nestjs/platform-fastify";
 import { config } from "./config.js";
+import { createGatewayRedisClient } from "./redis.js";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
-import { Redis } from "ioredis";
 import { WebSocketServer } from "ws";
 import { gatewayLoggerOptions } from "./logging.js";
 import { resolveCorsConfig } from "./cors.js";
@@ -45,12 +45,17 @@ async function main() {
   app.setGlobalPrefix("api/v1", { exclude: ["health", "ready"] });
   await app.register(helmet);
 
-  const rateLimitRedis = new Redis({
-    host: config.REDIS_HOST,
-    port: config.REDIS_PORT,
-    lazyConnect: true,
-    maxRetriesPerRequest: 1,
-  });
+  const rateLimitRedis = createGatewayRedisClient(
+    {
+      url: config.REDIS_URL,
+      host: config.REDIS_HOST,
+      port: config.REDIS_PORT,
+    },
+    {
+      lazyConnect: true,
+      maxRetriesPerRequest: 1,
+    },
+  );
   rateLimitRedis.on("error", () => undefined);
   await rateLimitRedis.connect().catch(() => undefined);
   fastify.addHook("onClose", async () => {

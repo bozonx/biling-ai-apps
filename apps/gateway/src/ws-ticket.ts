@@ -2,6 +2,7 @@ import { ForbiddenException, UnauthorizedException } from "@nestjs/common";
 import { randomBytes } from "node:crypto";
 import { Redis } from "ioredis";
 import type { WsTicketChannel, WsTicketResponse } from "@billing/contracts";
+import { createGatewayRedisClient, type GatewayRedisConfig } from "./redis.js";
 import type { GatewayAuthContext } from "./auth.js";
 
 export const WS_TICKET_TTL_SEC = 30;
@@ -26,7 +27,7 @@ export class WsTicketService {
   private redis?: WsTicketStore;
   private readonly ownedRedis: boolean;
 
-  constructor(redisOrConfig?: WsTicketStore | { host: string; port: number }) {
+  constructor(redisOrConfig?: WsTicketStore | GatewayRedisConfig) {
     if (
       redisOrConfig &&
       typeof (redisOrConfig as WsTicketStore).getdel === "function"
@@ -34,10 +35,8 @@ export class WsTicketService {
       this.redis = redisOrConfig as WsTicketStore;
       this.ownedRedis = false;
     } else if (redisOrConfig) {
-      const cfg = redisOrConfig as { host: string; port: number };
-      const client = new Redis({
-        host: cfg.host,
-        port: cfg.port,
+      const cfg = redisOrConfig as GatewayRedisConfig;
+      const client = createGatewayRedisClient(cfg, {
         lazyConnect: true,
         maxRetriesPerRequest: 1,
       });

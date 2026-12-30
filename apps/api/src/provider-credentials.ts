@@ -18,6 +18,7 @@ import {
   type ProviderCredentialTestResult,
 } from "@billing/contracts";
 import { Prisma } from "./generated/prisma/client.js";
+import { createRedisClient, resolveRedisConnection } from "./redis.js";
 import { Database } from "./database.js";
 import { WalletService } from "./wallet.js";
 import {
@@ -309,15 +310,10 @@ export class ProviderCredentialsService implements OnModuleDestroy {
   ) {}
 
   private getPublisher(): Redis | undefined {
-    const host = process.env.REDIS_HOST?.trim();
-    const portRaw = process.env.REDIS_PORT?.trim();
-    if (!host || !portRaw) return undefined;
+    const connection = resolveRedisConnection();
+    if (!connection) return undefined;
     if (!this.publisher) {
-      const port = Number.parseInt(portRaw, 10);
-      if (!Number.isInteger(port) || port <= 0) return undefined;
-      this.publisher = new Redis({
-        host,
-        port,
+      this.publisher = createRedisClient(connection, {
         lazyConnect: true,
         maxRetriesPerRequest: 1,
         retryStrategy: () => null,

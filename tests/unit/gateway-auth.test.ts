@@ -347,6 +347,51 @@ describe("GatewayAuthService", () => {
     await auth.authenticate(prodKey);
     expect(calls).toBe(2);
   });
+
+  test("evicts productByCodeCache on scope:product_api_key with productId invalidation", async () => {
+    let productStatus = "active";
+    let productLookups = 0;
+    const auth = new GatewayAuthService({
+      resolveIdentity: async () => ({
+        identityId: IDENTITY_ID,
+        accountId: ACCOUNT_ID,
+        status: "active",
+        emailVerified: true,
+      }),
+      resolveProductApiKey: async () => {
+        throw new Error("should not be called");
+      },
+      productByCode: async (code) => {
+        productLookups += 1;
+        return {
+          productId: PRODUCT_ID,
+          code,
+          name: "TyCo",
+          status: productStatus,
+        };
+      },
+    });
+
+    const jwt = await new SignJWT({ azp: "tyco-desktop" })
+      .setProtectedHeader({ alg: "RS256", kid: "test-kid" })
+      .setIssuer(issuer)
+      .setAudience("billing-api")
+      .setSubject("product-disable-user")
+      .setIssuedAt()
+      .setExpirationTime("1h")
+      .sign(privateKey);
+
+    expect((await auth.authenticate(jwt)).mode).toBe("user_jwt");
+    expect(productLookups).toBe(1);
+
+    productStatus = "disabled";
+    auth.invalidate({ scope: "product_api_key", productId: PRODUCT_ID });
+
+    await expect(auth.authenticate(jwt)).rejects.toMatchObject({
+      response: { code: "PRODUCT_NOT_ACTIVE" },
+    });
+    expect(productLookups).toBe(2);
+  });
 });
 
 describe("InternalBillingClient key rotation", () => {

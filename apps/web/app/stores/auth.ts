@@ -34,11 +34,10 @@ function writeMethod(method: "dev" | null) {
  * and the local developer account when DEV_ACCOUNT_ENABLED=true.
  */
 export const useAuthStore = defineStore("auth", () => {
-  const config = useRuntimeConfig();
   const account = ref<AccountContext | null>(null);
   const method = ref<SignInMethod | null>(null);
   const oidcEnabled = ref(false);
-  const devEnabled = ref(config.public.devLoginEnabled === true);
+  const devEnabled = ref(false);
   const resolved = ref(false);
   const restoreError = ref<unknown>(null);
   const generation = ref(0);
@@ -76,8 +75,7 @@ export const useAuthStore = defineStore("auth", () => {
       const session = await fetchSessionStatus();
       if (session) {
         oidcEnabled.value = session.oidcEnabled;
-        devEnabled.value =
-          session.devEnabled || config.public.devLoginEnabled === true;
+        devEnabled.value = session.devEnabled;
       }
 
       const activeMethod: SignInMethod | null = session?.authenticated

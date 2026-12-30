@@ -7,7 +7,8 @@ import {
   API_KEYS_INVALIDATION_CHANNEL,
   classifyGatewayToken,
 } from "@billing/contracts";
-import { parseOidcProductClients } from "./config.js";
+import { parseOidcProductClients } from "@billing/contracts";
+import { createGatewayRedisClient, type GatewayRedisConfig } from "./redis.js";
 import { TtlCache } from "./ttl-cache.js";
 import type {
   InternalBillingClient,
@@ -96,7 +97,7 @@ export class GatewayAuthService {
       InternalBillingClient,
       "resolveIdentity" | "resolveProductApiKey" | "productByCode"
     >,
-    private readonly redisConfig?: { host: string; port: number },
+    private readonly redisConfig?: GatewayRedisConfig,
     private readonly ttlMs: number = DEFAULT_CACHE_TTL_MS,
   ) {
     this.productByCodeCache = new TtlCache(this.ttlMs, 1000);
@@ -108,9 +109,7 @@ export class GatewayAuthService {
     if (!this.redisConfig || this.subscriber) return;
     let sub: Redis | undefined;
     try {
-      sub = new Redis({
-        host: this.redisConfig.host,
-        port: this.redisConfig.port,
+      sub = createGatewayRedisClient(this.redisConfig, {
         lazyConnect: true,
         maxRetriesPerRequest: 1,
       });
@@ -154,6 +153,9 @@ export class GatewayAuthService {
       }
       if (message.productId) {
         this.s2sKeyCache.deleteWhere(
+          (entry) => entry.productId === message.productId,
+        );
+        this.productByCodeCache.deleteWhere(
           (entry) => entry.productId === message.productId,
         );
       }

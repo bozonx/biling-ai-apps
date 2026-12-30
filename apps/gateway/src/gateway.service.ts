@@ -63,16 +63,19 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     parseGatewayServiceApiKeys(),
   );
   readonly auth = new GatewayAuthService(this.billing, {
+    url: this.cfg.REDIS_URL,
     host: this.cfg.REDIS_HOST,
     port: this.cfg.REDIS_PORT,
   });
   readonly wsTickets = new WsTicketService({
+    url: this.cfg.REDIS_URL,
     host: this.cfg.REDIS_HOST,
     port: this.cfg.REDIS_PORT,
   });
   readonly pool = new Pool({ connectionString: this.cfg.DATABASE_URL });
   readonly outbox = new CommitOutbox(this.pool, this.billing);
   readonly credentialCache = new CredentialCache(this.billing, {
+    url: this.cfg.REDIS_URL,
     host: this.cfg.REDIS_HOST,
     port: this.cfg.REDIS_PORT,
   });

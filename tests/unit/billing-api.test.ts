@@ -1,7 +1,38 @@
 import { createHash } from "node:crypto";
+import { formatPrefixedApiKey } from "../../packages/contracts/src/index.js";
 import { BillingController } from "../../apps/api/src/billing-controller.js";
 import type { Database } from "../../apps/api/src/database.js";
 import type { WalletService } from "../../apps/api/src/wallet.js";
+
+const VALID_PRODUCT_KEY = formatPrefixedApiKey(
+  "product",
+  "UnitTestProductKey1234",
+);
+const VALID_BEARER = `Bearer ${VALID_PRODUCT_KEY}`;
+
+test("S2S rejects invalid key prefix/checksum without querying database", async () => {
+  let queried = false;
+  const controller = new BillingController(
+    {
+      productApiKey: {
+        findUnique: async () => {
+          queried = true;
+          return null;
+        },
+        updateMany: async () => ({}),
+      },
+    } as unknown as Database,
+    {} as unknown as WalletService,
+  );
+
+  await expect(
+    controller.balance(
+      "Bearer invalid-key",
+      "019a85e0-1111-7111-8111-111111111111",
+    ),
+  ).rejects.toMatchObject({ response: { code: "INVALID_API_KEY" } });
+  expect(queried).toBe(false);
+});
 
 test("S2S rejects missing keys and scopes and derives product exclusively from the key", async () => {
   let key: unknown;
@@ -36,9 +67,7 @@ test("S2S rejects missing keys and scopes and derives product exclusively from t
     revokedAt: null,
     product: { status: "active" },
   };
-  await expect(
-    controller.balance("Bearer secret", accountId),
-  ).rejects.toThrow();
+  await expect(controller.balance(VALID_BEARER, accountId)).rejects.toThrow();
   expect(calls).toHaveLength(0);
   key = {
     productId: "product",
@@ -48,9 +77,7 @@ test("S2S rejects missing keys and scopes and derives product exclusively from t
     expiresAt: new Date(Date.now() - 1000),
     product: { status: "active" },
   };
-  await expect(
-    controller.balance("Bearer secret", accountId),
-  ).rejects.toThrow();
+  await expect(controller.balance(VALID_BEARER, accountId)).rejects.toThrow();
   key = {
     productId: "product",
     scopes: ["wallets:read"],
@@ -59,14 +86,16 @@ test("S2S rejects missing keys and scopes and derives product exclusively from t
     expiresAt: null,
     product: { status: "active" },
   };
-  expect(await controller.balance("Bearer secret", accountId)).toMatchObject({
+  expect(await controller.balance(VALID_BEARER, accountId)).toMatchObject({
     balanceMilli: "123",
     availableMilli: "123",
     buckets: [],
   });
   expect(calls).toEqual([[accountId, "product"]]);
   expect(lookupArgs).toEqual({
-    where: { keyHash: createHash("sha256").update("secret").digest("hex") },
+    where: {
+      keyHash: createHash("sha256").update(VALID_PRODUCT_KEY).digest("hex"),
+    },
     include: { product: true },
   });
 });
@@ -131,7 +160,7 @@ test("S2S catalogPlans scopes plan version fields to current product only", asyn
     } as unknown as Database,
     {} as unknown as WalletService,
   );
-  const res = await controller.catalogPlans("Bearer secret");
+  const res = await controller.catalogPlans(VALID_BEARER);
   expect(res.plans).toHaveLength(1);
   expect(res.plans[0]!.activeVersion.creditGrants).toEqual({ app_a: "1000" });
   expect(res.plans[0]!.activeVersion.entitlements).toEqual({
@@ -191,7 +220,7 @@ test("S2S catalogCreditPacks handles blank filters and case-insensitive region",
   );
 
   const res = await controller.catalogCreditPacks(
-    "Bearer secret",
+    VALID_BEARER,
     "",
     "  eu  ",
     "   ",
@@ -232,7 +261,7 @@ test("S2S catalogPlans throws PRODUCT_NOT_FOUND when product is missing or disab
     {} as unknown as WalletService,
   );
 
-  await expect(controller.catalogPlans("Bearer secret")).rejects.toMatchObject({
+  await expect(controller.catalogPlans(VALID_BEARER)).rejects.toMatchObject({
     response: { code: "PRODUCT_NOT_FOUND" },
   });
 });

@@ -2,7 +2,7 @@ import "dotenv/config";
 import { createHash } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../apps/api/src/generated/prisma/client.js";
-import { formatPrefixedApiKey } from "@billing/contracts";
+import { formatPrefixedApiKey } from "../packages/contracts/src/index.js";
 
 // Fixed IDs for the real TyCo product (see .env.example).
 const TYCO_PRODUCT_ID = "0193a000-0000-7000-8000-000000000001";

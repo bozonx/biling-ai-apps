@@ -31,8 +31,7 @@ interface AdminSessionResponse {
 }
 
 export const useAdminStore = defineStore("admin", () => {
-  const config = useRuntimeConfig();
-  const devEnabled = ref(config.public.devLoginEnabled === true);
+  const devEnabled = ref(false);
   const oidcEnabled = ref(false);
 
   const authMode = ref<AdminAuthMode | null>(null);
@@ -741,8 +740,7 @@ export const useAdminStore = defineStore("admin", () => {
     const session = await fetchSessionStatus();
     if (session) {
       oidcEnabled.value = session.oidcEnabled;
-      devEnabled.value =
-        session.devEnabled || config.public.devLoginEnabled === true;
+      devEnabled.value = session.devEnabled;
     }
     if (session?.authenticated) {
       authMode.value = "oidc";

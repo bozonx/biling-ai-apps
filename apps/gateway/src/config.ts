@@ -1,5 +1,6 @@
 import { z } from "zod";
 export { parseOidcProductClients } from "@billing/contracts";
+export { createGatewayRedisClient, type GatewayRedisConfig } from "./redis.js";
 const optionalApiKey = z
   .string()
   .trim()
@@ -29,8 +30,9 @@ export const gatewayConfigSchema = z.object({
   OIDC_PRODUCT_CLIENTS: optionalApiKey,
   BILLING_API_URL: z.url().default("http://localhost:3010"),
   DATABASE_URL: z.url(),
-  REDIS_HOST: z.string().min(1),
-  REDIS_PORT: z.coerce.number().int().positive().max(65535),
+  REDIS_URL: optionalApiKey,
+  REDIS_HOST: z.string().min(1).default("localhost"),
+  REDIS_PORT: z.coerce.number().int().positive().max(65535).default(6379),
   GATEWAY_PORT: z.coerce.number().int().positive().max(65535),
 });
 

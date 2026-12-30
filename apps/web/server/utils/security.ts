@@ -130,11 +130,37 @@ export function assertSameOrigin(
   }
 
   const fetchSite = readHeader(event, "sec-fetch-site")?.trim().toLowerCase();
-  if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") {
+  if (fetchSite) {
+    if (fetchSite !== "same-origin" && fetchSite !== "none") {
+      throw makeHttpError(
+        403,
+        "CSRF_ORIGIN_MISMATCH",
+        "CSRF fetch site mismatch",
+      );
+    }
+    return;
+  }
+
+  const referer = readHeader(event, "referer")?.trim();
+  if (referer) {
+    const expected = resolveRequestOrigin(event, publicOrigin);
+    let refererOrigin: string;
+    try {
+      refererOrigin = new URL(referer).origin;
+    } catch {
+      throw makeHttpError(403, "CSRF_ORIGIN_MISMATCH", "CSRF referer mismatch");
+    }
+    if (refererOrigin !== expected) {
+      throw makeHttpError(403, "CSRF_ORIGIN_MISMATCH", "CSRF referer mismatch");
+    }
+    return;
+  }
+
+  if (process.env.NODE_ENV === "production") {
     throw makeHttpError(
       403,
       "CSRF_ORIGIN_MISMATCH",
-      "CSRF fetch site mismatch",
+      "Missing CSRF origin headers",
     );
   }
 }

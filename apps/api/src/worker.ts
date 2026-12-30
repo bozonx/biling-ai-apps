@@ -2,6 +2,7 @@ import { logger, nestLogger } from "./logging.js";
 import "reflect-metadata";
 import "dotenv/config";
 import { config } from "./config.js";
+import { resolveRedisConnection, toBullMqConnection } from "./redis.js";
 import { startMaintenanceQueue } from "./maintenance-queue.js";
 import { NestFactory } from "@nestjs/core";
 import { Database } from "./database.js";
@@ -24,8 +25,12 @@ class HoldExpiryWorker implements OnApplicationBootstrap, OnModuleDestroy {
     private readonly webhooks: WebhookOutboxService,
   ) {}
   async onApplicationBootstrap() {
+    const redisConnection = resolveRedisConnection(config) ?? {
+      host: config.REDIS_HOST,
+      port: config.REDIS_PORT,
+    };
     this.close = await startMaintenanceQueue(
-      { host: config.REDIS_HOST, port: config.REDIS_PORT },
+      toBullMqConnection(redisConnection),
       async () => {
         await this.wallets.expireHolds();
         await this.wallets.maintainWallets();

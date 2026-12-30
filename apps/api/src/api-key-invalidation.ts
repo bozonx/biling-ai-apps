@@ -1,6 +1,7 @@
 import { Injectable, type OnModuleDestroy } from "@nestjs/common";
-import { Redis } from "ioredis";
+import { type Redis } from "ioredis";
 import { API_KEYS_INVALIDATION_CHANNEL } from "@billing/contracts";
+import { createRedisClient, resolveRedisConnection } from "./redis.js";
 
 export type ApiKeyInvalidationPayload =
   | { scope: "product_api_key"; keyHash?: string; productId?: string }
@@ -12,12 +13,9 @@ export class ApiKeyInvalidationPublisher implements OnModuleDestroy {
 
   private getPublisher(): Redis | null {
     if (!this.publisher) {
-      const host = process.env.REDIS_HOST?.trim();
-      const port = Number(process.env.REDIS_PORT ?? 6379);
-      if (!host || !Number.isFinite(port)) return null;
-      this.publisher = new Redis({
-        host,
-        port,
+      const connection = resolveRedisConnection();
+      if (!connection) return null;
+      this.publisher = createRedisClient(connection, {
         lazyConnect: true,
         maxRetriesPerRequest: 1,
         retryStrategy: () => null,
