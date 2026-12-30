@@ -113,7 +113,7 @@ async function submit() {
         {
           method: "POST",
           body,
-          headers: { Authorization: `Bearer ${admin.token}` },
+          headers: admin.authHeaders(),
         },
       );
     } else {
@@ -128,7 +128,7 @@ async function submit() {
             status: form.status,
             validate: form.validate,
           },
-          headers: { Authorization: `Bearer ${admin.token}` },
+          headers: admin.authHeaders(),
         },
       );
     }
@@ -153,7 +153,7 @@ async function testRow(row: ProductCredentialRow) {
       `/api/v1/admin/products/${props.productId}/provider-credentials/${row.id}/test`,
       {
         method: "POST",
-        headers: { Authorization: `Bearer ${admin.token}` },
+        headers: admin.authHeaders(),
       },
     );
     actionFeedback.value = {
@@ -184,7 +184,7 @@ async function confirmDelete() {
       `/api/v1/admin/products/${props.productId}/provider-credentials/${deletingRow.value.id}/delete`,
       {
         method: "POST",
-        headers: { Authorization: `Bearer ${admin.token}` },
+        headers: admin.authHeaders(),
       },
     );
     deletingRow.value = null;

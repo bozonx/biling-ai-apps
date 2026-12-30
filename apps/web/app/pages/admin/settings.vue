@@ -62,6 +62,14 @@ async function onReload() {
       <AppSettingRow :title="t('admin.settings.tokenActive')">
         <div class="flex items-center gap-2">
           <UBadge
+            v-if="admin.authMode === 'oidc'"
+            color="success"
+            variant="subtle"
+          >
+            {{ t("admin.settings.oidcSession") }}
+          </UBadge>
+          <UBadge
+            v-else
             :color="admin.token === 'dev-admin' ? 'warning' : 'neutral'"
             variant="subtle"
           >

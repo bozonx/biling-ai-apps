@@ -98,8 +98,21 @@ function sectionCount(sectionKey?: string): number | null {
 const userLabel = computed(
   () =>
     admin.staffMe?.displayName ||
-    (admin.token === "dev-admin" ? "dev-admin" : "Staff"),
+    (admin.authMode === "oidc"
+      ? (admin.staffMe?.roles[0] ?? "Staff")
+      : admin.token === "dev-admin"
+        ? "dev-admin"
+        : "Staff"),
 );
+
+const callbackError = computed(() => {
+  const code = route.query.auth_error;
+  return typeof code === "string" && code.length > 0
+    ? new ApiError(code)
+    : null;
+});
+
+const showTokenForm = computed(() => !admin.oidcEnabled || admin.devEnabled);
 
 const userMenuItems = computed(() => {
   const groups = [];
@@ -150,53 +163,84 @@ const userMenuItems = computed(() => {
         </div>
 
         <UCard>
-          <form class="space-y-4" @submit.prevent="admin.signInWithToken()">
-            <UFormField :label="t('admin.token')">
-              <template #label>
-                <span class="inline-flex items-center gap-1.5">
-                  <span>{{ t("admin.token") }}</span>
-                  <CommonInfoTooltip
-                    :text="t('admin.fieldHints.adminToken')"
-                    wide
+          <div class="space-y-4">
+            <template v-if="admin.oidcEnabled">
+              <UButton
+                block
+                size="lg"
+                icon="i-lucide-key-round"
+                :loading="admin.busy"
+                @click="admin.signInSso(route.fullPath)"
+              >
+                {{ t("admin.signInSso") }}
+              </UButton>
+            </template>
+            <template v-else>
+              <UButton block size="lg" icon="i-lucide-key-round" disabled>
+                {{ t("admin.signInSso") }}
+              </UButton>
+              <p class="-mt-2 text-center text-xs text-dimmed">
+                {{ t("admin.ssoUnavailable") }}
+              </p>
+            </template>
+
+            <template v-if="showTokenForm">
+              <USeparator :label="t('auth.or')" />
+              <form class="space-y-4" @submit.prevent="admin.signInWithToken()">
+                <UFormField :label="t('admin.token')">
+                  <template #label>
+                    <span class="inline-flex items-center gap-1.5">
+                      <span>{{ t("admin.token") }}</span>
+                      <CommonInfoTooltip
+                        :text="t('admin.fieldHints.adminToken')"
+                        wide
+                      />
+                    </span>
+                  </template>
+                  <UInput
+                    v-model="admin.tokenInput"
+                    type="password"
+                    autocomplete="off"
+                    class="w-full"
+                    placeholder="••••••••••••"
                   />
-                </span>
-              </template>
-              <UInput
-                v-model="admin.tokenInput"
-                type="password"
-                autocomplete="off"
-                class="w-full"
-                placeholder="••••••••••••"
-              />
-            </UFormField>
+                </UFormField>
 
-            <div class="flex flex-col gap-2 pt-2">
-              <UButton
-                type="submit"
-                block
-                :loading="admin.busy"
-                :disabled="!admin.tokenInput"
-              >
-                {{ t("admin.load") }}
-              </UButton>
+                <div class="flex flex-col gap-2 pt-2">
+                  <UButton
+                    type="submit"
+                    block
+                    :loading="admin.busy"
+                    :disabled="!admin.tokenInput"
+                  >
+                    {{ t("admin.load") }}
+                  </UButton>
 
-              <UButton
-                v-if="admin.devEnabled"
-                variant="outline"
-                color="neutral"
-                block
-                icon="i-lucide-terminal"
-                :loading="admin.busy"
-                @click="admin.signInDev"
-              >
-                {{ t("admin.signInDev") }}
-              </UButton>
-            </div>
-          </form>
+                  <UButton
+                    v-if="admin.devEnabled"
+                    variant="outline"
+                    color="neutral"
+                    block
+                    icon="i-lucide-terminal"
+                    :loading="admin.busy"
+                    @click="admin.signInDev"
+                  >
+                    {{ t("admin.signInDev") }}
+                  </UButton>
+                </div>
+              </form>
+            </template>
+          </div>
         </UCard>
 
         <UAlert
-          v-if="admin.error"
+          v-if="callbackError"
+          color="error"
+          :title="t(errorMessageKey(callbackError))"
+          icon="i-lucide-alert-circle"
+        />
+        <UAlert
+          v-else-if="admin.error"
           color="error"
           :title="t('admin.failed')"
           icon="i-lucide-alert-circle"

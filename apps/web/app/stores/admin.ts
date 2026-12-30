@@ -21,13 +21,26 @@ function writeStoredToken(token: string | null) {
   }
 }
 
+export type AdminAuthMode = "oidc" | "token" | "dev";
+
+interface AdminSessionResponse {
+  authenticated: boolean;
+  mode: "oidc" | null;
+  oidcEnabled: boolean;
+  devEnabled: boolean;
+}
+
 export const useAdminStore = defineStore("admin", () => {
   const config = useRuntimeConfig();
-  const devEnabled = computed(() => config.public.devLoginEnabled === true);
+  const devEnabled = ref(config.public.devLoginEnabled === true);
+  const oidcEnabled = ref(false);
 
   const initialToken = readStoredToken();
   const token = ref(initialToken);
   const tokenInput = ref(initialToken);
+  const authMode = ref<AdminAuthMode | null>(
+    initialToken ? (initialToken === "dev-admin" ? "dev" : "token") : null,
+  );
   const busy = ref(false);
   const error = ref("");
   const secret = ref("");
@@ -40,9 +53,26 @@ export const useAdminStore = defineStore("admin", () => {
   } | null>(null);
   const resolved = ref(false);
 
-  const isAuthenticated = computed(
-    () => Boolean(token.value) && Object.keys(catalog.value).length > 0,
+  const hasCredential = computed(
+    () => authMode.value === "oidc" || Boolean(token.value),
   );
+
+  const isAuthenticated = computed(
+    () => hasCredential.value && Object.keys(catalog.value).length > 0,
+  );
+
+  function authHeaders(): Record<string, string> {
+    if (authMode.value === "oidc" || !token.value) return {};
+    return { Authorization: `Bearer ${token.value}` };
+  }
+
+  async function fetchSessionStatus(): Promise<AdminSessionResponse | null> {
+    try {
+      return await $fetch<AdminSessionResponse>("/auth/admin/session");
+    } catch {
+      return null;
+    }
+  }
 
   function can(permission: string): boolean {
     if (staffMe.value === null) return true;
@@ -67,14 +97,14 @@ export const useAdminStore = defineStore("admin", () => {
       method: body ? "POST" : "GET",
       body,
       headers: {
-        Authorization: `Bearer ${token.value}`,
+        ...authHeaders(),
         ...(body ? { "Idempotency-Key": pending.key } : {}),
       },
     });
   }
 
   async function load(): Promise<boolean> {
-    if (!token.value) return false;
+    if (!hasCredential.value) return false;
     busy.value = true;
     error.value = "";
     try {
@@ -86,7 +116,7 @@ export const useAdminStore = defineStore("admin", () => {
           roles: string[];
           permissions: string[];
         }>("/api/v1/admin/me", {
-          headers: { Authorization: `Bearer ${token.value}` },
+          headers: authHeaders(),
         });
       } catch {
         staffMe.value = null;
@@ -108,7 +138,7 @@ export const useAdminStore = defineStore("admin", () => {
               marginNanos: string | null;
             }[]
           >("/api/v1/admin/margin", {
-            headers: { Authorization: `Bearer ${token.value}` },
+            headers: authHeaders(),
           });
           cat.margin = rows.map((row) => ({
             ...row,
@@ -121,13 +151,16 @@ export const useAdminStore = defineStore("admin", () => {
         }
       }
       catalog.value = cat;
-      writeStoredToken(token.value);
+      if (authMode.value !== "oidc" && token.value) {
+        writeStoredToken(token.value);
+      }
       return true;
     } catch {
       error.value = localeKey("admin.failed");
       // Clear token on authorization failure
       writeStoredToken(null);
       token.value = "";
+      authMode.value = null;
       catalog.value = {};
       staffMe.value = null;
       return false;
@@ -137,27 +170,51 @@ export const useAdminStore = defineStore("admin", () => {
     }
   }
 
+  function signInSso(redirect = "/admin") {
+    window.location.assign(
+      `/auth/admin/login?redirect=${encodeURIComponent(redirect)}`,
+    );
+  }
+
   async function signInWithToken(inputVal?: string) {
     const raw = inputVal !== undefined ? inputVal : tokenInput.value;
     token.value = raw.trim();
-    if (!token.value) return false;
+    if (!hasCredential.value) return false;
+    authMode.value = token.value === "dev-admin" ? "dev" : "token";
     return await load();
   }
 
   async function signInDev() {
     token.value = "dev-admin";
     tokenInput.value = "dev-admin";
+    authMode.value = "dev";
     return await load();
   }
 
-  function disconnect() {
+  async function disconnect() {
+    const wasOidc = authMode.value === "oidc";
     token.value = "";
     tokenInput.value = "";
+    authMode.value = null;
     secret.value = "";
     catalog.value = {};
     staffMe.value = null;
     error.value = "";
     writeStoredToken(null);
+    if (wasOidc) {
+      try {
+        const result = await $fetch<{ logoutUrl?: string | null }>(
+          "/auth/admin/logout",
+          { method: "POST" },
+        );
+        if (result?.logoutUrl) {
+          window.location.assign(result.logoutUrl);
+          return;
+        }
+      } catch {
+        // Ignore remote logout errors and keep local state cleared.
+      }
+    }
   }
 
   async function executeAction(
@@ -361,7 +418,7 @@ export const useAdminStore = defineStore("admin", () => {
     q?: string,
     filters?: { status?: string; reviewFlag?: string; planVersionId?: string },
   ) {
-    if (!token.value) return [];
+    if (!hasCredential.value) return [];
     const params = new URLSearchParams();
     if (q?.trim()) params.set("q", q.trim());
     if (filters?.status && filters.status !== "all")
@@ -374,7 +431,7 @@ export const useAdminStore = defineStore("admin", () => {
     return $fetch<Array<Record<string, unknown>>>(
       `/api/v1/admin/accounts${qs ? `?${qs}` : ""}`,
       {
-        headers: { Authorization: `Bearer ${token.value}` },
+        headers: authHeaders(),
       },
     );
   }
@@ -385,20 +442,20 @@ export const useAdminStore = defineStore("admin", () => {
     country?: string | null;
     locale?: string;
   }) {
-    if (!token.value) return null;
+    if (!hasCredential.value) return null;
     return $fetch<Record<string, unknown>>("/api/v1/admin/accounts", {
       method: "POST",
       body: payload,
-      headers: { Authorization: `Bearer ${token.value}` },
+      headers: authHeaders(),
     });
   }
 
   async function fetchAccountDetail(accountId: string) {
-    if (!token.value) return null;
+    if (!hasCredential.value) return null;
     return $fetch<Record<string, unknown>>(
       `/api/v1/admin/accounts/${encodeURIComponent(accountId)}`,
       {
-        headers: { Authorization: `Bearer ${token.value}` },
+        headers: authHeaders(),
       },
     );
   }
@@ -414,24 +471,24 @@ export const useAdminStore = defineStore("admin", () => {
       locale?: string;
     },
   ) {
-    if (!token.value) return null;
+    if (!hasCredential.value) return null;
     return $fetch<Record<string, unknown>>(
       `/api/v1/admin/accounts/${encodeURIComponent(accountId)}`,
       {
         method: "POST",
         body: payload,
-        headers: { Authorization: `Bearer ${token.value}` },
+        headers: authHeaders(),
       },
     );
   }
 
   async function deleteAccount(accountId: string) {
-    if (!token.value) return null;
+    if (!hasCredential.value) return null;
     return $fetch<Record<string, unknown>>(
       `/api/v1/admin/accounts/${encodeURIComponent(accountId)}/delete`,
       {
         method: "POST",
-        headers: { Authorization: `Bearer ${token.value}` },
+        headers: authHeaders(),
       },
     );
   }
@@ -446,24 +503,24 @@ export const useAdminStore = defineStore("admin", () => {
       reason?: string | null;
     },
   ) {
-    if (!token.value) return null;
+    if (!hasCredential.value) return null;
     return $fetch<Record<string, unknown>>(
       `/api/v1/admin/accounts/${encodeURIComponent(accountId)}/plan-grants`,
       {
         method: "POST",
         body: payload,
-        headers: { Authorization: `Bearer ${token.value}` },
+        headers: authHeaders(),
       },
     );
   }
 
   async function revokePlanGrant(accountId: string, grantId: string) {
-    if (!token.value) return null;
+    if (!hasCredential.value) return null;
     return $fetch<Record<string, unknown>>(
       `/api/v1/admin/accounts/${encodeURIComponent(accountId)}/plan-grants/${encodeURIComponent(grantId)}/revoke`,
       {
         method: "POST",
-        headers: { Authorization: `Bearer ${token.value}` },
+        headers: authHeaders(),
       },
     );
   }
@@ -478,13 +535,13 @@ export const useAdminStore = defineStore("admin", () => {
       expiresAt?: string | null;
     },
   ) {
-    if (!token.value) return null;
+    if (!hasCredential.value) return null;
     return $fetch<Record<string, unknown>>(
       `/api/v1/admin/accounts/${encodeURIComponent(accountId)}/entitlement-overrides`,
       {
         method: "POST",
         body: payload,
-        headers: { Authorization: `Bearer ${token.value}` },
+        headers: authHeaders(),
       },
     );
   }
@@ -493,12 +550,12 @@ export const useAdminStore = defineStore("admin", () => {
     accountId: string,
     overrideId: string,
   ) {
-    if (!token.value) return null;
+    if (!hasCredential.value) return null;
     return $fetch<Record<string, unknown>>(
       `/api/v1/admin/accounts/${encodeURIComponent(accountId)}/entitlement-overrides/${encodeURIComponent(overrideId)}/revoke`,
       {
         method: "POST",
-        headers: { Authorization: `Bearer ${token.value}` },
+        headers: authHeaders(),
       },
     );
   }
@@ -518,52 +575,52 @@ export const useAdminStore = defineStore("admin", () => {
       expiresAt?: string | null;
     },
   ) {
-    if (!token.value) return null;
+    if (!hasCredential.value) return null;
     return $fetch<Record<string, unknown>>(
       `/api/v1/admin/accounts/${encodeURIComponent(accountId)}/limit-overrides`,
       {
         method: "POST",
         body: payload,
-        headers: { Authorization: `Bearer ${token.value}` },
+        headers: authHeaders(),
       },
     );
   }
 
   async function revokeLimitOverride(accountId: string, overrideId: string) {
-    if (!token.value) return null;
+    if (!hasCredential.value) return null;
     return $fetch<Record<string, unknown>>(
       `/api/v1/admin/accounts/${encodeURIComponent(accountId)}/limit-overrides/${encodeURIComponent(overrideId)}/revoke`,
       {
         method: "POST",
-        headers: { Authorization: `Bearer ${token.value}` },
+        headers: authHeaders(),
       },
     );
   }
 
   async function fetchAudit() {
-    if (!token.value) return [];
+    if (!hasCredential.value) return [];
     return $fetch<Array<Record<string, unknown>>>("/api/v1/admin/audit", {
-      headers: { Authorization: `Bearer ${token.value}` },
+      headers: authHeaders(),
     });
   }
 
   async function fetchStaff(q?: string) {
-    if (!token.value) return [];
+    if (!hasCredential.value) return [];
     const query = q?.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
     return $fetch<Array<Record<string, unknown>>>(
       `/api/v1/admin/staff${query}`,
       {
-        headers: { Authorization: `Bearer ${token.value}` },
+        headers: authHeaders(),
       },
     );
   }
 
   async function fetchStaffDetail(staffId: string) {
-    if (!token.value) return null;
+    if (!hasCredential.value) return null;
     return $fetch<Record<string, unknown>>(
       `/api/v1/admin/staff/${encodeURIComponent(staffId)}`,
       {
-        headers: { Authorization: `Bearer ${token.value}` },
+        headers: authHeaders(),
       },
     );
   }
@@ -572,26 +629,26 @@ export const useAdminStore = defineStore("admin", () => {
     staffId: string,
     payload: { displayName?: string | null; roles?: string[] },
   ) {
-    if (!token.value) return null;
+    if (!hasCredential.value) return null;
     return $fetch<Record<string, unknown>>(
       `/api/v1/admin/staff/${encodeURIComponent(staffId)}`,
       {
         method: "POST",
         body: payload,
-        headers: { Authorization: `Bearer ${token.value}` },
+        headers: authHeaders(),
       },
     );
   }
 
   async function fetchUsage() {
-    if (!token.value) return [];
+    if (!hasCredential.value) return [];
     return $fetch<Array<Record<string, unknown>>>("/api/v1/admin/usage", {
-      headers: { Authorization: `Bearer ${token.value}` },
+      headers: authHeaders(),
     });
   }
 
   async function rotateWebhookSecret(endpointId: string) {
-    if (!token.value) return null;
+    if (!hasCredential.value) return null;
     busy.value = true;
     error.value = "";
     secret.value = "";
@@ -606,7 +663,7 @@ export const useAdminStore = defineStore("admin", () => {
         `/api/v1/admin/webhooks/${encodeURIComponent(endpointId)}/rotate-secret`,
         {
           method: "POST",
-          headers: { Authorization: `Bearer ${token.value}` },
+          headers: authHeaders(),
         },
       );
       secret.value = result.secret;
@@ -621,7 +678,7 @@ export const useAdminStore = defineStore("admin", () => {
   }
 
   async function sendTestWebhook(endpointId: string) {
-    if (!token.value) return null;
+    if (!hasCredential.value) return null;
     busy.value = true;
     error.value = "";
     try {
@@ -632,7 +689,7 @@ export const useAdminStore = defineStore("admin", () => {
         lastError: string | null;
       }>(`/api/v1/admin/webhooks/${encodeURIComponent(endpointId)}/test`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token.value}` },
+        headers: authHeaders(),
       });
     } catch (e) {
       error.value = errorMessageKey(e);
@@ -647,7 +704,7 @@ export const useAdminStore = defineStore("admin", () => {
     endpointId?: string;
     status?: string;
   }) {
-    if (!token.value) return [];
+    if (!hasCredential.value) return [];
     const params = new URLSearchParams();
     if (filters?.productId) params.set("productId", filters.productId);
     if (filters?.endpointId) params.set("endpointId", filters.endpointId);
@@ -656,13 +713,13 @@ export const useAdminStore = defineStore("admin", () => {
     return $fetch<Array<Record<string, unknown>>>(
       `/api/v1/admin/webhooks/deliveries${query}`,
       {
-        headers: { Authorization: `Bearer ${token.value}` },
+        headers: authHeaders(),
       },
     );
   }
 
   async function retryWebhookDelivery(deliveryId: string) {
-    if (!token.value) return false;
+    if (!hasCredential.value) return false;
     busy.value = true;
     error.value = "";
     try {
@@ -670,7 +727,7 @@ export const useAdminStore = defineStore("admin", () => {
         `/api/v1/admin/webhooks/deliveries/${encodeURIComponent(deliveryId)}/retry`,
         {
           method: "POST",
-          headers: { Authorization: `Bearer ${token.value}` },
+          headers: authHeaders(),
         },
       );
       return true;
@@ -684,10 +741,24 @@ export const useAdminStore = defineStore("admin", () => {
 
   async function resolve(): Promise<void> {
     if (resolved.value) return;
+    const session = await fetchSessionStatus();
+    if (session) {
+      oidcEnabled.value = session.oidcEnabled;
+      devEnabled.value =
+        session.devEnabled || config.public.devLoginEnabled === true;
+    }
+    if (session?.authenticated) {
+      authMode.value = "oidc";
+      token.value = "";
+      tokenInput.value = "";
+      await load();
+      return;
+    }
     const stored = readStoredToken();
     if (stored) {
       token.value = stored;
       tokenInput.value = stored;
+      authMode.value = stored === "dev-admin" ? "dev" : "token";
       await load();
     } else {
       resolved.value = true;
@@ -697,6 +768,7 @@ export const useAdminStore = defineStore("admin", () => {
   return {
     token,
     tokenInput,
+    authMode,
     busy,
     error,
     secret,
@@ -705,9 +777,12 @@ export const useAdminStore = defineStore("admin", () => {
     can,
     hasRole,
     resolved,
+    oidcEnabled,
     devEnabled,
     isAuthenticated,
+    authHeaders,
     load,
+    signInSso,
     signInWithToken,
     signInDev,
     disconnect,

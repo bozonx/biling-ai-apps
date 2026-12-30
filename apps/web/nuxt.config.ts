@@ -11,7 +11,39 @@ export default defineNuxtConfig({
   },
   runtimeConfig: {
     // Server-only: where the Nitro proxy forwards /api/v1/** (NUXT_API_URL).
-    apiUrl: "http://localhost:3010",
+    apiUrl:
+      process.env.NUXT_API_URL ||
+      process.env.BILLING_API_URL ||
+      "http://localhost:3010",
+    redisUrl: process.env.REDIS_URL || "",
+    redisHost: process.env.REDIS_HOST || "localhost",
+    redisPort: Number(process.env.REDIS_PORT || 6380),
+    sessionSecret: process.env.WEB_SESSION_SECRET || "",
+    publicOrigin: process.env.WEB_PUBLIC_ORIGIN || "",
+    cookieSecure: process.env.WEB_COOKIE_SECURE
+      ? process.env.WEB_COOKIE_SECURE === "true"
+      : process.env.NODE_ENV === "production",
+    devAccountEnabled:
+      process.env.NODE_ENV !== "production" &&
+      process.env.DEV_ACCOUNT_ENABLED === "true",
+    userOidc: {
+      issuer: process.env.USER_OIDC_ISSUER || "",
+      audience: process.env.USER_OIDC_AUDIENCE || "",
+      clientId: process.env.WEB_USER_OIDC_CLIENT_ID || "",
+      clientSecret: process.env.WEB_USER_OIDC_CLIENT_SECRET || "",
+      scopes:
+        process.env.WEB_USER_OIDC_SCOPES ||
+        "openid profile email offline_access",
+    },
+    staffOidc: {
+      issuer: process.env.STAFF_OIDC_ISSUER || "",
+      audience: process.env.STAFF_OIDC_AUDIENCE || "",
+      clientId: process.env.WEB_STAFF_OIDC_CLIENT_ID || "",
+      clientSecret: process.env.WEB_STAFF_OIDC_CLIENT_SECRET || "",
+      scopes:
+        process.env.WEB_STAFF_OIDC_SCOPES ||
+        "openid profile email offline_access",
+    },
     public: {
       // Product name shown in the UI (NUXT_PUBLIC_APP_NAME).
       appName: "Billing AI",

@@ -1,8 +1,79 @@
+import { getRedisStore } from "../../utils/redis";
+import {
+  getRealmOidcConfig,
+  isOidcConfigured,
+  refreshOidcTokens,
+} from "../../utils/oidc";
+import { assertSameOrigin, resolveSessionSecret } from "../../utils/security";
+import {
+  clearSessionCookie,
+  getValidAccessToken,
+  hasSessionCookie,
+  readSessionIdFromCookie,
+  type AuthRealm,
+} from "../../utils/session";
+
 // Same-origin proxy to the billing API, so the browser never needs CORS.
-export default defineEventHandler((event) => {
-  const { apiUrl } = useRuntimeConfig(event);
+// Attaches the BFF OIDC access token from Redis when a session cookie is present.
+export default defineEventHandler(async (event) => {
+  const runtimeConfig = useRuntimeConfig(event);
+  assertSameOrigin(event, runtimeConfig.publicOrigin);
+
+  const pathname = event.path.split("?")[0] ?? event.path;
+  const realm: AuthRealm =
+    pathname === "/api/v1/admin" || pathname.startsWith("/api/v1/admin/")
+      ? "admin"
+      : "user";
+
+  const headers: Record<string, string | undefined> = {
+    cookie: undefined,
+  };
+
+  if (hasSessionCookie(event, realm)) {
+    const secret = resolveSessionSecret(runtimeConfig.sessionSecret);
+    const sessionId = readSessionIdFromCookie(event, realm, secret);
+    if (!sessionId) {
+      clearSessionCookie(event, realm, runtimeConfig.cookieSecure);
+      throw createError({
+        statusCode: 401,
+        data: {
+          code: realm === "admin" ? "STAFF_AUTH_REQUIRED" : "AUTH_REQUIRED",
+        },
+        message: "Session expired",
+      });
+    }
+
+    const store = getRedisStore(runtimeConfig);
+    const oidcConfig = getRealmOidcConfig(runtimeConfig, realm);
+    const accessToken = await getValidAccessToken({
+      store,
+      realm,
+      sessionId,
+      refreshFn: async (refreshToken) => {
+        if (!isOidcConfigured(oidcConfig)) {
+          throw new Error("OIDC_NOT_CONFIGURED");
+        }
+        return refreshOidcTokens(oidcConfig, refreshToken);
+      },
+    });
+
+    if (!accessToken) {
+      clearSessionCookie(event, realm, runtimeConfig.cookieSecure);
+      throw createError({
+        statusCode: 401,
+        data: {
+          code: realm === "admin" ? "STAFF_AUTH_REQUIRED" : "AUTH_REQUIRED",
+        },
+        message: "Session expired",
+      });
+    }
+
+    headers.authorization = `Bearer ${accessToken}`;
+  }
+
   return proxyRequest(
     event,
-    `${String(apiUrl).replace(/\/+$/, "")}${event.path}`,
+    `${String(runtimeConfig.apiUrl).replace(/\/+$/, "")}${event.path}`,
+    { headers },
   );
 });

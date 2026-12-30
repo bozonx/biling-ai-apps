@@ -3,13 +3,22 @@ definePageMeta({ layout: "auth" });
 const { t } = useI18n();
 useHead({ title: () => t("auth.signInTitle") });
 
-const config = useRuntimeConfig();
 const auth = useAuthStore();
 const route = useRoute();
 const loading = ref(false);
-const error = computed(() => signInError.value ?? auth.restoreError);
 const signInError = ref<unknown>(null);
-const devEnabled = computed(() => config.public.devLoginEnabled === true);
+
+const callbackError = computed(() => {
+  const code = route.query.auth_error;
+  return typeof code === "string" && code.length > 0
+    ? new ApiError(code)
+    : null;
+});
+const error = computed(
+  () => signInError.value ?? callbackError.value ?? auth.restoreError,
+);
+const ssoEnabled = computed(() => auth.oidcEnabled);
+const devEnabled = computed(() => auth.devEnabled);
 
 function redirectTarget() {
   const value = route.query.redirect;
@@ -28,6 +37,12 @@ async function retryRestore() {
   } finally {
     loading.value = false;
   }
+}
+
+function signInSso() {
+  loading.value = true;
+  signInError.value = null;
+  auth.signInSso(redirectTarget());
 }
 
 async function signInDev() {
@@ -65,9 +80,11 @@ async function signInDev() {
       size="lg"
       icon="i-lucide-key-round"
       :label="t('auth.signInSso')"
-      disabled
+      :disabled="!ssoEnabled"
+      :loading="loading && ssoEnabled"
+      @click="signInSso"
     />
-    <p class="-mt-3 text-center text-xs text-dimmed">
+    <p v-if="!ssoEnabled" class="-mt-3 text-center text-xs text-dimmed">
       {{ t("auth.ssoUnavailable") }}
     </p>
 
