@@ -428,9 +428,8 @@ export async function handleGeminiLiveUpgrade(
     return;
   }
 
-  const requestKey =
-    headerValue(req.headers, "idempotency-key") ??
-    `gl_${randomUUID().replace(/-/g, "")}`;
+  const explicitKey = headerValue(req.headers, "idempotency-key");
+  const requestKey = explicitKey ?? `gl_${randomUUID().replace(/-/g, "")}`;
   const preRequestedModel =
     url.searchParams.get("model")?.trim() ||
     headerValue(req.headers, "x-billing-model")?.trim() ||
@@ -480,6 +479,15 @@ export async function handleGeminiLiveUpgrade(
           modelId: targetModel.id,
         }),
       );
+      if (explicitKey) {
+        const existing = await service.outbox.findExisting(requestKey);
+        if (existing) {
+          if (existing.fingerprint !== fingerprint) {
+            throw new ConflictException({ code: "IDEMPOTENCY_CONFLICT" });
+          }
+          throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
+        }
+      }
       const reserved = await service.billing
         .reserveMetered(
           authContext.productId,
@@ -659,8 +667,16 @@ export async function handleGeminiLiveUpgrade(
         setupSection.model = `models/${targetModel.model}`;
       }
       const normalizedSetup = JSON.stringify(setupObj);
+      const rawConfigBaseUrl = execCtx!.configs.google?.baseUrl?.trim();
+      const normalizedConfigBaseUrl = rawConfigBaseUrl
+        ? rawConfigBaseUrl
+            .replace(/^https:\/\//i, "wss://")
+            .replace(/^http:\/\//i, "ws://")
+        : undefined;
       const upstreamUrl =
-        options?.upstreamUrl ?? DEFAULT_GEMINI_LIVE_UPSTREAM_URL;
+        options?.upstreamUrl ??
+        normalizedConfigBaseUrl ??
+        DEFAULT_GEMINI_LIVE_UPSTREAM_URL;
 
       upstream = new WebSocket(upstreamUrl, {
         headers: {

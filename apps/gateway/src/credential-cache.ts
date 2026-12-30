@@ -4,6 +4,7 @@ import type {
   ResolvedProviderCredential,
 } from "@billing/contracts";
 import type { InternalBillingClient } from "./internal-client.js";
+import { TtlCache } from "./ttl-cache.js";
 
 export const CREDENTIALS_INVALIDATION_CHANNEL =
   "billing:credentials:invalidate";
@@ -26,18 +27,14 @@ export interface PlatformCredentialsSnapshot {
 
 export class CredentialCache {
   private subscriber?: Redis;
-  private productCache = new Map<
+  private productCache: TtlCache<
     string,
     {
       productId: string;
       credentials: Map<string, ResolvedProviderCredential>;
-      expiresAt: number;
     }
-  >();
-  private accountCache = new Map<
-    string,
-    { credential: ResolvedProviderCredential | null; expiresAt: number }
-  >();
+  >;
+  private accountCache: TtlCache<string, ResolvedProviderCredential | null>;
 
   constructor(
     private readonly billing: Pick<
@@ -46,7 +43,10 @@ export class CredentialCache {
     >,
     private readonly redisConfig?: { host: string; port: number },
     private readonly ttlMs: number = DEFAULT_TTL_MS,
-  ) {}
+  ) {
+    this.productCache = new TtlCache(this.ttlMs, 1000);
+    this.accountCache = new TtlCache(this.ttlMs, 5000);
+  }
 
   async start() {
     if (!this.redisConfig || this.subscriber) return;
@@ -94,29 +94,19 @@ export class CredentialCache {
 
   invalidate(message: InvalidationMessage) {
     if (message.scope === "product") {
-      for (const [keyHash, entry] of this.productCache.entries()) {
-        if (entry.productId === message.productId) {
-          this.productCache.delete(keyHash);
-        }
-      }
+      this.productCache.deleteWhere(
+        (entry) => entry.productId === message.productId,
+      );
       return;
     }
     if (message.scope === "account") {
       if (message.provider) {
         const suffix = `:${message.accountId}:${message.provider}`;
-        for (const key of this.accountCache.keys()) {
-          if (key.endsWith(suffix)) {
-            this.accountCache.delete(key);
-          }
-        }
+        this.accountCache.deleteWhere((_value, key) => key.endsWith(suffix));
         return;
       }
       const segment = `:${message.accountId}:`;
-      for (const key of this.accountCache.keys()) {
-        if (key.includes(segment)) {
-          this.accountCache.delete(key);
-        }
-      }
+      this.accountCache.deleteWhere((_value, key) => key.includes(segment));
     }
   }
 
@@ -131,9 +121,8 @@ export class CredentialCache {
       return { keys: mergedKeys, configs };
     }
 
-    const now = Date.now();
     let cached = this.productCache.get(productId);
-    if (!cached || cached.expiresAt <= now) {
+    if (!cached) {
       try {
         const result = await this.billing.productCredentials(productId);
         const map = new Map<string, ResolvedProviderCredential>();
@@ -143,7 +132,6 @@ export class CredentialCache {
         cached = {
           productId: result.productId,
           credentials: map,
-          expiresAt: now + this.ttlMs,
         };
         this.productCache.set(productId, cached);
       } catch {
@@ -169,20 +157,16 @@ export class CredentialCache {
   ): Promise<ResolvedProviderCredential | null> {
     if (!productId) return null;
     const cacheKey = `${productId}:${accountId}:${provider}`;
-    const now = Date.now();
     const cached = this.accountCache.get(cacheKey);
-    if (cached && cached.expiresAt > now) {
-      return cached.credential;
+    if (cached !== undefined) {
+      return cached;
     }
     const result = await this.billing.accountCredential(
       productId,
       accountId,
       provider,
     );
-    this.accountCache.set(cacheKey, {
-      credential: result.credential,
-      expiresAt: now + this.ttlMs,
-    });
+    this.accountCache.set(cacheKey, result.credential);
     return result.credential;
   }
 }

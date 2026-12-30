@@ -287,6 +287,19 @@ export async function handleDeepgramBatchHttp(
         bodyType: Buffer.isBuffer(options.body) ? options.body.length : "json",
       }),
     );
+    const existing = await service.outbox.findExisting(key);
+    if (existing) {
+      if (existing.fingerprint !== fingerprint) {
+        throw new ConflictException({ code: "IDEMPOTENCY_CONFLICT" });
+      }
+      if (existing.response) {
+        if ((existing.response as { error?: unknown }).error) {
+          throw new ServiceUnavailableException({ code: "PROVIDER_FAILED" });
+        }
+        return existing.response;
+      }
+      throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
+    }
     const reserved = await service.billing
       .reserveMetered(
         authContext.productId,
@@ -316,6 +329,7 @@ export async function handleDeepgramBatchHttp(
     "http",
     searchParams,
     targetModel.model,
+    execCtx.configs.deepgram?.baseUrl,
   );
   const fetchFn = options.fetchImpl ?? fetch;
 
@@ -328,6 +342,7 @@ export async function handleDeepgramBatchHttp(
         "Content-Type": contentTypeHeader,
       },
       body: requestBody,
+      signal: AbortSignal.timeout(120_000),
     });
   } catch {
     if (isByok) {
@@ -444,6 +459,15 @@ function zUrlBody(body: unknown): { url: string } {
   if (!raw) {
     throw new BadRequestException({ code: "INVALID_REQUEST" });
   }
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+  } catch (error) {
+    if (error instanceof BadRequestException) throw error;
+    throw new BadRequestException({ code: "INVALID_REQUEST" });
+  }
   return { url: raw };
 }
 
@@ -515,9 +539,8 @@ export async function handleDeepgramLiveUpgrade(
   }
 
   const isByok = execCtx.mode === "byok";
-  const requestKey =
-    headerValue(req.headers, "idempotency-key") ??
-    `dg_${randomUUID().replace(/-/g, "")}`;
+  const explicitKey = headerValue(req.headers, "idempotency-key");
+  const requestKey = explicitKey ?? `dg_${randomUUID().replace(/-/g, "")}`;
   let hold: { id: string } | undefined;
 
   try {
@@ -540,6 +563,15 @@ export async function handleDeepgramLiveUpgrade(
           query: url.searchParams.toString(),
         }),
       );
+      if (explicitKey) {
+        const existing = await service.outbox.findExisting(requestKey);
+        if (existing) {
+          if (existing.fingerprint !== fingerprint) {
+            throw new ConflictException({ code: "IDEMPOTENCY_CONFLICT" });
+          }
+          throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
+        }
+      }
       const reserved = await service.billing
         .reserveMetered(
           authContext.productId,
@@ -575,7 +607,7 @@ export async function handleDeepgramLiveUpgrade(
     "ws",
     url.searchParams,
     targetModel.model,
-    options?.upstreamBaseUrl,
+    options?.upstreamBaseUrl ?? execCtx.configs.deepgram?.baseUrl,
   );
   const sampleRate = Number(url.searchParams.get("sample_rate") ?? "16000");
   const channels = Number(url.searchParams.get("channels") ?? "1");

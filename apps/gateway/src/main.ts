@@ -12,6 +12,7 @@ import rateLimit from "@fastify/rate-limit";
 import { Redis } from "ioredis";
 import { WebSocketServer } from "ws";
 import { gatewayLoggerOptions } from "./logging.js";
+import { resolveCorsConfig } from "./cors.js";
 import { AppModule, GatewayService } from "./module.js";
 import { handleDeepgramLiveUpgrade, writeWsHttpError } from "./stt-deepgram.js";
 import { handleGeminiLiveUpgrade } from "./live-google.js";
@@ -41,7 +42,7 @@ async function main() {
       done(null, body);
     },
   );
-  app.setGlobalPrefix("api/v1", { exclude: ["health"] });
+  app.setGlobalPrefix("api/v1", { exclude: ["health", "ready"] });
   await app.register(helmet);
 
   const rateLimitRedis = new Redis({
@@ -63,6 +64,15 @@ async function main() {
         ...routeOptions.config,
         rateLimit: { max: 30, timeWindow: 60_000 },
       };
+    } else if (
+      routeOptions.url !== "/health" &&
+      routeOptions.url !== "/ready" &&
+      routeOptions.url.startsWith("/api/v1/")
+    ) {
+      routeOptions.config = {
+        ...routeOptions.config,
+        rateLimit: { max: 300, timeWindow: 60_000 },
+      };
     }
   });
   await fastify.register(rateLimit, {
@@ -78,14 +88,10 @@ async function main() {
     errorResponseBuilder: () => ({ statusCode: 429, code: "RATE_LIMITED" }),
   });
 
-  const corsOrigin =
-    config.GATEWAY_CORS_ORIGIN ??
-    (config.NODE_ENV !== "production" && config.DEV_ACCOUNT_ENABLED
-      ? "*"
-      : undefined);
-  if (corsOrigin) {
+  const corsConfig = resolveCorsConfig(config);
+  if (corsConfig) {
     app.enableCors({
-      origin: corsOrigin === "*" ? true : corsOrigin,
+      origin: corsConfig.origins === "*" ? true : corsConfig.origins,
       methods: ["GET", "POST", "OPTIONS"],
       allowedHeaders: [
         "Authorization",

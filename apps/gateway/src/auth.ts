@@ -8,6 +8,7 @@ import {
   classifyGatewayToken,
 } from "@billing/contracts";
 import { parseOidcProductClients } from "./config.js";
+import { TtlCache } from "./ttl-cache.js";
 import type {
   InternalBillingClient,
   ProductByCode,
@@ -83,26 +84,14 @@ function mapBillingAuthError(error: unknown): never {
 
 export class GatewayAuthService {
   private subscriber?: Redis;
-  private readonly jwksCache = new Map<
+  private readonly jwksCache = new TtlCache<
     string,
     ReturnType<typeof createRemoteJWKSet>
-  >();
-  private readonly productByCodeCache = new Map<
-    string,
-    { data: ProductByCode; expiresAt: number }
-  >();
-  private readonly identityCache = new Map<
-    string,
-    { data: ResolvedIdentity; expiresAt: number }
-  >();
-  private readonly patCache = new Map<
-    string,
-    { data: ResolvedPat; expiresAt: number }
-  >();
-  private readonly s2sKeyCache = new Map<
-    string,
-    { data: ResolvedProductApiKey; expiresAt: number }
-  >();
+  >(60 * 60 * 1000, 100);
+  private readonly productByCodeCache: TtlCache<string, ProductByCode>;
+  private readonly identityCache: TtlCache<string, ResolvedIdentity>;
+  private readonly patCache: TtlCache<string, ResolvedPat>;
+  private readonly s2sKeyCache: TtlCache<string, ResolvedProductApiKey>;
 
   constructor(
     private readonly internalBilling: Pick<
@@ -114,7 +103,12 @@ export class GatewayAuthService {
     >,
     private readonly redisConfig?: { host: string; port: number },
     private readonly ttlMs: number = DEFAULT_CACHE_TTL_MS,
-  ) {}
+  ) {
+    this.productByCodeCache = new TtlCache(this.ttlMs, 1000);
+    this.identityCache = new TtlCache(this.ttlMs, 5000);
+    this.patCache = new TtlCache(this.ttlMs, 5000);
+    this.s2sKeyCache = new TtlCache(this.ttlMs, 5000);
+  }
 
   async start(): Promise<void> {
     if (!this.redisConfig || this.subscriber) return;
@@ -165,11 +159,9 @@ export class GatewayAuthService {
         this.s2sKeyCache.delete(message.keyHash);
       }
       if (message.productId) {
-        for (const [hash, entry] of this.s2sKeyCache.entries()) {
-          if (entry.data.productId === message.productId) {
-            this.s2sKeyCache.delete(hash);
-          }
-        }
+        this.s2sKeyCache.deleteWhere(
+          (entry) => entry.productId === message.productId,
+        );
       }
       return;
     }
@@ -178,18 +170,12 @@ export class GatewayAuthService {
         this.patCache.delete(message.keyHash);
       }
       if (message.keyId) {
-        for (const [hash, entry] of this.patCache.entries()) {
-          if (entry.data.keyId === message.keyId) {
-            this.patCache.delete(hash);
-          }
-        }
+        this.patCache.deleteWhere((entry) => entry.keyId === message.keyId);
       }
       if (message.accountId) {
-        for (const [hash, entry] of this.patCache.entries()) {
-          if (entry.data.accountId === message.accountId) {
-            this.patCache.delete(hash);
-          }
-        }
+        this.patCache.deleteWhere(
+          (entry) => entry.accountId === message.accountId,
+        );
       }
     }
   }
@@ -204,21 +190,17 @@ export class GatewayAuthService {
   }
 
   private async getActiveProductByCode(code: string): Promise<ProductByCode> {
-    const now = Date.now();
     const cached = this.productByCodeCache.get(code);
-    if (cached && cached.expiresAt > now) {
-      if (cached.data.status !== "active") {
+    if (cached) {
+      if (cached.status !== "active") {
         throw new ForbiddenException({ code: "PRODUCT_NOT_ACTIVE" });
       }
-      return cached.data;
+      return cached;
     }
     const product = await this.internalBilling
       .productByCode(code)
       .catch(mapBillingAuthError);
-    this.productByCodeCache.set(code, {
-      data: product,
-      expiresAt: now + this.ttlMs,
-    });
+    this.productByCodeCache.set(code, product);
     if (product.status !== "active") {
       throw new ForbiddenException({ code: "PRODUCT_NOT_ACTIVE" });
     }
@@ -285,10 +267,8 @@ export class GatewayAuthService {
 
     const product = await this.getActiveProductByCode(productCode);
     const cacheKey = `${oidcConfig.issuer}:${subject}:${product.productId}`;
-    const now = Date.now();
-    let identity = this.identityCache.get(cacheKey)?.data;
-    const cachedEntry = this.identityCache.get(cacheKey);
-    if (!cachedEntry || cachedEntry.expiresAt <= now) {
+    let identity = this.identityCache.get(cacheKey);
+    if (!identity) {
       identity = await this.internalBilling
         .resolveIdentity({
           issuer: oidcConfig.issuer,
@@ -306,10 +286,7 @@ export class GatewayAuthService {
           productId: product.productId,
         })
         .catch(mapBillingAuthError);
-      this.identityCache.set(cacheKey, {
-        data: identity,
-        expiresAt: now + this.ttlMs,
-      });
+      this.identityCache.set(cacheKey, identity);
     }
 
     if (!identity || identity.status !== "active") {
@@ -335,19 +312,12 @@ export class GatewayAuthService {
     productCodeHeader?: string,
   ): Promise<GatewayAuthContext> {
     const keyHash = sha256Hex(token);
-    const now = Date.now();
-    const cached = this.patCache.get(keyHash);
-    let pat: ResolvedPat;
-    if (cached && cached.expiresAt > now) {
-      pat = cached.data;
-    } else {
+    let pat = this.patCache.get(keyHash);
+    if (!pat) {
       pat = await this.internalBilling
         .resolvePat(token, ["ai:invoke"])
         .catch(mapBillingAuthError);
-      this.patCache.set(keyHash, {
-        data: pat,
-        expiresAt: now + this.ttlMs,
-      });
+      this.patCache.set(keyHash, pat);
     }
 
     if (pat.status !== "active") {
@@ -388,19 +358,12 @@ export class GatewayAuthService {
 
   private async authenticateS2sKey(token: string): Promise<GatewayAuthContext> {
     const keyHash = sha256Hex(token);
-    const now = Date.now();
-    const cached = this.s2sKeyCache.get(keyHash);
-    let resolved: ResolvedProductApiKey;
-    if (cached && cached.expiresAt > now) {
-      resolved = cached.data;
-    } else {
+    let resolved = this.s2sKeyCache.get(keyHash);
+    if (!resolved) {
       resolved = await this.internalBilling
         .resolveProductApiKey(token)
         .catch(mapBillingAuthError);
-      this.s2sKeyCache.set(keyHash, {
-        data: resolved,
-        expiresAt: now + this.ttlMs,
-      });
+      this.s2sKeyCache.set(keyHash, resolved);
     }
 
     return {

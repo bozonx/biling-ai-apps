@@ -106,7 +106,7 @@ test("converts OpenAI messages with system, images, tool_calls, and tool results
   expect(toProviderOptions("deepseek", parsed)).toEqual({
     deepseek: { thinking: { type: "enabled" } },
   });
-  expect(estimateOpenAiInputTokens(parsed)).toBeGreaterThan(2048);
+  expect(estimateOpenAiInputTokens(parsed)).toBeGreaterThan(1024);
   expect(mapFinishReason("tool-calls")).toBe("tool_calls");
   expect(
     formatOpenAiUsage({

@@ -465,7 +465,7 @@ test("CommitOutbox delivers byok_usage entries without hold_id", async () => {
   expect(queries.some((q) => q.includes("hold_id IS NOT NULL"))).toBe(true);
   expect(
     queries.some(
-      (q) => q.includes("state='delivered'") && q.includes("api_key=NULL"),
+      (q) => q.includes("state='delivered'") && !q.includes("api_key=NULL"),
     ),
   ).toBe(true);
 });

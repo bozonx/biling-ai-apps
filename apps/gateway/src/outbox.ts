@@ -1,5 +1,9 @@
+import { ConflictException, Logger } from "@nestjs/common";
 import { Pool } from "pg";
+import { BillingHttpError } from "@billing/client";
 import type { InternalBillingClient } from "./internal-client.js";
+
+const CLEANUP_INTERVAL_MS = 10 * 60 * 1000;
 
 export type Delivery =
   | {
@@ -13,17 +17,60 @@ export type Delivery =
       payload: Parameters<InternalBillingClient["recordByokUsage"]>[1];
     };
 
+export interface OutboxLogger {
+  warn(message: string): void;
+}
+
+function formatDeliveryError(error: unknown): string {
+  if (
+    error instanceof BillingHttpError ||
+    (error instanceof Error &&
+      error.name === "BillingHttpError" &&
+      "status" in error &&
+      typeof (error as { status: unknown }).status === "number")
+  ) {
+    const httpError = error as { status: number; code?: string };
+    return `Billing HTTP ${httpError.status}${httpError.code ? `: ${httpError.code}` : ""}`.slice(
+      0,
+      500,
+    );
+  }
+  if (error instanceof Error) {
+    return error.message
+      .replace(/Bearer\s+\S+/gi, "Bearer [REDACTED]")
+      .slice(0, 500);
+  }
+  return "Billing delivery failed";
+}
+
 export class CommitOutbox {
+  private activeFlush?: Promise<void>;
+  private pendingReflush = false;
+  private lastCleanupAt = 0;
+
   constructor(
     readonly pool: Pool,
     readonly billing: Pick<
       InternalBillingClient,
       "commitMetered" | "releaseHold" | "recordByokUsage" | "reportDiscrepancy"
     >,
+    private readonly logger: OutboxLogger = new Logger(CommitOutbox.name),
   ) {}
 
   async initialize() {
     await this.pool.query("SELECT 1 FROM gateway.commit_outbox LIMIT 0");
+  }
+
+  async findExisting(
+    key: string,
+  ): Promise<{ fingerprint: string; response: unknown } | null> {
+    const result = await this.pool.query(
+      `SELECT fingerprint,response FROM gateway.commit_outbox WHERE request_key=$1`,
+      [key],
+    );
+    const row = result.rows[0] as
+      { fingerprint: string; response: unknown } | undefined;
+    return row ?? null;
   }
 
   async begin(
@@ -38,12 +85,12 @@ export class CommitOutbox {
     );
     const row = (
       await this.pool.query(
-        `SELECT * FROM gateway.commit_outbox WHERE request_key=$1`,
+        `SELECT fingerprint,response FROM gateway.commit_outbox WHERE request_key=$1`,
         [key],
       )
     ).rows[0] as { fingerprint: string; response: unknown };
     if (row.fingerprint !== fingerprint)
-      throw new Error("IDEMPOTENCY_CONFLICT");
+      throw new ConflictException({ code: "IDEMPOTENCY_CONFLICT" });
     return { created: inserted.rowCount === 1, response: row.response };
   }
 
@@ -83,7 +130,26 @@ export class CommitOutbox {
     );
   }
 
-  async flush() {
+  async flush(): Promise<void> {
+    if (this.activeFlush) {
+      this.pendingReflush = true;
+      return this.activeFlush;
+    }
+    const run = async () => {
+      try {
+        do {
+          this.pendingReflush = false;
+          await this.runFlushOnce();
+        } while (this.pendingReflush);
+      } finally {
+        this.activeFlush = undefined;
+      }
+    };
+    this.activeFlush = run();
+    return this.activeFlush;
+  }
+
+  private async runFlushOnce(): Promise<void> {
     const stalled = await this.pool.query(
       `SELECT hold_id,state,product_id FROM gateway.commit_outbox WHERE hold_id IS NOT NULL AND ((state IN ('running','unknown') AND COALESCE(heartbeat_at, created_at) < now()-interval '5 minutes') OR (state='pending' AND attempts>=10)) LIMIT 20`,
     );
@@ -101,52 +167,89 @@ export class CommitOutbox {
             ? "provider_outcome_unknown"
             : "delivery_delayed",
         )
-        .catch(() => undefined);
+        .catch((error: unknown) => {
+          this.logger.warn(
+            `Failed to report discrepancy for hold ${row.hold_id}: ${formatDeliveryError(error)}`,
+          );
+        });
     }
     await this.pool.query(
       `UPDATE gateway.commit_outbox SET state='unknown',response=COALESCE(response, '{"error":{"code":"PROVIDER_FAILED"}}'::jsonb) WHERE hold_id IS NOT NULL AND state='running' AND COALESCE(heartbeat_at, created_at) < now()-interval '5 minutes'`,
     );
+
+    // Claim a batch in a short transaction so HTTP delivery never holds a DB connection.
+    const claimed = await this.claimBatch();
+    for (const row of claimed) {
+      try {
+        if (!row.product_id) {
+          throw new Error("OUTBOX_PRODUCT_ID_MISSING");
+        }
+        if (row.payload.action === "byok_usage")
+          await this.billing.recordByokUsage(
+            row.product_id,
+            row.payload.payload,
+            row.payload.idempotencyKey,
+          );
+        else if (row.payload.action === "release")
+          await this.billing.releaseHold(row.product_id, row.payload.holdId);
+        else
+          await this.billing.commitMetered(
+            row.product_id,
+            row.payload.holdId,
+            row.payload.usage!,
+          );
+        await this.pool.query(
+          `UPDATE gateway.commit_outbox SET state='delivered',last_error=NULL WHERE request_key=$1`,
+          [row.request_key],
+        );
+      } catch (error) {
+        const errorText = formatDeliveryError(error);
+        this.logger.warn(
+          `Outbox delivery failed for ${row.request_key}: ${errorText}`,
+        );
+        await this.pool.query(
+          `UPDATE gateway.commit_outbox SET attempts=attempts+1,last_error=$2,next_attempt_at=now()+interval '10 seconds' WHERE request_key=$1`,
+          [row.request_key, errorText],
+        );
+      }
+    }
+
+    const now = Date.now();
+    if (now - this.lastCleanupAt >= CLEANUP_INTERVAL_MS) {
+      this.lastCleanupAt = now;
+      await this.pool.query(
+        `DELETE FROM gateway.commit_outbox WHERE state='delivered' AND created_at < now()-interval '24 hours'`,
+      );
+    }
+  }
+
+  private async claimBatch(): Promise<
+    Array<{
+      request_key: string;
+      payload: Delivery;
+      product_id: string | null;
+    }>
+  > {
     const connection = await this.pool.connect();
     try {
       await connection.query("BEGIN");
       const rows = await connection.query(
         `SELECT request_key,payload,product_id FROM gateway.commit_outbox WHERE state='pending' AND next_attempt_at<=now() ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 20`,
       );
-      for (const row of rows.rows as {
+      const claimed = rows.rows as Array<{
         request_key: string;
         payload: Delivery;
         product_id: string | null;
-      }[]) {
-        try {
-          if (!row.product_id) {
-            throw new Error("OUTBOX_PRODUCT_ID_MISSING");
-          }
-          if (row.payload.action === "byok_usage")
-            await this.billing.recordByokUsage(
-              row.product_id,
-              row.payload.payload,
-              row.payload.idempotencyKey,
-            );
-          else if (row.payload.action === "release")
-            await this.billing.releaseHold(row.product_id, row.payload.holdId);
-          else
-            await this.billing.commitMetered(
-              row.product_id,
-              row.payload.holdId,
-              row.payload.usage!,
-            );
-          await connection.query(
-            `UPDATE gateway.commit_outbox SET state='delivered',last_error=NULL,api_key=NULL WHERE request_key=$1`,
-            [row.request_key],
-          );
-        } catch {
-          await connection.query(
-            `UPDATE gateway.commit_outbox SET attempts=attempts+1,last_error='Billing delivery failed',next_attempt_at=now()+interval '10 seconds' WHERE request_key=$1`,
-            [row.request_key],
-          );
-        }
+      }>;
+      if (claimed.length > 0) {
+        const keys = claimed.map((row) => row.request_key);
+        await connection.query(
+          `UPDATE gateway.commit_outbox SET next_attempt_at=now()+interval '30 seconds' WHERE request_key = ANY($1::text[])`,
+          [keys],
+        );
       }
       await connection.query("COMMIT");
+      return claimed;
     } catch (error) {
       await connection.query("ROLLBACK");
       throw error;

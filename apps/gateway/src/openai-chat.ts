@@ -1,3 +1,4 @@
+import { BadRequestException } from "@nestjs/common";
 import {
   jsonSchema,
   tool,
@@ -123,6 +124,44 @@ function contentToText(
     .join("");
 }
 
+function isPrivateHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (
+    lower === "localhost" ||
+    lower.endsWith(".local") ||
+    lower.endsWith(".internal")
+  ) {
+    return true;
+  }
+  const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(lower);
+  if (ipv4Match) {
+    const a = Number(ipv4Match[1]);
+    const b = Number(ipv4Match[2]);
+    if (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127)
+    ) {
+      return true;
+    }
+  }
+  if (
+    lower === "::1" ||
+    lower === "::" ||
+    lower.startsWith("fc") ||
+    lower.startsWith("fd") ||
+    lower.startsWith("fe80:") ||
+    lower.startsWith("::ffff:")
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function parseImagePart(url: string) {
   const dataMatch = /^data:([^;]+);base64,(.+)$/s.exec(url);
   if (dataMatch) {
@@ -132,9 +171,18 @@ function parseImagePart(url: string) {
       mediaType: dataMatch[1]!,
     };
   }
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new BadRequestException({ code: "INVALID_IMAGE_URL" });
+  }
+  if (parsed.protocol !== "https:" || isPrivateHostname(parsed.hostname)) {
+    throw new BadRequestException({ code: "INVALID_IMAGE_URL" });
+  }
   return {
     type: "image" as const,
-    image: new URL(url),
+    image: parsed,
   };
 }
 
@@ -299,29 +347,31 @@ export function toProviderOptions(
 }
 
 export function estimateOpenAiInputTokens(request: OpenAiChatRequest): number {
-  let bytes = 0;
+  let tokens = 0;
   for (const msg of request.messages) {
-    bytes += 32;
+    tokens += 12;
     if (typeof msg.content === "string") {
-      bytes += Buffer.byteLength(msg.content);
+      tokens += Math.ceil(Buffer.byteLength(msg.content) / 3);
     } else if (Array.isArray(msg.content)) {
       for (const part of msg.content) {
         if (part.type === "text" && "text" in part) {
-          bytes += Buffer.byteLength(String(part.text));
+          tokens += Math.ceil(Buffer.byteLength(String(part.text)) / 3);
         } else if (part.type === "image_url") {
           // Conservative reserve estimate for an image
-          bytes += 2048;
+          tokens += 1024;
         }
       }
     }
     if (msg.tool_calls) {
-      bytes += Buffer.byteLength(JSON.stringify(msg.tool_calls));
+      tokens += Math.ceil(
+        Buffer.byteLength(JSON.stringify(msg.tool_calls)) / 3,
+      );
     }
   }
   if (request.tools) {
-    bytes += Buffer.byteLength(JSON.stringify(request.tools));
+    tokens += Math.ceil(Buffer.byteLength(JSON.stringify(request.tools)) / 3);
   }
-  return Math.max(1, bytes);
+  return Math.max(1, tokens);
 }
 
 export function mapFinishReason(

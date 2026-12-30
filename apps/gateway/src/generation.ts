@@ -27,6 +27,41 @@ import {
   type MeteredUsagePayload,
 } from "./provider-usage.js";
 
+const NON_STREAM_TIMEOUT_MS = 120_000;
+const STREAM_TIMEOUT_MS = 300_000;
+
+function withTimeout(
+  signal: AbortSignal | undefined,
+  timeoutMs: number,
+): AbortSignal {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
+function extractReasoningText(
+  responseMessages: ModelMessage[] | undefined,
+): string | undefined {
+  if (!Array.isArray(responseMessages)) return undefined;
+  const parts: string[] = [];
+  for (const msg of responseMessages) {
+    if (msg.role !== "assistant" || !Array.isArray(msg.content)) continue;
+    for (const part of msg.content) {
+      if (
+        part &&
+        typeof part === "object" &&
+        "type" in part &&
+        part.type === "reasoning" &&
+        "text" in part &&
+        typeof part.text === "string"
+      ) {
+        parts.push(part.text);
+      }
+    }
+  }
+  const combined = parts.join("");
+  return combined || undefined;
+}
+
 export class ProviderRejected extends Error {
   constructor(
     message: string,
@@ -310,7 +345,7 @@ export async function executeLlm(
               : {}),
           }
         : {}),
-      ...(request.abortSignal ? { abortSignal: request.abortSignal } : {}),
+      abortSignal: withTimeout(request.abortSignal, NON_STREAM_TIMEOUT_MS),
     })
     .catch((error) => {
       if (rejected)
@@ -334,8 +369,10 @@ export async function executeLlm(
     if (capture) await capture(usage);
   }
 
+  const reasoning = extractReasoningText(result.responseMessages);
   return {
     text: result.text,
+    ...(reasoning ? { reasoning } : {}),
     finishReason: result.finishReason,
     toolCalls: result.toolCalls.map((tc) => ({
       toolCallId: tc.toolCallId,
@@ -394,7 +431,7 @@ export async function* streamLlm(
       ...(request.providerOptions
         ? { providerOptions: request.providerOptions }
         : {}),
-      ...(request.abortSignal ? { abortSignal: request.abortSignal } : {}),
+      abortSignal: withTimeout(request.abortSignal, STREAM_TIMEOUT_MS),
     })) {
       if (part.type === "usage") {
         sdkUsage = part.usage;

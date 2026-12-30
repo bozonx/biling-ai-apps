@@ -50,13 +50,13 @@ Integration smoke запускает изолированные PostgreSQL/Redis
 Команды выполняются из корня репозитория. Без профилей Compose запускает
 PostgreSQL (`localhost:5433`) и Redis (`localhost:6380`).
 
-| Что запустить | Команда | Сервисы |
-| --- | --- | --- |
-| Базовая инфраструктура | `docker compose up -d --wait` | `postgres`, `redis` |
-| Все сервисы приложения | `docker compose --profile app up -d --build` | `postgres`, `redis`, `api`, `worker`, `gateway` |
-| Gateway и его зависимости | `docker compose up -d --build gateway` | `postgres`, `redis`, `api`, `gateway` |
-| Только тестовый OIDC-провайдер | `docker compose --profile oidc up -d mock-oidc` | `mock-oidc` |
-| Все сервисы Compose | `docker compose --profile app --profile oidc up -d --build` | `postgres`, `redis`, `api`, `worker`, `gateway`, `mock-oidc` |
+| Что запустить                  | Команда                                                     | Сервисы                                                      |
+| ------------------------------ | ----------------------------------------------------------- | ------------------------------------------------------------ |
+| Базовая инфраструктура         | `docker compose up -d --wait`                               | `postgres`, `redis`                                          |
+| Все сервисы приложения         | `docker compose --profile app up -d --build`                | `postgres`, `redis`, `api`, `worker`, `gateway`              |
+| Gateway и его зависимости      | `docker compose up -d --build gateway`                      | `postgres`, `redis`, `api`, `gateway`                        |
+| Только тестовый OIDC-провайдер | `docker compose --profile oidc up -d mock-oidc`             | `mock-oidc`                                                  |
+| Все сервисы Compose            | `docker compose --profile app --profile oidc up -d --build` | `postgres`, `redis`, `api`, `worker`, `gateway`, `mock-oidc` |
 
 При явном указании `gateway` Compose автоматически запускает его зависимости.
 Проверить состояние можно через `docker compose ps`. API доступен на
@@ -188,7 +188,7 @@ API ограничивает запросы до 120 в минуту на IP ч�
 данные Payment должны поступать из доверенного процесса. Trial и пропорциональные
 доплаты при апгрейде пока не поддерживаются.
 
-Ключи AI-провайдеров задаются в корневом `.env`: `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, `GROQ_API_KEY` (а также зарезервированный `DEEPGRAM_API_KEY` — пока не используется в gateway). Все ключи необязательны; пустые значения считаются отсутствующими. Ключи читает только gateway; Docker Compose передаёт их в контейнер gateway. После изменения нужен перезапуск gateway. Не передавайте ключи в публичные переменные Nuxt и не добавляйте их в репозиторий. Текстовая генерация через ai-kit реализована в gateway; настройка метеринга описана в README.md.
+Ключи AI-провайдеров задаются в корневом `.env`: `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, `DEEPGRAM_API_KEY`, `GROQ_API_KEY`. Все ключи необязательны; пустые значения считаются отсутствующими. Ключи читает только gateway; Docker Compose передаёт их в контейнер gateway. После изменения нужен перезапуск gateway. Не передавайте ключи в публичные переменные Nuxt и не добавляйте их в репозиторий. Текстовая генерация через ai-kit и прокси STT (Deepgram, Gemini Live) реализованы в gateway; настройка метеринга описана в README.md.
 
 ### Каталог и лимиты первого этапа
 

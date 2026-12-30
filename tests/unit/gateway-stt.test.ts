@@ -132,6 +132,7 @@ function createMockService(overrides: Partial<Record<string, unknown>> = {}) {
       extendHold,
     },
     outbox: {
+      findExisting: makeSpy(async () => null),
       begin: outboxBegin,
       enqueue: outboxEnqueue,
       flush: outboxFlush,
