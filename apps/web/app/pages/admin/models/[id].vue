@@ -381,8 +381,14 @@ async function confirmDeleteModel() {
                 aiModel.contextWindowTokens ||
                 aiModel.maxOutputTokens ||
                 aiModel.canUseImages ||
+                aiModel.canUseAudio ||
+                aiModel.canUseVideo ||
+                aiModel.canUsePdf ||
                 aiModel.canUseTools ||
-                aiModel.supportsReasoning
+                aiModel.supportsReasoning ||
+                aiModel.supportsStructuredOutput ||
+                aiModel.supportsWebSearch ||
+                aiModel.supportsDiarization
               "
               class="flex flex-wrap items-center gap-2 text-xs text-muted"
             >
@@ -409,6 +415,30 @@ async function confirmDeleteModel() {
                 {{ t("admin.routes.capImages") }}
               </UBadge>
               <UBadge
+                v-if="aiModel.canUseAudio"
+                color="neutral"
+                variant="subtle"
+                size="xs"
+              >
+                {{ t("admin.routes.capAudio") }}
+              </UBadge>
+              <UBadge
+                v-if="aiModel.canUseVideo"
+                color="neutral"
+                variant="subtle"
+                size="xs"
+              >
+                {{ t("admin.routes.capVideo") }}
+              </UBadge>
+              <UBadge
+                v-if="aiModel.canUsePdf"
+                color="neutral"
+                variant="subtle"
+                size="xs"
+              >
+                {{ t("admin.routes.capPdf") }}
+              </UBadge>
+              <UBadge
                 v-if="aiModel.canUseTools"
                 color="neutral"
                 variant="subtle"
@@ -423,6 +453,30 @@ async function confirmDeleteModel() {
                 size="xs"
               >
                 {{ t("admin.routes.capReasoning") }}
+              </UBadge>
+              <UBadge
+                v-if="aiModel.supportsStructuredOutput"
+                color="neutral"
+                variant="subtle"
+                size="xs"
+              >
+                {{ t("admin.routes.capStructuredOutput") }}
+              </UBadge>
+              <UBadge
+                v-if="aiModel.supportsWebSearch"
+                color="neutral"
+                variant="subtle"
+                size="xs"
+              >
+                {{ t("admin.routes.capWebSearch") }}
+              </UBadge>
+              <UBadge
+                v-if="aiModel.supportsDiarization"
+                color="neutral"
+                variant="subtle"
+                size="xs"
+              >
+                {{ t("admin.routes.capDiarization") }}
               </UBadge>
             </div>
 

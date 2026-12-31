@@ -163,23 +163,70 @@ watch(
   { immediate: true },
 );
 
+const AI_MODEL_LLM_CAPABILITY_FIELDS = [
+  "canUseImages",
+  "canUseAudio",
+  "canUseVideo",
+  "canUsePdf",
+  "canUseTools",
+  "supportsReasoning",
+  "supportsStructuredOutput",
+  "supportsWebSearch",
+] as const;
+
+const AI_MODEL_STT_CAPABILITY_FIELDS = ["supportsDiarization"] as const;
+
+function isAiModelFieldVisibleForKind(field: string, kind: string): boolean {
+  if (field === "contextWindowTokens") {
+    return kind === "llm" || kind === "embed";
+  }
+  if (field === "maxOutputTokens") {
+    return kind === "llm";
+  }
+  if ((AI_MODEL_LLM_CAPABILITY_FIELDS as readonly string[]).includes(field)) {
+    return kind === "llm";
+  }
+  if ((AI_MODEL_STT_CAPABILITY_FIELDS as readonly string[]).includes(field)) {
+    return kind === "stt";
+  }
+  return true;
+}
+
 watch(
   () => values.kind,
   (newKind) => {
-    if (
-      props.action === "aiModel" &&
-      newKind &&
-      isOpen.value &&
-      props.mode === "create"
-    ) {
-      const availableProviders = getSelectOptions("provider").map(
-        (o) => o.value,
-      );
+    if (props.action === "aiModel" && newKind && isOpen.value) {
+      if (props.mode === "create") {
+        const availableProviders = getSelectOptions("provider").map(
+          (o) => o.value,
+        );
+        if (
+          availableProviders.length > 0 &&
+          !availableProviders.includes(values.provider)
+        ) {
+          values.provider = availableProviders[0];
+        }
+      }
+      const availableVariants = getSelectOptions("variant").map((o) => o.value);
       if (
-        availableProviders.length > 0 &&
-        !availableProviders.includes(values.provider)
+        availableVariants.length > 0 &&
+        !availableVariants.includes(values.variant)
       ) {
-        values.provider = availableProviders[0];
+        values.variant = availableVariants[0];
+      }
+      if (newKind !== "llm" && newKind !== "embed") {
+        values.contextWindowTokens = "";
+      }
+      if (newKind !== "llm") {
+        values.maxOutputTokens = "";
+        for (const cap of AI_MODEL_LLM_CAPABILITY_FIELDS) {
+          values[cap] = false;
+        }
+      }
+      if (newKind !== "stt") {
+        for (const cap of AI_MODEL_STT_CAPABILITY_FIELDS) {
+          values[cap] = false;
+        }
       }
     }
     if (
@@ -337,6 +384,12 @@ const visibleFields = computed(() => {
       : null;
   return fields.value.filter((f) => {
     if (
+      props.action === "aiModel" &&
+      !isAiModelFieldVisibleForKind(f, String(values.kind ?? ""))
+    ) {
+      return false;
+    }
+    if (
       props.action === "feature" &&
       f === "defaultModelId" &&
       values.pricing === "fixed"
@@ -420,6 +473,23 @@ function isFieldDisabled(field: string): boolean {
 async function onSubmit() {
   formError.value = "";
   const submitValues: Record<string, any> = { ...values };
+  if (props.action === "aiModel") {
+    const kind = String(submitValues.kind ?? "");
+    if (kind !== "llm" && kind !== "embed") {
+      submitValues.contextWindowTokens = "";
+    }
+    if (kind !== "llm") {
+      submitValues.maxOutputTokens = "";
+      for (const cap of AI_MODEL_LLM_CAPABILITY_FIELDS) {
+        submitValues[cap] = false;
+      }
+    }
+    if (kind !== "stt") {
+      for (const cap of AI_MODEL_STT_CAPABILITY_FIELDS) {
+        submitValues[cap] = false;
+      }
+    }
+  }
   if (props.action === "feature" && submitValues.pricing === "fixed") {
     submitValues.defaultModelId = "";
   }

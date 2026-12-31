@@ -47,14 +47,20 @@ describe("admin modals and entity mappings", () => {
       "kind",
       "provider",
       "model",
+      "displayName",
       "variant",
       "status",
-      "displayName",
       "contextWindowTokens",
       "maxOutputTokens",
       "canUseImages",
+      "canUseAudio",
+      "canUseVideo",
+      "canUsePdf",
       "canUseTools",
       "supportsReasoning",
+      "supportsStructuredOutput",
+      "supportsWebSearch",
+      "supportsDiarization",
     ]);
     expect(adminEditFieldDefinitions.productAiModel).toEqual([
       "isActive",
@@ -93,14 +99,20 @@ describe("admin modals and entity mappings", () => {
       "kind",
       "provider",
       "model",
+      "displayName",
       "variant",
       "status",
-      "displayName",
       "contextWindowTokens",
       "maxOutputTokens",
       "canUseImages",
+      "canUseAudio",
+      "canUseVideo",
+      "canUsePdf",
       "canUseTools",
       "supportsReasoning",
+      "supportsStructuredOutput",
+      "supportsWebSearch",
+      "supportsDiarization",
     ]);
     expect(adminActionDefinitions.key).toEqual(["productId", "name", "scopes"]);
   });
@@ -115,12 +127,24 @@ describe("admin modals and entity mappings", () => {
 
     const openaiOpts = config.getCatalogOptions!(
       {},
-      { provider: "openai" },
+      { provider: "openai", kind: "llm" },
     ).map((o) => o.value);
     expect(openaiOpts).toEqual(["standard", "reasoning", "batch", "flex"]);
     expect(openaiOpts.every((option) => config.optionLabels?.[option])).toBe(
       true,
     );
+
+    const openaiSttOpts = config.getCatalogOptions!(
+      {},
+      { provider: "openai", kind: "stt" },
+    ).map((o) => o.value);
+    expect(openaiSttOpts).toEqual(["standard"]);
+
+    const openaiEmbedOpts = config.getCatalogOptions!(
+      {},
+      { provider: "openai", kind: "embed" },
+    ).map((o) => o.value);
+    expect(openaiEmbedOpts).toEqual(["standard", "batch"]);
 
     const anthropicOpts = config.getCatalogOptions!(
       {},

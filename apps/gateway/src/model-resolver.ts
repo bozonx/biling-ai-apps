@@ -42,8 +42,14 @@ export function listCatalogModels(
         max_output_tokens: model.maxOutputTokens ?? null,
         capabilities: {
           images: model.canUseImages,
+          audio: model.canUseAudio,
+          video: model.canUseVideo,
+          pdf: model.canUsePdf,
           tools: model.canUseTools,
           reasoning: model.supportsReasoning || model.variant === "reasoning",
+          structured_output: model.supportsStructuredOutput,
+          web_search: model.supportsWebSearch,
+          diarization: model.supportsDiarization,
         },
       })),
   };

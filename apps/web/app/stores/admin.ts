@@ -230,8 +230,14 @@ export const useAdminStore = defineStore("admin", () => {
                 "isActive",
                 "keepOnReadOnly",
                 "canUseImages",
+                "canUseAudio",
+                "canUseVideo",
+                "canUsePdf",
                 "canUseTools",
                 "supportsReasoning",
+                "supportsStructuredOutput",
+                "supportsWebSearch",
+                "supportsDiarization",
               ].includes(field)
             ? val === true || val === "true"
             : ["scopes", "productScope", "enumValues", "events"].includes(field)
@@ -308,8 +314,14 @@ export const useAdminStore = defineStore("admin", () => {
             "isActive",
             "keepOnReadOnly",
             "canUseImages",
+            "canUseAudio",
+            "canUseVideo",
+            "canUsePdf",
             "canUseTools",
             "supportsReasoning",
+            "supportsStructuredOutput",
+            "supportsWebSearch",
+            "supportsDiarization",
           ].includes(field)
         ) {
           body[field] = val === true || val === "true";

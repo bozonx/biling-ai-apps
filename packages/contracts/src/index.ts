@@ -202,6 +202,34 @@ export const AI_MODEL_VARIANTS = [
 export const aiModelVariantSchema = z.enum(AI_MODEL_VARIANTS);
 export type AiModelVariant = z.infer<typeof aiModelVariantSchema>;
 
+export const AI_MODEL_VARIANTS_BY_KIND: Record<
+  AiModelKind,
+  readonly AiModelVariant[]
+> = {
+  llm: ["standard", "reasoning", "batch", "flex"],
+  embed: ["standard", "batch"],
+  stt: ["standard"],
+  tts: ["standard"],
+  image: ["standard"],
+  video: ["standard"],
+  mt: ["standard"],
+};
+
+export function getAiModelVariants(
+  provider: string,
+  kind?: string,
+): readonly AiModelVariant[] {
+  const providerVariants = AI_PROVIDER_REGISTRY[provider]?.variants ?? [
+    "standard",
+  ];
+  if (!kind || !(kind in AI_MODEL_VARIANTS_BY_KIND)) {
+    return providerVariants;
+  }
+  const allowedForKind = AI_MODEL_VARIANTS_BY_KIND[kind as AiModelKind];
+  const filtered = providerVariants.filter((v) => allowedForKind.includes(v));
+  return filtered.length > 0 ? filtered : ["standard"];
+}
+
 export type AiProviderCostMode = "price_table" | "provider_cost";
 
 export interface AiProviderSpec {
@@ -345,8 +373,14 @@ export const gatewayCatalogSchema = z.object({
       contextWindowTokens: z.number().int().positive().nullable().optional(),
       maxOutputTokens: z.number().int().positive().nullable().optional(),
       canUseImages: z.boolean().default(false),
+      canUseAudio: z.boolean().default(false),
+      canUseVideo: z.boolean().default(false),
+      canUsePdf: z.boolean().default(false),
       canUseTools: z.boolean().default(false),
       supportsReasoning: z.boolean().default(false),
+      supportsStructuredOutput: z.boolean().default(false),
+      supportsWebSearch: z.boolean().default(false),
+      supportsDiarization: z.boolean().default(false),
     }),
   ),
   features: z.array(
@@ -724,8 +758,14 @@ export const pricingSyncDiffEntrySchema = z.object({
   contextWindowTokens: z.number().int().positive().nullable(),
   maxOutputTokens: z.number().int().positive().nullable(),
   canUseImages: z.boolean(),
+  canUseAudio: z.boolean(),
+  canUseVideo: z.boolean(),
+  canUsePdf: z.boolean(),
   canUseTools: z.boolean(),
   supportsReasoning: z.boolean(),
+  supportsStructuredOutput: z.boolean(),
+  supportsWebSearch: z.boolean(),
+  supportsDiarization: z.boolean(),
   deprecationDate: z.string().nullable(),
   deprecationReason: pricingSyncDeprecationReasonSchema.nullable(),
   currentItems: z.array(pricingSyncPriceItemSchema),
@@ -760,8 +800,14 @@ export const pricingSyncCreateModelItemSchema = z
     contextWindowTokens: z.number().int().positive().nullable().optional(),
     maxOutputTokens: z.number().int().positive().nullable().optional(),
     canUseImages: z.boolean().optional(),
+    canUseAudio: z.boolean().optional(),
+    canUseVideo: z.boolean().optional(),
+    canUsePdf: z.boolean().optional(),
     canUseTools: z.boolean().optional(),
     supportsReasoning: z.boolean().optional(),
+    supportsStructuredOutput: z.boolean().optional(),
+    supportsWebSearch: z.boolean().optional(),
+    supportsDiarization: z.boolean().optional(),
     items: z.array(pricingSyncPriceItemSchema).min(1),
   })
   .strict();

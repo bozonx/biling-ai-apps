@@ -991,12 +991,18 @@ model AiModel {
   variant             String        @default("standard")
   kind                AiModelKind
   status              AiModelStatus @default(active)
-  displayName         String?
-  contextWindowTokens Int?
-  maxOutputTokens     Int?
-  canUseImages        Boolean       @default(false)
-  canUseTools         Boolean       @default(false)
-  supportsReasoning   Boolean       @default(false)
+  displayName              String?
+  contextWindowTokens      Int?
+  maxOutputTokens          Int?
+  canUseImages             Boolean       @default(false)
+  canUseAudio              Boolean       @default(false)
+  canUseVideo              Boolean       @default(false)
+  canUsePdf                Boolean       @default(false)
+  canUseTools              Boolean       @default(false)
+  supportsReasoning        Boolean       @default(false)
+  supportsStructuredOutput Boolean       @default(false)
+  supportsWebSearch        Boolean       @default(false)
+  supportsDiarization      Boolean       @default(false)
   createdAt           DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt           DateTime      @updatedAt @db.Timestamptz(3)
 

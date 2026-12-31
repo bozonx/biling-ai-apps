@@ -101,8 +101,14 @@ const actionSchema = z.discriminatedUnion("action", [
     contextWindowTokens: z.number().int().positive().nullable().optional(),
     maxOutputTokens: z.number().int().positive().nullable().optional(),
     canUseImages: z.boolean().optional(),
+    canUseAudio: z.boolean().optional(),
+    canUseVideo: z.boolean().optional(),
+    canUsePdf: z.boolean().optional(),
     canUseTools: z.boolean().optional(),
     supportsReasoning: z.boolean().optional(),
+    supportsStructuredOutput: z.boolean().optional(),
+    supportsWebSearch: z.boolean().optional(),
+    supportsDiarization: z.boolean().optional(),
   }),
   z.object({
     action: z.literal("productAiModel"),
@@ -446,8 +452,14 @@ const actionSchema = z.discriminatedUnion("action", [
     contextWindowTokens: z.number().int().positive().nullable().optional(),
     maxOutputTokens: z.number().int().positive().nullable().optional(),
     canUseImages: z.boolean().optional(),
+    canUseAudio: z.boolean().optional(),
+    canUseVideo: z.boolean().optional(),
+    canUsePdf: z.boolean().optional(),
     canUseTools: z.boolean().optional(),
     supportsReasoning: z.boolean().optional(),
+    supportsStructuredOutput: z.boolean().optional(),
+    supportsWebSearch: z.boolean().optional(),
+    supportsDiarization: z.boolean().optional(),
   }),
   z.object({
     action: z.literal("updateProductAiModel"),
@@ -2162,11 +2174,29 @@ export class AdminController {
               ...(input.canUseImages !== undefined
                 ? { canUseImages: input.canUseImages }
                 : {}),
+              ...(input.canUseAudio !== undefined
+                ? { canUseAudio: input.canUseAudio }
+                : {}),
+              ...(input.canUseVideo !== undefined
+                ? { canUseVideo: input.canUseVideo }
+                : {}),
+              ...(input.canUsePdf !== undefined
+                ? { canUsePdf: input.canUsePdf }
+                : {}),
               ...(input.canUseTools !== undefined
                 ? { canUseTools: input.canUseTools }
                 : {}),
               ...(input.supportsReasoning !== undefined
                 ? { supportsReasoning: input.supportsReasoning }
+                : {}),
+              ...(input.supportsStructuredOutput !== undefined
+                ? { supportsStructuredOutput: input.supportsStructuredOutput }
+                : {}),
+              ...(input.supportsWebSearch !== undefined
+                ? { supportsWebSearch: input.supportsWebSearch }
+                : {}),
+              ...(input.supportsDiarization !== undefined
+                ? { supportsDiarization: input.supportsDiarization }
                 : {}),
             },
           });
@@ -3049,11 +3079,29 @@ export class AdminController {
               ...(input.canUseImages !== undefined
                 ? { canUseImages: input.canUseImages }
                 : {}),
+              ...(input.canUseAudio !== undefined
+                ? { canUseAudio: input.canUseAudio }
+                : {}),
+              ...(input.canUseVideo !== undefined
+                ? { canUseVideo: input.canUseVideo }
+                : {}),
+              ...(input.canUsePdf !== undefined
+                ? { canUsePdf: input.canUsePdf }
+                : {}),
               ...(input.canUseTools !== undefined
                 ? { canUseTools: input.canUseTools }
                 : {}),
               ...(input.supportsReasoning !== undefined
                 ? { supportsReasoning: input.supportsReasoning }
+                : {}),
+              ...(input.supportsStructuredOutput !== undefined
+                ? { supportsStructuredOutput: input.supportsStructuredOutput }
+                : {}),
+              ...(input.supportsWebSearch !== undefined
+                ? { supportsWebSearch: input.supportsWebSearch }
+                : {}),
+              ...(input.supportsDiarization !== undefined
+                ? { supportsDiarization: input.supportsDiarization }
                 : {}),
             },
           });

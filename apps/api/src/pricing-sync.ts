@@ -31,8 +31,14 @@ export interface ParsedExternalModel {
   contextWindowTokens: number | null;
   maxOutputTokens: number | null;
   canUseImages: boolean;
+  canUseAudio: boolean;
+  canUseVideo: boolean;
+  canUsePdf: boolean;
   canUseTools: boolean;
   supportsReasoning: boolean;
+  supportsStructuredOutput: boolean;
+  supportsWebSearch: boolean;
+  supportsDiarization: boolean;
   deprecationDate: string | null;
   items: PricingSyncPriceItem[];
 }
@@ -61,8 +67,14 @@ export interface ExistingModelForDiff {
   contextWindowTokens: number | null;
   maxOutputTokens: number | null;
   canUseImages: boolean;
+  canUseAudio: boolean;
+  canUseVideo: boolean;
+  canUsePdf: boolean;
   canUseTools: boolean;
   supportsReasoning: boolean;
+  supportsStructuredOutput: boolean;
+  supportsWebSearch: boolean;
+  supportsDiarization: boolean;
   priceVersions: ExistingPriceVersionForDiff[];
 }
 
@@ -298,10 +310,16 @@ export function parseLiteLlmDump(
         toPositiveInt(value.max_tokens),
       maxOutputTokens: toPositiveInt(value.max_output_tokens),
       canUseImages: Boolean(value.supports_vision),
+      canUseAudio: Boolean(value.supports_audio_input),
+      canUseVideo: Boolean(value.supports_video_input),
+      canUsePdf: Boolean(value.supports_pdf_input),
       canUseTools: Boolean(
         value.supports_function_calling || value.supports_tool_choice,
       ),
       supportsReasoning: Boolean(value.supports_reasoning),
+      supportsStructuredOutput: Boolean(value.supports_response_schema),
+      supportsWebSearch: Boolean(value.supports_web_search),
+      supportsDiarization: Boolean(value.supports_diarization),
       deprecationDate,
       items,
     });
@@ -360,10 +378,18 @@ export function parseOpenRouterDump(raw: unknown): ParsedExternalModel[] {
       contextWindowTokens: toPositiveInt(entry.context_length),
       maxOutputTokens: toPositiveInt(topProvider?.max_completion_tokens),
       canUseImages: inputModalities.includes("image"),
+      canUseAudio: inputModalities.includes("audio"),
+      canUseVideo: inputModalities.includes("video"),
+      canUsePdf: inputModalities.includes("file"),
       canUseTools: supportedParams.includes("tools"),
       supportsReasoning:
         supportedParams.includes("reasoning") ||
         supportedParams.includes("include_reasoning"),
+      supportsStructuredOutput:
+        supportedParams.includes("structured_outputs") ||
+        supportedParams.includes("response_format"),
+      supportsWebSearch: supportedParams.includes("web_search_options"),
+      supportsDiarization: false,
       deprecationDate: null,
       items,
     });
@@ -552,9 +578,18 @@ export function computePricingSyncDiff(
             existing.contextWindowTokens ?? ext.contextWindowTokens,
           maxOutputTokens: existing.maxOutputTokens ?? ext.maxOutputTokens,
           canUseImages: existing.canUseImages || ext.canUseImages,
+          canUseAudio: existing.canUseAudio || ext.canUseAudio,
+          canUseVideo: existing.canUseVideo || ext.canUseVideo,
+          canUsePdf: existing.canUsePdf || ext.canUsePdf,
           canUseTools: existing.canUseTools || ext.canUseTools,
           supportsReasoning:
             existing.supportsReasoning || ext.supportsReasoning,
+          supportsStructuredOutput:
+            existing.supportsStructuredOutput || ext.supportsStructuredOutput,
+          supportsWebSearch:
+            existing.supportsWebSearch || ext.supportsWebSearch,
+          supportsDiarization:
+            existing.supportsDiarization || ext.supportsDiarization,
           deprecationDate: ext.deprecationDate,
           deprecationReason: "deprecation_date",
           currentItems: toSerializedPriceItems(currentVersion),
@@ -578,8 +613,14 @@ export function computePricingSyncDiff(
         contextWindowTokens: ext.contextWindowTokens,
         maxOutputTokens: ext.maxOutputTokens,
         canUseImages: ext.canUseImages,
+        canUseAudio: ext.canUseAudio,
+        canUseVideo: ext.canUseVideo,
+        canUsePdf: ext.canUsePdf,
         canUseTools: ext.canUseTools,
         supportsReasoning: ext.supportsReasoning,
+        supportsStructuredOutput: ext.supportsStructuredOutput,
+        supportsWebSearch: ext.supportsWebSearch,
+        supportsDiarization: ext.supportsDiarization,
         deprecationDate: ext.deprecationDate,
         deprecationReason: null,
         currentItems: [],
@@ -622,8 +663,14 @@ export function computePricingSyncDiff(
         existing.contextWindowTokens ?? ext.contextWindowTokens,
       maxOutputTokens: existing.maxOutputTokens ?? ext.maxOutputTokens,
       canUseImages: existing.canUseImages,
+      canUseAudio: existing.canUseAudio,
+      canUseVideo: existing.canUseVideo,
+      canUsePdf: existing.canUsePdf,
       canUseTools: existing.canUseTools,
       supportsReasoning: existing.supportsReasoning,
+      supportsStructuredOutput: existing.supportsStructuredOutput,
+      supportsWebSearch: existing.supportsWebSearch,
+      supportsDiarization: existing.supportsDiarization,
       deprecationDate: ext.deprecationDate,
       deprecationReason: null,
       currentItems,
@@ -666,8 +713,14 @@ export function computePricingSyncDiff(
       contextWindowTokens: existing.contextWindowTokens,
       maxOutputTokens: existing.maxOutputTokens,
       canUseImages: existing.canUseImages,
+      canUseAudio: existing.canUseAudio,
+      canUseVideo: existing.canUseVideo,
+      canUsePdf: existing.canUsePdf,
       canUseTools: existing.canUseTools,
       supportsReasoning: existing.supportsReasoning,
+      supportsStructuredOutput: existing.supportsStructuredOutput,
+      supportsWebSearch: existing.supportsWebSearch,
+      supportsDiarization: existing.supportsDiarization,
       deprecationDate: null,
       deprecationReason,
       currentItems: toSerializedPriceItems(currentVersion),
@@ -803,8 +856,14 @@ export class PricingSyncService {
             contextWindowTokens: item.contextWindowTokens ?? null,
             maxOutputTokens: item.maxOutputTokens ?? null,
             canUseImages: item.canUseImages ?? false,
+            canUseAudio: item.canUseAudio ?? false,
+            canUseVideo: item.canUseVideo ?? false,
+            canUsePdf: item.canUsePdf ?? false,
             canUseTools: item.canUseTools ?? false,
             supportsReasoning: item.supportsReasoning ?? false,
+            supportsStructuredOutput: item.supportsStructuredOutput ?? false,
+            supportsWebSearch: item.supportsWebSearch ?? false,
+            supportsDiarization: item.supportsDiarization ?? false,
           },
           select: { id: true },
         });

@@ -352,8 +352,14 @@ async function applySelected() {
         contextWindowTokens: entry.contextWindowTokens,
         maxOutputTokens: entry.maxOutputTokens,
         canUseImages: entry.canUseImages,
+        canUseAudio: entry.canUseAudio,
+        canUseVideo: entry.canUseVideo,
+        canUsePdf: entry.canUsePdf,
         canUseTools: entry.canUseTools,
         supportsReasoning: entry.supportsReasoning,
+        supportsStructuredOutput: entry.supportsStructuredOutput,
+        supportsWebSearch: entry.supportsWebSearch,
+        supportsDiarization: entry.supportsDiarization,
         items: entry.proposedItems,
       });
     } else if (entry.status === "price_changed" && entry.existingModelId) {
@@ -682,7 +688,31 @@ watch(activeTab, () => {
                       variant="subtle"
                       size="xs"
                     >
-                      vision
+                      {{ t("admin.routes.capImages") }}
+                    </UBadge>
+                    <UBadge
+                      v-if="entry.canUseAudio"
+                      color="neutral"
+                      variant="subtle"
+                      size="xs"
+                    >
+                      {{ t("admin.routes.capAudio") }}
+                    </UBadge>
+                    <UBadge
+                      v-if="entry.canUseVideo"
+                      color="neutral"
+                      variant="subtle"
+                      size="xs"
+                    >
+                      {{ t("admin.routes.capVideo") }}
+                    </UBadge>
+                    <UBadge
+                      v-if="entry.canUsePdf"
+                      color="neutral"
+                      variant="subtle"
+                      size="xs"
+                    >
+                      {{ t("admin.routes.capPdf") }}
                     </UBadge>
                     <UBadge
                       v-if="entry.canUseTools"
@@ -690,7 +720,7 @@ watch(activeTab, () => {
                       variant="subtle"
                       size="xs"
                     >
-                      tools
+                      {{ t("admin.routes.capTools") }}
                     </UBadge>
                     <UBadge
                       v-if="entry.supportsReasoning"
@@ -698,7 +728,31 @@ watch(activeTab, () => {
                       variant="subtle"
                       size="xs"
                     >
-                      reasoning
+                      {{ t("admin.routes.capReasoning") }}
+                    </UBadge>
+                    <UBadge
+                      v-if="entry.supportsStructuredOutput"
+                      color="neutral"
+                      variant="subtle"
+                      size="xs"
+                    >
+                      {{ t("admin.routes.capStructuredOutput") }}
+                    </UBadge>
+                    <UBadge
+                      v-if="entry.supportsWebSearch"
+                      color="neutral"
+                      variant="subtle"
+                      size="xs"
+                    >
+                      {{ t("admin.routes.capWebSearch") }}
+                    </UBadge>
+                    <UBadge
+                      v-if="entry.supportsDiarization"
+                      color="neutral"
+                      variant="subtle"
+                      size="xs"
+                    >
+                      {{ t("admin.routes.capDiarization") }}
                     </UBadge>
                   </div>
                 </td>

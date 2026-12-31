@@ -221,8 +221,14 @@ function isModelGatewayExecutable(m: Record<string, any>): boolean {
                       aiModel.displayName ||
                       aiModel.contextWindowTokens ||
                       aiModel.canUseImages ||
+                      aiModel.canUseAudio ||
+                      aiModel.canUseVideo ||
+                      aiModel.canUsePdf ||
                       aiModel.canUseTools ||
-                      aiModel.supportsReasoning
+                      aiModel.supportsReasoning ||
+                      aiModel.supportsStructuredOutput ||
+                      aiModel.supportsWebSearch ||
+                      aiModel.supportsDiarization
                     "
                     class="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11px] text-muted"
                   >
@@ -242,6 +248,33 @@ function isModelGatewayExecutable(m: Record<string, any>): boolean {
                       {{ t("admin.routes.capImages") }}
                     </UBadge>
                     <UBadge
+                      v-if="aiModel.canUseAudio"
+                      color="neutral"
+                      variant="subtle"
+                      size="xs"
+                      class="text-[10px]"
+                    >
+                      {{ t("admin.routes.capAudio") }}
+                    </UBadge>
+                    <UBadge
+                      v-if="aiModel.canUseVideo"
+                      color="neutral"
+                      variant="subtle"
+                      size="xs"
+                      class="text-[10px]"
+                    >
+                      {{ t("admin.routes.capVideo") }}
+                    </UBadge>
+                    <UBadge
+                      v-if="aiModel.canUsePdf"
+                      color="neutral"
+                      variant="subtle"
+                      size="xs"
+                      class="text-[10px]"
+                    >
+                      {{ t("admin.routes.capPdf") }}
+                    </UBadge>
+                    <UBadge
                       v-if="aiModel.canUseTools"
                       color="neutral"
                       variant="subtle"
@@ -258,6 +291,33 @@ function isModelGatewayExecutable(m: Record<string, any>): boolean {
                       class="text-[10px]"
                     >
                       {{ t("admin.routes.capReasoning") }}
+                    </UBadge>
+                    <UBadge
+                      v-if="aiModel.supportsStructuredOutput"
+                      color="neutral"
+                      variant="subtle"
+                      size="xs"
+                      class="text-[10px]"
+                    >
+                      {{ t("admin.routes.capStructuredOutput") }}
+                    </UBadge>
+                    <UBadge
+                      v-if="aiModel.supportsWebSearch"
+                      color="neutral"
+                      variant="subtle"
+                      size="xs"
+                      class="text-[10px]"
+                    >
+                      {{ t("admin.routes.capWebSearch") }}
+                    </UBadge>
+                    <UBadge
+                      v-if="aiModel.supportsDiarization"
+                      color="neutral"
+                      variant="subtle"
+                      size="xs"
+                      class="text-[10px]"
+                    >
+                      {{ t("admin.routes.capDiarization") }}
                     </UBadge>
                   </div>
                   <div class="text-[11px] text-muted font-mono">

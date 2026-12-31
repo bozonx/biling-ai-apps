@@ -16,6 +16,7 @@ import {
   AI_MODEL_VARIANTS,
   AI_PROVIDER_REGISTRY,
   AI_PROVIDERS,
+  getAiModelVariants,
   PRODUCT_API_KEY_SCOPES,
   PRODUCT_WEBHOOK_EVENTS,
 } from "@billing/contracts";
@@ -515,8 +516,14 @@ export function getFieldConfig(
       "isActive",
       "keepOnReadOnly",
       "canUseImages",
+      "canUseAudio",
+      "canUseVideo",
+      "canUsePdf",
       "canUseTools",
       "supportsReasoning",
+      "supportsStructuredOutput",
+      "supportsWebSearch",
+      "supportsDiarization",
     ].includes(field)
   ) {
     return {
@@ -575,9 +582,10 @@ export function getFieldConfig(
       optionLabels: aiModelVariants,
       getCatalogOptions: (_catalog, values) => {
         const provider = String(values?.provider || "");
-        const variants = (provider && MODEL_VARIANTS_BY_PROVIDER[provider]) || [
-          "standard",
-        ];
+        const kind = String(values?.kind || "");
+        const variants = provider
+          ? getAiModelVariants(provider, kind)
+          : ["standard"];
         return variants.map((v) => ({
           label: v,
           value: v,
