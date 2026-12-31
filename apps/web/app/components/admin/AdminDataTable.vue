@@ -179,7 +179,7 @@ const hasBuiltInLifecycleActions = computed(() =>
   ].includes(props.section),
 );
 
-const COPYABLE_COLUMNS = new Set(["code", "key", "url", "prefix", "meter"]);
+const COPYABLE_COLUMNS = new Set(["code", "key", "url", "prefix"]);
 
 function canEditRow(row: unknown): boolean {
   return !getDetailLink(row) && hasEdit.value && !isImmutablePublishedRow(row);
