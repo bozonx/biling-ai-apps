@@ -248,7 +248,11 @@ function formatPriceLine(items: PricingSyncPriceItem[]): string {
     handledMeters.add("reasoning_tokens");
   }
   if (parsed.audioPerMin !== undefined) {
-    parts.push(`$${formatUsd(parsed.audioPerMin)}/min`);
+    parts.push(
+      parsed.audioMinBillableSeconds
+        ? `$${formatUsd(parsed.audioPerMin)}/min (min ${parsed.audioMinBillableSeconds}s)`
+        : `$${formatUsd(parsed.audioPerMin)}/min`,
+    );
     handledMeters.add("audio_seconds");
   }
   for (const detail of parsed.details) {

@@ -103,6 +103,10 @@ const LITELLM_MODE_TO_KIND: Record<string, AiModelKind> = {
   video_generation: "video",
 };
 
+const PROVIDER_STT_MIN_BILLABLE_SECONDS: Partial<Record<string, string>> = {
+  groq: "10",
+};
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -249,7 +253,21 @@ export function parseLiteLlmDump(
     );
 
     if (kind === "stt" || kind === "tts") {
-      pushItem(unitCostItem("audio_seconds", value.input_cost_per_second));
+      const audioItem = unitCostItem(
+        "audio_seconds",
+        value.input_cost_per_second,
+      );
+      if (audioItem) {
+        const minSeconds =
+          kind === "stt"
+            ? PROVIDER_STT_MIN_BILLABLE_SECONDS[provider]
+            : undefined;
+        pushItem(
+          minSeconds
+            ? { ...audioItem, minBillableUnits: minSeconds }
+            : audioItem,
+        );
+      }
     }
     if (kind === "tts" || kind === "mt") {
       pushItem(unitCostItem("characters", value.input_cost_per_character));
@@ -387,14 +405,25 @@ function toSerializedPriceItems(
   }));
 }
 
-function normalizePriceMap(items: PricingSyncPriceItem[]): Map<string, bigint> {
-  const map = new Map<string, bigint>();
+function normalizeMinBillable(value: string | null | undefined): bigint {
+  if (!value) return 0n;
+  const parsed = BigInt(value);
+  return parsed > 0n ? parsed : 0n;
+}
+
+function normalizePriceMap(
+  items: PricingSyncPriceItem[],
+): Map<string, { scaled: bigint; minBillableUnits: bigint }> {
+  const map = new Map<string, { scaled: bigint; minBillableUnits: bigint }>();
   for (const item of items) {
     if (item.tier) continue;
     const per = BigInt(item.per);
     if (per <= 0n) continue;
     const scaled = (BigInt(item.unitNanos) * 1_000_000n) / per;
-    map.set(item.meter, scaled);
+    map.set(item.meter, {
+      scaled,
+      minBillableUnits: normalizeMinBillable(item.minBillableUnits),
+    });
   }
   return map;
 }
@@ -407,9 +436,44 @@ function arePricesEqual(
   const proposed = normalizePriceMap(proposedItems);
   if (current.size !== proposed.size) return false;
   for (const [meter, value] of proposed.entries()) {
-    if (current.get(meter) !== value) return false;
+    const cur = current.get(meter);
+    if (
+      !cur ||
+      cur.scaled !== value.scaled ||
+      cur.minBillableUnits !== value.minBillableUnits
+    ) {
+      return false;
+    }
   }
   return true;
+}
+
+function mergeProposedMinBillableUnits(
+  currentItems: PricingSyncPriceItem[],
+  extItems: PricingSyncPriceItem[],
+): PricingSyncPriceItem[] {
+  const currentBaseByMeter = new Map<string, PricingSyncPriceItem>();
+  for (const item of currentItems) {
+    if (!item.tier) {
+      currentBaseByMeter.set(item.meter, item);
+    }
+  }
+  return extItems.map((item) => {
+    if (item.minBillableUnits !== undefined && item.minBillableUnits !== null) {
+      return item;
+    }
+    const existingItem = currentBaseByMeter.get(item.meter);
+    if (
+      existingItem?.minBillableUnits !== undefined &&
+      existingItem.minBillableUnits !== null
+    ) {
+      return {
+        ...item,
+        minBillableUnits: existingItem.minBillableUnits,
+      };
+    }
+    return item;
+  });
 }
 
 function isDeprecationDateInPast(
@@ -533,9 +597,13 @@ export function computePricingSyncDiff(
       now,
     );
     const currentItems = toSerializedPriceItems(currentVersion);
-    const status: PricingSyncDiffStatus = arePricesEqual(
+    const proposedItems = mergeProposedMinBillableUnits(
       currentItems,
       ext.items,
+    );
+    const status: PricingSyncDiffStatus = arePricesEqual(
+      currentItems,
+      proposedItems,
     )
       ? "up_to_date"
       : "price_changed";
@@ -559,7 +627,7 @@ export function computePricingSyncDiff(
       deprecationDate: ext.deprecationDate,
       deprecationReason: null,
       currentItems,
-      proposedItems: ext.items,
+      proposedItems,
     });
   }
 

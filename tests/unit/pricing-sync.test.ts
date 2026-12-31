@@ -508,3 +508,158 @@ describe("PricingSyncService.apply", () => {
     });
   });
 });
+
+describe("STT minBillableUnits in pricing sync", () => {
+  const now = new Date("2026-06-01T12:00:00.000Z");
+
+  it("sets minBillableUnits=10 for Groq STT and omits it for Deepgram STT in parseLiteLlmDump", () => {
+    const raw = {
+      "groq/whisper-large-v3-turbo": {
+        litellm_provider: "groq",
+        mode: "audio_transcription",
+        input_cost_per_second: 0.000011111,
+      },
+      "deepgram/nova-3": {
+        litellm_provider: "deepgram",
+        mode: "audio_transcription",
+        input_cost_per_second: 0.000128334,
+      },
+    };
+
+    const parsed = parseLiteLlmDump(raw);
+    const groq = parsed.find((m) => m.provider === "groq");
+    const deepgram = parsed.find((m) => m.provider === "deepgram");
+
+    expect(groq?.items).toEqual([
+      {
+        meter: "audio_seconds",
+        unitNanos: "11111",
+        per: "1",
+        minBillableUnits: "10",
+      },
+    ]);
+    expect(deepgram?.items).toEqual([
+      {
+        meter: "audio_seconds",
+        unitNanos: "128334",
+        per: "1",
+      },
+    ]);
+    expect(deepgram?.items[0]?.minBillableUnits).toBeUndefined();
+  });
+
+  it("flags Groq STT as price_changed when minBillableUnits is null and up_to_date when 10", () => {
+    const external = parseLiteLlmDump({
+      "groq/whisper-large-v3-turbo": {
+        litellm_provider: "groq",
+        mode: "audio_transcription",
+        input_cost_per_second: 0.000011111,
+      },
+    });
+
+    const missingMin = makeExisting({
+      id: "0193a000-0000-7000-8000-000000000101",
+      provider: "groq",
+      model: "whisper-large-v3-turbo",
+      kind: "stt",
+      priceVersions: [
+        {
+          version: 1,
+          effectiveFrom: new Date("2026-01-01T00:00:00.000Z"),
+          publishedAt: new Date("2026-01-01T00:00:00.000Z"),
+          items: [
+            {
+              meter: "audio_seconds",
+              unitNanos: 11111n,
+              per: 1n,
+              tier: null,
+              minBillableUnits: null,
+            },
+          ],
+        },
+      ],
+    });
+
+    const diffMissing = computePricingSyncDiff(
+      "litellm",
+      external,
+      [missingMin],
+      now,
+    );
+    expect(diffMissing.entries[0]?.status).toBe("price_changed");
+    expect(diffMissing.entries[0]?.proposedItems[0]?.minBillableUnits).toBe(
+      "10",
+    );
+
+    const matchingMin = makeExisting({
+      id: "0193a000-0000-7000-8000-000000000102",
+      provider: "groq",
+      model: "whisper-large-v3-turbo",
+      kind: "stt",
+      priceVersions: [
+        {
+          version: 1,
+          effectiveFrom: new Date("2026-01-01T00:00:00.000Z"),
+          publishedAt: new Date("2026-01-01T00:00:00.000Z"),
+          items: [
+            {
+              meter: "audio_seconds",
+              unitNanos: 11111n,
+              per: 1n,
+              tier: null,
+              minBillableUnits: 10n,
+            },
+          ],
+        },
+      ],
+    });
+
+    const diffMatching = computePricingSyncDiff(
+      "litellm",
+      external,
+      [matchingMin],
+      now,
+    );
+    expect(diffMatching.entries[0]?.status).toBe("up_to_date");
+    expect(diffMatching.entries[0]?.proposedItems[0]?.minBillableUnits).toBe(
+      "10",
+    );
+  });
+
+  it("preserves manually configured minBillableUnits for Deepgram STT when source omits it", () => {
+    const external = parseLiteLlmDump({
+      "deepgram/nova-3": {
+        litellm_provider: "deepgram",
+        mode: "audio_transcription",
+        input_cost_per_second: 0.000128334,
+      },
+    });
+
+    const existing = makeExisting({
+      id: "0193a000-0000-7000-8000-000000000103",
+      provider: "deepgram",
+      model: "nova-3",
+      kind: "stt",
+      priceVersions: [
+        {
+          version: 1,
+          effectiveFrom: new Date("2026-01-01T00:00:00.000Z"),
+          publishedAt: new Date("2026-01-01T00:00:00.000Z"),
+          items: [
+            {
+              meter: "audio_seconds",
+              unitNanos: 128334n,
+              per: 1n,
+              tier: null,
+              minBillableUnits: 15n,
+            },
+          ],
+        },
+      ],
+    });
+
+    const diff = computePricingSyncDiff("litellm", external, [existing], now);
+    expect(diff.entries[0]?.status).toBe("up_to_date");
+    expect(diff.entries[0]?.proposedItems[0]?.minBillableUnits).toBe("15");
+  });
+});

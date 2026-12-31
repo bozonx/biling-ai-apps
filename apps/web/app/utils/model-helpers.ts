@@ -74,6 +74,7 @@ export function parseModelPriceItems(items: ModelPriceItem[]): {
   outputPer1M?: number;
   reasoningPer1M?: number;
   audioPerMin?: number;
+  audioMinBillableSeconds?: number;
   details: ModelPriceDetail[];
 } {
   let inputPer1M: number | undefined;
@@ -83,6 +84,7 @@ export function parseModelPriceItems(items: ModelPriceItem[]): {
   let outputPer1M: number | undefined;
   let reasoningPer1M: number | undefined;
   let audioPerMin: number | undefined;
+  let audioMinBillableSeconds: number | undefined;
   const details: ModelPriceDetail[] = [];
 
   for (const item of items) {
@@ -171,6 +173,12 @@ export function parseModelPriceItems(items: ModelPriceItem[]): {
     } else if (item.meter === "audio_seconds") {
       const rate = +(usdPerUnit * 60).toFixed(4);
       if (audioPerMin === undefined) audioPerMin = rate;
+      if (
+        audioMinBillableSeconds === undefined &&
+        minBillableUnits !== undefined
+      ) {
+        audioMinBillableSeconds = Number(minBillableUnits);
+      }
       details.push({
         meter: "audio_seconds",
         formatted: `$${rate.toFixed(rate >= 1 ? 2 : 4)} / min`,
@@ -202,6 +210,7 @@ export function parseModelPriceItems(items: ModelPriceItem[]): {
     outputPer1M,
     reasoningPer1M,
     audioPerMin,
+    audioMinBillableSeconds,
     details,
   };
 }
@@ -360,6 +369,7 @@ export function buildModelPriceItems(input: {
   outputUsdPer1M?: number;
   reasoningUsdPer1M?: number;
   audioUsdPerMin?: number;
+  audioMinBillableSeconds?: number;
   customMeter?: string;
   customUsdPerUnit?: number;
 }): ModelPriceItem[] {
@@ -449,10 +459,17 @@ export function buildModelPriceItems(input: {
     input.audioUsdPerMin >= 0
   ) {
     const nanosPerSec = Math.round((input.audioUsdPerMin / 60) * 1e9);
+    const minSeconds =
+      typeof input.audioMinBillableSeconds === "number" &&
+      Number.isFinite(input.audioMinBillableSeconds) &&
+      Math.floor(input.audioMinBillableSeconds) > 0
+        ? String(Math.floor(input.audioMinBillableSeconds))
+        : undefined;
     items.push({
       meter: "audio_seconds",
       unitNanos: String(nanosPerSec),
       per: "1",
+      ...(minSeconds ? { minBillableUnits: minSeconds } : {}),
     });
   }
 
@@ -535,7 +552,11 @@ export function formatModelPriceSummaryLine(items: ModelPriceItem[]): string {
     handledMeters.add("reasoning_tokens");
   }
   if (parsed.audioPerMin !== undefined) {
-    parts.push(`$${formatCompactUsd(parsed.audioPerMin)}/min`);
+    parts.push(
+      parsed.audioMinBillableSeconds
+        ? `$${formatCompactUsd(parsed.audioPerMin)}/min (min ${parsed.audioMinBillableSeconds}s)`
+        : `$${formatCompactUsd(parsed.audioPerMin)}/min`,
+    );
     handledMeters.add("audio_seconds");
   }
   for (const detail of parsed.details) {

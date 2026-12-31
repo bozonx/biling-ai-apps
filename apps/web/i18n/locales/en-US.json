@@ -949,6 +949,8 @@
       "audioInputPer1M": "Audio input tokens ($ per 1M)",
       "sttTokenPricingHint": "For token-billed models (e.g. Gemini Live), specify rates per 1M tokens instead of or alongside per-minute pricing.",
       "audioPerMin": "Audio cost ($ per minute)",
+      "audioMinBillableSeconds": "Min billable duration (sec)",
+      "audioMinBillableSecondsHint": "Minimum billed audio duration per request (e.g. 10s for Groq Whisper). Leave empty if none.",
       "costPerUnit": "Cost per unit ($)",
       "publishImmediately": "Publish immediately",
       "publishImmediatelyDesc": "The new rate will become active immediately upon reaching the effective date",

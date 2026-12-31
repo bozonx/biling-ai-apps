@@ -86,6 +86,7 @@ const reasoningCostPer1M = ref<number | undefined>(undefined);
 
 // Audio Fields
 const audioCostPerMin = ref<number | undefined>(undefined);
+const audioMinBillableSeconds = ref<number | undefined>(undefined);
 
 // Custom Meter Fields
 const customMeter = ref("");
@@ -107,6 +108,7 @@ watch(
       outputCostPer1M.value = undefined;
       reasoningCostPer1M.value = undefined;
       audioCostPerMin.value = undefined;
+      audioMinBillableSeconds.value = undefined;
       customMeter.value = "";
       customCostPerUnit.value = undefined;
       preservedTieredItems.value = [];
@@ -135,6 +137,7 @@ watch(
         outputCostPer1M.value = parsed.outputPer1M;
         reasoningCostPer1M.value = parsed.reasoningPer1M;
         audioCostPerMin.value = parsed.audioPerMin;
+        audioMinBillableSeconds.value = parsed.audioMinBillableSeconds;
 
         const customItem = (
           baseItems.length > 0 ? baseItems : sourceItems
@@ -166,6 +169,9 @@ watch(
         outputCostPer1M.value = 2.5;
       } else if (props.modelKind === "stt" || props.modelKind === "tts") {
         audioCostPerMin.value = 0.006;
+        if (props.modelKind === "stt" && props.modelProvider === "groq") {
+          audioMinBillableSeconds.value = 10;
+        }
       } else if (props.modelKind === "image") {
         customMeter.value = "images";
         customCostPerUnit.value = 0.04;
@@ -197,6 +203,7 @@ async function onSubmit() {
       outputUsdPer1M: outputCostPer1M.value,
       reasoningUsdPer1M: reasoningCostPer1M.value,
       audioUsdPerMin: audioCostPerMin.value,
+      audioMinBillableSeconds: audioMinBillableSeconds.value,
       customMeter: customMeter.value || undefined,
       customUsdPerUnit: customCostPerUnit.value,
     });
@@ -419,17 +426,32 @@ async function onSubmit() {
         <div class="font-medium text-xs text-muted">
           {{ t("admin.routes.audioPricingTitle") }}
         </div>
-        <UFormField :label="t('admin.routes.audioPerMin')">
-          <UInput
-            v-model.number="audioCostPerMin"
-            type="number"
-            step="0.0001"
-            min="0"
-            placeholder="0.006"
-            icon="i-lucide-dollar-sign"
-            class="w-full"
-          />
-        </UFormField>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <UFormField :label="t('admin.routes.audioPerMin')">
+            <UInput
+              v-model.number="audioCostPerMin"
+              type="number"
+              step="0.0001"
+              min="0"
+              placeholder="0.006"
+              icon="i-lucide-dollar-sign"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField
+            :label="t('admin.routes.audioMinBillableSeconds')"
+            :help="t('admin.routes.audioMinBillableSecondsHint')"
+          >
+            <UInput
+              v-model.number="audioMinBillableSeconds"
+              type="number"
+              step="1"
+              min="0"
+              placeholder="10"
+              class="w-full"
+            />
+          </UFormField>
+        </div>
         <div
           v-if="modelKind === 'stt'"
           class="space-y-2 pt-2 border-t border-default"

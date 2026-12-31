@@ -345,4 +345,37 @@ describe("model helpers and cost calculations", () => {
     expect(result[2]?.hasPublishedPrice).toBe(false);
     expect(result[2]?.priceSummary).toBe("—");
   });
+
+  test("builds, parses, and formats audio_seconds minBillableUnits", () => {
+    const withMin = buildModelPriceItems({
+      audioUsdPerMin: 0.006,
+      audioMinBillableSeconds: 10,
+    });
+    expect(withMin).toEqual([
+      {
+        meter: "audio_seconds",
+        unitNanos: "100000",
+        per: "1",
+        minBillableUnits: "10",
+      },
+    ]);
+
+    const withZero = buildModelPriceItems({
+      audioUsdPerMin: 0.006,
+      audioMinBillableSeconds: 0,
+    });
+    expect(withZero[0]?.minBillableUnits).toBeUndefined();
+
+    const withUndefined = buildModelPriceItems({
+      audioUsdPerMin: 0.006,
+      audioMinBillableSeconds: undefined,
+    });
+    expect(withUndefined[0]?.minBillableUnits).toBeUndefined();
+
+    const parsed = parseModelPriceItems(withMin);
+    expect(parsed.audioMinBillableSeconds).toBe(10);
+
+    expect(formatModelPriceSummaryLine(withMin)).toBe("$0.0060/min (min 10s)");
+    expect(formatModelPriceSummaryLine(withUndefined)).toBe("$0.0060/min");
+  });
 });
