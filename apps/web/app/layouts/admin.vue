@@ -5,10 +5,10 @@ import {
   filterNavGroups,
   findAdminNavItem,
   getProductNavigation,
-  isAdminNavActive,
   productNavPath,
   switchProductPath,
 } from "~/utils/admin-navigation";
+import { localeKey } from "~/utils/locale-keys";
 
 const { t } = useI18n();
 const route = useRoute();
@@ -81,14 +81,31 @@ const visibleGlobalGroups = computed(() =>
 );
 
 const analyticsGroup = computed(() =>
-  visibleGlobalGroups.value.find(
-    (g) => g.labelKey === "admin.nav.groups.analytics",
-  ),
+  visibleGlobalGroups.value.find((g) => !g.labelKey),
 );
 const restGlobalGroups = computed(() =>
-  visibleGlobalGroups.value.filter(
-    (g) => g.labelKey !== "admin.nav.groups.analytics",
-  ),
+  visibleGlobalGroups.value.filter((g) => Boolean(g.labelKey)),
+);
+
+const allProductsNavItems = computed(() => [
+  {
+    labelKey: localeKey("admin.nav.allProducts"),
+    to: "/admin/products",
+    icon: "i-lucide-boxes",
+    sectionKey: "products",
+  },
+]);
+
+const globalSettingsNavItems = computed(() =>
+  admin.can("catalog:write")
+    ? [
+        {
+          labelKey: localeKey("admin.nav.settings"),
+          to: "/admin/settings",
+          icon: "i-lucide-settings",
+        },
+      ]
+    : [],
 );
 
 const sidebarProducts = computed(() => {
@@ -330,111 +347,45 @@ const userMenuItems = computed(() => {
           </div>
 
           <div class="flex-1 pt-4 space-y-5">
-            <div
+            <AdminSidebarNavGroup
               v-for="(group, groupIndex) in productMainGroups"
               :key="group.labelKey ?? `product-group-${groupIndex}`"
-            >
-              <div
-                v-if="group.labelKey"
-                class="px-2.5 pb-1.5 text-[11px] font-medium uppercase tracking-wider text-dimmed"
-              >
-                {{ t(group.labelKey) }}
-              </div>
-
-              <div class="space-y-0.5">
-                <NuxtLink
-                  v-for="item in group.items"
-                  :key="item.to"
-                  :to="item.to"
-                  class="flex items-center gap-2 px-2.5 py-1.5 text-sm rounded-md transition-colors"
-                  :class="
-                    isAdminNavActive(route.path, item.to, item.exact)
-                      ? 'bg-muted text-default font-medium'
-                      : 'text-muted hover:bg-muted/50 hover:text-default'
-                  "
-                >
-                  <UIcon :name="item.icon" class="size-4 shrink-0" />
-                  <span class="truncate">{{ t(item.labelKey) }}</span>
-                </NuxtLink>
-              </div>
-            </div>
+              :label="group.labelKey ? t(group.labelKey) : undefined"
+              :items="group.items"
+              :current-path="route.path"
+            />
           </div>
 
           <div
             v-if="productFooterItems.length > 0"
-            class="mt-auto pt-3 border-t border-default space-y-0.5"
+            class="mt-auto pt-3 border-t border-default"
           >
-            <NuxtLink
-              v-for="item in productFooterItems"
-              :key="item.to"
-              :to="item.to"
-              class="flex items-center gap-2 px-2.5 py-1.5 text-sm rounded-md transition-colors"
-              :class="
-                isAdminNavActive(route.path, item.to, item.exact)
-                  ? 'bg-muted text-default font-medium'
-                  : 'text-muted hover:bg-muted/50 hover:text-default'
-              "
-            >
-              <UIcon :name="item.icon" class="size-4 shrink-0" />
-              <span class="truncate">{{ t(item.labelKey) }}</span>
-            </NuxtLink>
+            <AdminSidebarNavGroup
+              :items="productFooterItems"
+              :current-path="route.path"
+            />
           </div>
         </nav>
 
         <!-- Global Platform Navigation -->
-        <nav v-else class="p-3 space-y-5">
-          <!-- Analytics group -->
-          <div v-if="analyticsGroup">
-            <div
-              v-if="analyticsGroup.labelKey"
-              class="flex items-center gap-2 px-2 pb-1.5 text-xs font-semibold uppercase tracking-wider text-muted"
+        <nav v-else class="flex flex-col min-h-full p-3">
+          <div class="flex-1 space-y-5">
+            <!-- Top overview group (no header) -->
+            <AdminSidebarNavGroup
+              v-if="analyticsGroup"
+              :items="analyticsGroup.items"
+              :current-path="route.path"
+              :section-count="sectionCount"
+            />
+
+            <!-- Products list directly in global menu -->
+            <AdminSidebarNavGroup
+              v-if="admin.can('catalog:read')"
+              :label="t('admin.nav.groups.products')"
+              :items="allProductsNavItems"
+              :current-path="route.path"
+              :section-count="sectionCount"
             >
-              <UIcon
-                v-if="analyticsGroup.icon"
-                :name="analyticsGroup.icon"
-                class="size-3.5"
-              />
-              <span>{{ t(analyticsGroup.labelKey) }}</span>
-            </div>
-
-            <div class="space-y-0.5">
-              <NuxtLink
-                v-for="item in analyticsGroup.items"
-                :key="item.to"
-                :to="item.to"
-                class="flex items-center gap-2 px-2.5 py-1.5 text-sm rounded-md transition-colors"
-                :class="
-                  isAdminNavActive(route.path, item.to, item.exact)
-                    ? 'bg-muted text-default font-medium'
-                    : 'text-muted hover:bg-muted/50 hover:text-default'
-                "
-              >
-                <UIcon :name="item.icon" class="size-4 shrink-0" />
-                <span class="truncate">{{ t(item.labelKey) }}</span>
-
-                <UBadge
-                  v-if="sectionCount(item.sectionKey) !== null"
-                  color="neutral"
-                  variant="subtle"
-                  size="xs"
-                  class="ml-auto"
-                >
-                  {{ sectionCount(item.sectionKey) }}
-                </UBadge>
-              </NuxtLink>
-            </div>
-          </div>
-
-          <!-- Products list directly in global menu -->
-          <div v-if="admin.can('catalog:read')">
-            <div
-              class="flex items-center gap-2 px-2 pb-1.5 text-xs font-semibold uppercase tracking-wider text-muted"
-            >
-              <UIcon name="i-lucide-package" class="size-3.5" />
-              <span>{{ t("admin.nav.groups.products") }}</span>
-            </div>
-
-            <div class="space-y-0.5">
               <NuxtLink
                 v-for="prod in sidebarProducts"
                 :key="prod.id"
@@ -451,85 +402,27 @@ const userMenuItems = computed(() => {
                 />
                 <span class="truncate">{{ prod.name }}</span>
               </NuxtLink>
+            </AdminSidebarNavGroup>
 
-              <NuxtLink
-                to="/admin/products"
-                class="flex items-center gap-2 px-2.5 py-1.5 text-sm rounded-md transition-colors"
-                :class="
-                  isAdminNavActive(route.path, '/admin/products')
-                    ? 'bg-muted text-default font-medium'
-                    : 'text-muted hover:bg-muted/50 hover:text-default'
-                "
-              >
-                <UIcon name="i-lucide-boxes" class="size-4 shrink-0" />
-                <span class="truncate">{{ t("admin.nav.allProducts") }}</span>
-                <UBadge
-                  v-if="sectionCount('products') !== null"
-                  color="neutral"
-                  variant="subtle"
-                  size="xs"
-                  class="ml-auto"
-                >
-                  {{ sectionCount("products") }}
-                </UBadge>
-              </NuxtLink>
-            </div>
-          </div>
-
-          <!-- Remaining global groups -->
-          <div v-for="group in restGlobalGroups" :key="group.labelKey">
-            <div
-              v-if="group.labelKey"
-              class="flex items-center gap-2 px-2 pb-1.5 text-xs font-semibold uppercase tracking-wider text-muted"
-            >
-              <UIcon v-if="group.icon" :name="group.icon" class="size-3.5" />
-              <span>{{ t(group.labelKey) }}</span>
-            </div>
-
-            <div class="space-y-0.5">
-              <NuxtLink
-                v-for="item in group.items"
-                :key="item.to"
-                :to="item.to"
-                class="flex items-center gap-2 px-2.5 py-1.5 text-sm rounded-md transition-colors"
-                :class="
-                  isAdminNavActive(route.path, item.to, item.exact)
-                    ? 'bg-muted text-default font-medium'
-                    : 'text-muted hover:bg-muted/50 hover:text-default'
-                "
-              >
-                <UIcon :name="item.icon" class="size-4 shrink-0" />
-                <span class="truncate">{{ t(item.labelKey) }}</span>
-
-                <UBadge
-                  v-if="sectionCount(item.sectionKey) !== null"
-                  color="neutral"
-                  variant="subtle"
-                  size="xs"
-                  class="ml-auto"
-                >
-                  {{ sectionCount(item.sectionKey) }}
-                </UBadge>
-              </NuxtLink>
-            </div>
+            <!-- Remaining global groups -->
+            <AdminSidebarNavGroup
+              v-for="(group, groupIndex) in restGlobalGroups"
+              :key="group.labelKey ?? `global-group-${groupIndex}`"
+              :label="group.labelKey ? t(group.labelKey) : undefined"
+              :items="group.items"
+              :current-path="route.path"
+              :section-count="sectionCount"
+            />
           </div>
 
           <div
-            v-if="admin.can('catalog:write')"
-            class="pt-2 border-t border-default space-y-0.5"
+            v-if="globalSettingsNavItems.length > 0"
+            class="mt-auto pt-3 border-t border-default"
           >
-            <NuxtLink
-              to="/admin/settings"
-              class="flex items-center gap-2 px-2.5 py-1.5 text-sm rounded-md transition-colors"
-              :class="
-                isAdminNavActive(route.path, '/admin/settings')
-                  ? 'bg-muted text-default font-medium'
-                  : 'text-muted hover:bg-muted/50 hover:text-default'
-              "
-            >
-              <UIcon name="i-lucide-settings" class="size-4 shrink-0" />
-              <span class="truncate">{{ t("admin.nav.settings") }}</span>
-            </NuxtLink>
+            <AdminSidebarNavGroup
+              :items="globalSettingsNavItems"
+              :current-path="route.path"
+            />
           </div>
         </nav>
       </aside>

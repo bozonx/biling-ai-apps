@@ -33,8 +33,6 @@ export interface ProductNavGroup {
 
 export const ADMIN_NAVIGATION: AdminNavGroup[] = [
   {
-    labelKey: localeKey("admin.nav.groups.analytics"),
-    icon: "i-lucide-bar-chart-3",
     items: [
       {
         labelKey: localeKey("admin.nav.overview"),
@@ -53,7 +51,6 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
   },
   {
     labelKey: localeKey("admin.nav.groups.catalog"),
-    icon: "i-lucide-folder",
     items: [
       {
         labelKey: localeKey("admin.nav.plans"),
@@ -72,7 +69,6 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
   },
   {
     labelKey: localeKey("admin.nav.groups.customers"),
-    icon: "i-lucide-users",
     items: [
       {
         labelKey: localeKey("admin.nav.accounts"),
@@ -84,7 +80,6 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
   },
   {
     labelKey: localeKey("admin.nav.groups.operations"),
-    icon: "i-lucide-wrench",
     items: [
       {
         labelKey: localeKey("admin.nav.tasks"),

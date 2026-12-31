@@ -394,7 +394,6 @@
       "backToGlobal": "Global Admin",
       "allProducts": "All Products",
       "groups": {
-        "analytics": "Analytics",
         "products": "Products",
         "catalog": "Shared Catalog",
         "customers": "Customers",
