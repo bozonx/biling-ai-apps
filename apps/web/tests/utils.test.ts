@@ -17,6 +17,7 @@ import {
   paymentStatusKey,
   productDisplayName,
   productInitial,
+  resolveProductDisplay,
   subscriptionStatusKey,
 } from "../app/utils/billing";
 import {
@@ -152,6 +153,52 @@ describe("billing helpers", () => {
     expect(productDisplayName("other", { tyco: "TyCo" })).toBe("other");
     expect(productInitial("tyco")).toBe("T");
     expect(productInitial("  ")).toBe("?");
+  });
+
+  test("resolves localized product display with safe URLs and fallback", () => {
+    expect(
+      resolveProductDisplay(
+        {
+          productName: "Sandbox",
+          display: {
+            iconUrl: "https://cdn.example.com/icon.png",
+            title: { ru: "Песочница", "en-US": "Demo Sandbox" },
+            shortDescription: {
+              ru: "Демо описание",
+              "en-US": "Demo description",
+            },
+            docsUrl: {
+              ru: "https://docs.example.com/ru",
+              "en-US": "https://docs.example.com/en",
+            },
+          },
+        },
+        "ru",
+      ),
+    ).toEqual({
+      title: "Песочница",
+      shortDescription: "Демо описание",
+      docsUrl: "https://docs.example.com/ru",
+      iconUrl: "https://cdn.example.com/icon.png",
+    });
+
+    expect(
+      resolveProductDisplay(
+        {
+          productName: "Sandbox",
+          display: {
+            iconUrl: "javascript:alert(1)",
+            docsUrl: { "en-US": "javascript:alert(2)" },
+          },
+        },
+        "en-US",
+      ),
+    ).toEqual({
+      title: "Sandbox",
+      shortDescription: null,
+      docsUrl: null,
+      iconUrl: null,
+    });
   });
 });
 

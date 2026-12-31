@@ -1,13 +1,19 @@
 <script setup lang="ts">
 const { t, locale } = useI18n();
 const route = useRoute();
-const { productCode, products, productName } = useProductContext();
+const { productCode, products, productName, productIconUrl } =
+  useProductContext();
+
+const iconLoadError = ref(false);
+watch(productIconUrl, () => {
+  iconLoadError.value = false;
+});
 
 const menuItems = computed(() => {
   const productGroup = products.value.map((item) => {
     const avail = availableMilli(item.balanceMilli, item.heldMilli);
     return {
-      label: item.productName,
+      label: resolveProductDisplay(item, locale.value).title,
       description: formatCredits(avail, locale.value),
       type: "checkbox" as const,
       checked: item.productCode === productCode.value,
@@ -44,7 +50,15 @@ const menuItems = computed(() => {
       class="max-w-48 gap-2 px-2 font-semibold text-highlighted"
       :aria-label="t('nav.switchProduct')"
     >
+      <img
+        v-if="productIconUrl && !iconLoadError"
+        :src="productIconUrl"
+        :alt="productName"
+        class="size-6 shrink-0 rounded-md border border-default object-cover"
+        @error="iconLoadError = true"
+      />
       <span
+        v-else
         class="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary/15 text-xs font-bold text-primary"
       >
         {{ productInitial(productName) }}
@@ -61,7 +75,15 @@ const menuItems = computed(() => {
     v-else-if="productName"
     class="flex max-w-48 items-center gap-2 rounded-md px-2 py-1 font-semibold text-highlighted"
   >
+    <img
+      v-if="productIconUrl && !iconLoadError"
+      :src="productIconUrl"
+      :alt="productName"
+      class="size-6 shrink-0 rounded-md border border-default object-cover"
+      @error="iconLoadError = true"
+    />
     <span
+      v-else
       class="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary/15 text-xs font-bold text-primary"
     >
       {{ productInitial(productName) }}

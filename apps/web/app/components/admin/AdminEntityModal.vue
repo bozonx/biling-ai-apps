@@ -76,7 +76,11 @@ const modalTitle = computed(() => {
         : entityLabel);
     return t("admin.modal.editTitle", { name: identifier });
   }
-  return t("admin.modal.createTitle", { entity: entityLabel });
+  const baseTitle = t("admin.modal.createTitle", { entity: entityLabel });
+  if (props.lockedFields.includes("version") && values.version) {
+    return `${baseTitle} (v${values.version})`;
+  }
+  return baseTitle;
 });
 
 function initValues() {

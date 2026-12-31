@@ -244,7 +244,7 @@ const actionSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("rate"),
     productId: id,
-    version: z.number().int().positive(),
+    version: z.number().int().positive().optional(),
     creditValueMicros: amount,
   }),
   z.object({
@@ -2556,16 +2556,25 @@ export class AdminController {
           });
           break;
         }
-        case "rate":
+        case "rate": {
+          const version =
+            input.version ??
+            ((
+              await tx.creditRateVersion.aggregate({
+                where: { productId: input.productId },
+                _max: { version: true },
+              })
+            )._max.version ?? 0) + 1;
           result = await tx.creditRateVersion.create({
             data: {
               productId: input.productId,
-              version: input.version,
+              version,
               creditValueMicros: BigInt(input.creditValueMicros),
               effectiveFrom: now,
             },
           });
           break;
+        }
         case "plan":
           result = await tx.plan.create({
             data: {

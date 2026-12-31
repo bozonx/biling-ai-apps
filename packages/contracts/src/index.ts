@@ -77,6 +77,7 @@ export const accountProductWalletSchema = z.object({
   extraGrantedMilli: unsignedInteger.optional(),
   appUrl: z.string().nullable().optional(),
   activePlanName: z.string().nullable().optional(),
+  display: z.record(z.string(), z.unknown()).optional(),
 });
 export type AccountProductWallet = z.infer<typeof accountProductWalletSchema>;
 

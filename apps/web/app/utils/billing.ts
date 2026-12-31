@@ -1,4 +1,6 @@
+import type { AccountProductWallet } from "@billing/contracts";
 import { defineLocaleKeys, localeKeyFor } from "./locale-keys";
+import { readLocalizedDisplay } from "./storefront";
 
 export const SUBSCRIPTION_STATUS_KEYS = defineLocaleKeys({
   trialing: "billing.subscriptionStatuses.trialing",
@@ -95,4 +97,42 @@ export function productDisplayName(
 export function productInitial(name: string): string {
   const trimmed = name.trim();
   return trimmed ? trimmed.charAt(0).toUpperCase() : "?";
+}
+
+export interface ResolvedProductDisplay {
+  title: string;
+  shortDescription: string | null;
+  docsUrl: string | null;
+  iconUrl: string | null;
+}
+
+export function resolveProductDisplay(
+  product:
+    Pick<AccountProductWallet, "productName" | "display"> | null | undefined,
+  locale: string,
+): ResolvedProductDisplay {
+  const display =
+    product?.display &&
+    typeof product.display === "object" &&
+    !Array.isArray(product.display)
+      ? product.display
+      : undefined;
+  const title =
+    readLocalizedDisplay(display, "title", locale) ??
+    product?.productName ??
+    "";
+  const shortDescription = readLocalizedDisplay(
+    display,
+    "shortDescription",
+    locale,
+  );
+  const rawDocsUrl = readLocalizedDisplay(display, "docsUrl", locale);
+  const docsUrl =
+    rawDocsUrl && /^https?:\/\//i.test(rawDocsUrl) ? rawDocsUrl : null;
+  const rawIconUrl =
+    typeof display?.iconUrl === "string" ? display.iconUrl.trim() : "";
+  const iconUrl =
+    rawIconUrl && /^(https?:\/\/|\/)/i.test(rawIconUrl) ? rawIconUrl : null;
+
+  return { title, shortDescription, docsUrl, iconUrl };
 }

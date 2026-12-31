@@ -335,7 +335,7 @@ async function confirmDelete() {
             featureId: feature.id,
             version: nextPriceVersion,
           }"
-          :locked-fields="['featureId']"
+          :locked-fields="['featureId', 'version']"
           :scope="featureModalScope"
         />
       </div>

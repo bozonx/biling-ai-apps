@@ -1,7 +1,13 @@
 <script setup lang="ts">
 const { t, locale } = useI18n();
 const wallet = useWalletStore();
-const { productCode, productName, syncWalletProduct } = useProductContext();
+const {
+  productCode,
+  productName,
+  productDescription,
+  productDocsUrl,
+  syncWalletProduct,
+} = useProductContext();
 
 useHead({
   title: () =>
@@ -118,9 +124,19 @@ const columns = computed(() => [
   <div v-else class="space-y-6">
     <AppPageHeader
       :title="t('dashboard.titleForProduct', { product: productName })"
-      :description="t('dashboard.description')"
+      :description="productDescription || t('dashboard.description')"
     >
       <template #actions>
+        <UButton
+          v-if="productDocsUrl"
+          :to="productDocsUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          icon="i-lucide-book-open"
+          color="neutral"
+          variant="outline"
+          :label="t('products.docs')"
+        />
         <UButton
           icon="i-lucide-refresh-cw"
           color="neutral"

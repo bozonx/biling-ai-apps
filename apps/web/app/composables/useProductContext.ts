@@ -3,6 +3,7 @@ import type { AccountProductWallet } from "@billing/contracts";
 /** Resolves the active product context from the `/p/:productCode` route. */
 export function useProductContext() {
   const route = useRoute();
+  const { locale } = useI18n();
   const auth = useAuthStore();
   const wallet = useWalletStore();
 
@@ -23,8 +24,24 @@ export function useProductContext() {
     return products.value.find((p) => p.productCode === code) ?? null;
   });
 
+  const productDisplay = computed(() =>
+    resolveProductDisplay(product.value, locale.value),
+  );
+
   const productName = computed<string>(
-    () => product.value?.productName ?? productCode.value ?? "",
+    () => productDisplay.value.title || productCode.value || "",
+  );
+
+  const productIconUrl = computed<string | null>(
+    () => productDisplay.value.iconUrl,
+  );
+
+  const productDescription = computed<string | null>(
+    () => productDisplay.value.shortDescription,
+  );
+
+  const productDocsUrl = computed<string | null>(
+    () => productDisplay.value.docsUrl,
   );
 
   const appUrl = computed<string | null>(() => product.value?.appUrl ?? null);
@@ -42,6 +59,9 @@ export function useProductContext() {
     product,
     products,
     productName,
+    productIconUrl,
+    productDescription,
+    productDocsUrl,
     appUrl,
     isProductRoute,
     syncWalletProduct,

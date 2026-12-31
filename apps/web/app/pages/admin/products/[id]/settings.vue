@@ -98,6 +98,17 @@ watch(
   },
 );
 
+const nextRateVersion = computed(() => {
+  if (!productRates.value.length) return 1;
+  return (
+    Math.max(
+      ...productRates.value.map(
+        (r: Record<string, any>) => Number(r.version) || 0,
+      ),
+    ) + 1
+  );
+});
+
 // Edit name modal
 const isEditNameModalOpen = ref(false);
 const editNameValue = ref("");
@@ -471,8 +482,8 @@ async function submitEditDisplay() {
         section="rates"
         :rows="productRates"
         :hide-columns="['id', 'productId']"
-        :default-values="{ productId: product.id }"
-        :locked-fields="['productId']"
+        :default-values="{ productId: product.id, version: nextRateVersion }"
+        :locked-fields="['productId', 'version']"
         :scope="productModalScope"
       />
 

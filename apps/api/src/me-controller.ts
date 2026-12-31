@@ -459,6 +459,12 @@ export class MeController {
             ...summary,
             appUrl: this.extractProductAppUrl(w.product.display),
             activePlanName,
+            display:
+              w.product.display &&
+              typeof w.product.display === "object" &&
+              !Array.isArray(w.product.display)
+                ? (w.product.display as Record<string, unknown>)
+                : undefined,
           };
         }),
       }),

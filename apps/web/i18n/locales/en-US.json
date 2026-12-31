@@ -45,7 +45,8 @@
     "notFoundTitle": "Product not found",
     "notFoundDescription": "Check the link or go back to your list of products.",
     "backToProducts": "Back to products",
-    "viewBilling": "Subscriptions & billing"
+    "viewBilling": "Subscriptions & billing",
+    "docs": "Documentation"
   },
   "theme": {
     "title": "Theme",

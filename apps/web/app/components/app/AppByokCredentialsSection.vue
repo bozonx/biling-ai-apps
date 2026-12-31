@@ -15,7 +15,7 @@ const deleteByokResponseSchema = z.object({
   provider: z.string(),
 });
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const auth = useAuthStore();
 const wallet = useWalletStore();
 const api = useApi();
@@ -23,7 +23,7 @@ const api = useApi();
 const selectedProductId = ref<string>("");
 const productOptions = computed(() =>
   (auth.account?.products ?? []).map((p) => ({
-    label: p.productName,
+    label: resolveProductDisplay(p, locale.value).title,
     value: p.productId,
   })),
 );
