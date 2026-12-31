@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const { t, locale } = useI18n();
+const { t } = useI18n();
 useHead({ title: () => t("products.title") });
 const auth = useAuthStore();
 
@@ -90,23 +90,17 @@ watchEffect(() => {
           </div>
         </div>
 
-        <div class="space-y-1 rounded-lg bg-elevated/50 p-3">
-          <div class="text-xs text-muted">
-            {{ t("products.availableCredits") }}
-          </div>
-          <div class="text-xl font-semibold text-highlighted">
-            <AppCredits
-              :milli="availableMilli(item.balanceMilli, item.heldMilli)"
-            />
-          </div>
-          <div v-if="BigInt(item.heldMilli) > 0n" class="text-xs text-muted">
-            {{
-              t("wallet.availableWithHeld", {
-                balance: formatCredits(item.balanceMilli, locale),
-                held: formatCredits(item.heldMilli, locale),
-              })
-            }}
-          </div>
+        <div class="rounded-lg bg-elevated/50 p-3">
+          <AppCreditsBar
+            :balance-milli="item.balanceMilli"
+            :held-milli="item.heldMilli"
+            :debt-milli="item.debtMilli"
+            :plan-quota-milli="item.planQuotaMilli"
+            :plan-remaining-milli="item.planRemainingMilli"
+            :extra-remaining-milli="item.extraRemainingMilli"
+            :extra-granted-milli="item.extraGrantedMilli"
+            compact
+          />
         </div>
 
         <div class="mt-auto flex items-center gap-2 pt-1">

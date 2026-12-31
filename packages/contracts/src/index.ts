@@ -34,6 +34,10 @@ export const walletSchema = z.object({
   heldMilli: unsignedInteger,
   availableMilli: unsignedInteger.optional(),
   debtMilli: unsignedInteger,
+  planQuotaMilli: unsignedInteger.optional(),
+  planRemainingMilli: unsignedInteger.optional(),
+  extraRemainingMilli: unsignedInteger.optional(),
+  extraGrantedMilli: unsignedInteger.optional(),
   buckets: z.array(creditBucketSchema).optional(),
 });
 export const operationSchema = z.object({
@@ -67,6 +71,10 @@ export const accountProductWalletSchema = z.object({
   balanceMilli: unsignedInteger,
   heldMilli: unsignedInteger,
   debtMilli: unsignedInteger,
+  planQuotaMilli: unsignedInteger.optional(),
+  planRemainingMilli: unsignedInteger.optional(),
+  extraRemainingMilli: unsignedInteger.optional(),
+  extraGrantedMilli: unsignedInteger.optional(),
   appUrl: z.string().nullable().optional(),
   activePlanName: z.string().nullable().optional(),
 });

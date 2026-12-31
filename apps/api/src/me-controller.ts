@@ -76,6 +76,81 @@ export class MeController {
     return this.credentials;
   }
 
+  private extractPlanCreditGrant(
+    creditGrants: unknown,
+    productCode: string,
+  ): bigint {
+    if (
+      !creditGrants ||
+      typeof creditGrants !== "object" ||
+      Array.isArray(creditGrants)
+    ) {
+      return 0n;
+    }
+    const raw = (creditGrants as Record<string, unknown>)[productCode];
+    if (typeof raw === "bigint") return raw > 0n ? raw : 0n;
+    if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
+      return BigInt(Math.trunc(raw));
+    }
+    if (typeof raw === "string" && /^\d+$/.test(raw.trim())) {
+      const value = BigInt(raw.trim());
+      return value > 0n ? value : 0n;
+    }
+    return 0n;
+  }
+
+  private computeCreditSummary(params: {
+    buckets: ReadonlyArray<{
+      kind: string;
+      grantedMilli: bigint;
+      remainingMilli: bigint;
+    }>;
+    heldMilli: bigint;
+    planCreditGrantMilli: bigint;
+  }): {
+    planQuotaMilli: bigint;
+    planRemainingMilli: bigint;
+    extraRemainingMilli: bigint;
+    extraGrantedMilli: bigint;
+  } {
+    let planBucketGranted = 0n;
+    let planBucketRemaining = 0n;
+    let extraGranted = 0n;
+    let extraRemaining = 0n;
+
+    for (const bucket of params.buckets) {
+      if (bucket.kind === "plan" || bucket.kind === "trial") {
+        planBucketGranted += bucket.grantedMilli;
+        planBucketRemaining += bucket.remainingMilli;
+      } else {
+        extraGranted += bucket.grantedMilli;
+        extraRemaining += bucket.remainingMilli;
+      }
+    }
+
+    let remainingHold = params.heldMilli > 0n ? params.heldMilli : 0n;
+    const planHold =
+      remainingHold < planBucketRemaining ? remainingHold : planBucketRemaining;
+    const planRemainingMilli = planBucketRemaining - planHold;
+    remainingHold -= planHold;
+
+    const extraHold =
+      remainingHold < extraRemaining ? remainingHold : extraRemaining;
+    const extraRemainingMilli = extraRemaining - extraHold;
+
+    const planQuotaMilli =
+      planBucketGranted > params.planCreditGrantMilli
+        ? planBucketGranted
+        : params.planCreditGrantMilli;
+
+    return {
+      planQuotaMilli,
+      planRemainingMilli,
+      extraRemainingMilli,
+      extraGrantedMilli: extraGranted,
+    };
+  }
+
   private extractProductAppUrl(display: unknown): string | null {
     if (!display || typeof display !== "object" || Array.isArray(display)) {
       return null;
@@ -275,50 +350,70 @@ export class MeController {
       productCodeQuery,
     });
     const now = new Date();
-    const [acc, activeSubscriptions, activeGrants] = await Promise.all([
-      this.db.billingAccount.findUnique({
-        where: { id: accountId },
-        include: {
-          owner: { select: { displayName: true } },
-          wallets: {
-            include: {
-              product: {
-                select: { id: true, code: true, name: true, display: true },
+    const [acc, activeSubscriptions, activeGrants, activeBuckets] =
+      await Promise.all([
+        this.db.billingAccount.findUnique({
+          where: { id: accountId },
+          include: {
+            owner: { select: { displayName: true } },
+            wallets: {
+              include: {
+                product: {
+                  select: { id: true, code: true, name: true, display: true },
+                },
+              },
+              orderBy: { product: { code: "asc" } },
+            },
+          },
+        }),
+        this.db.subscription.findMany({
+          where: {
+            accountId,
+            status: { in: ["active", "trialing", "past_due", "read_only"] },
+            endedAt: null,
+          },
+          include: {
+            planVersion: {
+              select: {
+                creditGrants: true,
+                plan: { select: { name: true, productScope: true } },
               },
             },
-            orderBy: { product: { code: "asc" } },
           },
-        },
-      }),
-      this.db.subscription.findMany({
-        where: {
-          accountId,
-          status: { in: ["active", "trialing", "past_due", "read_only"] },
-          endedAt: null,
-        },
-        include: {
-          planVersion: {
-            include: {
-              plan: { select: { name: true, productScope: true } },
+          orderBy: { createdAt: "desc" },
+        }),
+        this.db.planGrant.findMany({
+          where: {
+            accountId,
+            status: "active",
+            startsAt: { lte: now },
+            OR: [{ endsAt: null }, { endsAt: { gt: now } }],
+          },
+          include: {
+            plan: { select: { name: true } },
+            planVersion: {
+              select: {
+                creditGrants: true,
+                plan: { select: { name: true } },
+              },
             },
           },
-        },
-        orderBy: { createdAt: "desc" },
-      }),
-      this.db.planGrant.findMany({
-        where: {
-          accountId,
-          status: "active",
-          startsAt: { lte: now },
-          OR: [{ endsAt: null }, { endsAt: { gt: now } }],
-        },
-        include: {
-          plan: { select: { name: true } },
-          planVersion: { select: { plan: { select: { name: true } } } },
-        },
-        orderBy: { createdAt: "desc" },
-      }),
-    ]);
+          orderBy: { createdAt: "desc" },
+        }),
+        this.db.creditBucket.findMany({
+          where: {
+            accountId,
+            expiredAt: null,
+            remainingMilli: { gt: 0n },
+          },
+          select: {
+            productId: true,
+            kind: true,
+            grantedMilli: true,
+            remainingMilli: true,
+          },
+        }),
+      ]);
     if (!acc) throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND" });
     return accountContextSchema.parse(
       json({
@@ -340,6 +435,20 @@ export class MeController {
             grant?.planVersion?.plan.name ??
             grant?.plan?.name ??
             null;
+          const planCreditGrantMilli =
+            this.extractPlanCreditGrant(
+              sub?.planVersion.creditGrants,
+              w.product.code,
+            ) ||
+            this.extractPlanCreditGrant(
+              grant?.planVersion?.creditGrants,
+              w.product.code,
+            );
+          const summary = this.computeCreditSummary({
+            buckets: activeBuckets.filter((b) => b.productId === w.product.id),
+            heldMilli: w.heldMilli,
+            planCreditGrantMilli,
+          });
           return {
             productId: w.product.id,
             productCode: w.product.code,
@@ -347,6 +456,7 @@ export class MeController {
             balanceMilli: w.balanceMilli,
             heldMilli: w.heldMilli,
             debtMilli: w.debtMilli,
+            ...summary,
             appUrl: this.extractProductAppUrl(w.product.display),
             activePlanName,
           };
@@ -417,20 +527,80 @@ export class MeController {
     const { accountId, productId } = await this.context(auth, productIdQuery, {
       productCodeQuery,
     });
-    const balance = await this.wallets.balance(accountId, productId);
-    const buckets = await this.db.creditBucket.findMany({
-      where: {
-        accountId,
-        productId,
-        expiredAt: null,
-        remainingMilli: { gt: 0n },
-      },
-      orderBy: [{ expiresAt: "asc" }, { createdAt: "asc" }],
-      take: 50,
+    const now = new Date();
+    const [balance, buckets, product, activeSubscriptions, activeGrants] =
+      await Promise.all([
+        this.wallets.balance(accountId, productId),
+        this.db.creditBucket.findMany({
+          where: {
+            accountId,
+            productId,
+            expiredAt: null,
+            remainingMilli: { gt: 0n },
+          },
+          orderBy: [{ expiresAt: "asc" }, { createdAt: "asc" }],
+          take: 50,
+        }),
+        this.db.product.findUnique({
+          where: { id: productId },
+          select: { code: true },
+        }),
+        this.db.subscription.findMany({
+          where: {
+            accountId,
+            status: { in: ["active", "trialing", "past_due", "read_only"] },
+            endedAt: null,
+          },
+          include: {
+            planVersion: {
+              select: {
+                creditGrants: true,
+                plan: { select: { productScope: true } },
+              },
+            },
+          },
+          orderBy: { createdAt: "desc" },
+        }),
+        this.db.planGrant.findMany({
+          where: {
+            accountId,
+            productId,
+            status: "active",
+            startsAt: { lte: now },
+            OR: [{ endsAt: null }, { endsAt: { gt: now } }],
+          },
+          include: {
+            planVersion: { select: { creditGrants: true } },
+          },
+          orderBy: { createdAt: "desc" },
+        }),
+      ]);
+    const productCode = product?.code ?? "";
+    const sub = productCode
+      ? activeSubscriptions.find((s) =>
+          s.planVersion.plan.productScope.includes(productCode),
+        )
+      : undefined;
+    const grant = activeGrants[0];
+    const planCreditGrantMilli = productCode
+      ? this.extractPlanCreditGrant(
+          sub?.planVersion.creditGrants,
+          productCode,
+        ) ||
+        this.extractPlanCreditGrant(
+          grant?.planVersion?.creditGrants,
+          productCode,
+        )
+      : 0n;
+    const summary = this.computeCreditSummary({
+      buckets,
+      heldMilli: balance.heldMilli,
+      planCreditGrantMilli,
     });
     return walletSchema.parse(
       json({
         ...balance,
+        ...summary,
         buckets: buckets.map((b) => ({
           id: b.id,
           kind: b.kind,

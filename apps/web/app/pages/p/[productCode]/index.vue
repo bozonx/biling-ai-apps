@@ -28,18 +28,6 @@ const hasDebt = computed(
   () => wallet.wallet != null && BigInt(wallet.wallet.debtMilli) > 0n,
 );
 
-const hasHeld = computed(
-  () => wallet.wallet != null && BigInt(wallet.wallet.heldMilli) > 0n,
-);
-
-const availableHint = computed(() => {
-  if (!wallet.wallet || !hasHeld.value) return undefined;
-  return t("wallet.availableWithHeld", {
-    balance: formatCredits(wallet.wallet.balanceMilli, locale.value),
-    held: formatCredits(wallet.wallet.heldMilli, locale.value),
-  });
-});
-
 const nextExpiringBucket = computed(() => {
   const buckets = wallet.wallet?.buckets ?? [];
   return buckets.find((b) => b.expiresAt != null) ?? null;
@@ -173,10 +161,19 @@ const columns = computed(() => [
         :label="t('wallet.available')"
         icon="i-lucide-wallet"
         color="primary"
-        :hint="availableHint"
         :loading="!wallet.wallet && wallet.walletLoading"
       >
-        <AppCredits :milli="wallet.available" />
+        <AppCreditsBar
+          v-if="wallet.wallet"
+          class="pt-1"
+          :balance-milli="wallet.wallet.balanceMilli"
+          :held-milli="wallet.wallet.heldMilli"
+          :debt-milli="wallet.wallet.debtMilli"
+          :plan-quota-milli="wallet.wallet.planQuotaMilli"
+          :plan-remaining-milli="wallet.wallet.planRemainingMilli"
+          :extra-remaining-milli="wallet.wallet.extraRemainingMilli"
+          :extra-granted-milli="wallet.wallet.extraGrantedMilli"
+        />
       </AppStatCard>
 
       <AppStatCard
