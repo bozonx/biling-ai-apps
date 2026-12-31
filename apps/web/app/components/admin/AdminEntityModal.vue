@@ -204,6 +204,23 @@ watch(
 );
 
 watch(
+  () => values.type,
+  (newType) => {
+    if (
+      props.action === "entitlementKey" &&
+      newType &&
+      isOpen.value &&
+      props.mode === "create"
+    ) {
+      values.merge = newType === "bool" ? "or" : "max";
+      if (newType !== "enum") {
+        values.enumValues = "";
+      }
+    }
+  },
+);
+
+watch(
   () => values.provider,
   (newProvider) => {
     if (
@@ -309,6 +326,10 @@ const resolvedProductId = computed(() =>
   ),
 );
 
+const entitlementType = computed(() =>
+  props.mode === "edit" ? props.initialData?.type : values.type,
+);
+
 const visibleFields = computed(() => {
   const locked =
     props.mode === "create" && props.lockedFields.length
@@ -319,6 +340,13 @@ const visibleFields = computed(() => {
       props.action === "feature" &&
       f === "defaultModelId" &&
       values.pricing === "fixed"
+    ) {
+      return false;
+    }
+    if (
+      props.action === "entitlementKey" &&
+      f === "enumValues" &&
+      entitlementType.value !== "enum"
     ) {
       return false;
     }
@@ -387,6 +415,9 @@ async function onSubmit() {
   const submitValues: Record<string, any> = { ...values };
   if (props.action === "feature" && submitValues.pricing === "fixed") {
     submitValues.defaultModelId = "";
+  }
+  if (props.action === "entitlementKey" && entitlementType.value !== "enum") {
+    submitValues.enumValues = "";
   }
   if (props.action === "plan") {
     const scopeList = Array.isArray(submitValues.productScope)

@@ -160,4 +160,20 @@ describe("admin modals and entity mappings", () => {
     expect(opts[0]).toEqual({ label: "—", value: EMPTY_SELECT_VALUE });
     expect(opts.every((o) => o.value !== "")).toBe(true);
   });
+
+  test("returns type-dependent merge options for entitlementKey", () => {
+    const config = getFieldConfig("entitlementKey", "merge");
+    expect(config.control).toBe("select");
+    expect(config.getCatalogOptions).toBeDefined();
+
+    expect(
+      config.getCatalogOptions!({}, { type: "bool" }).map((o) => o.value),
+    ).toEqual(["or"]);
+    expect(
+      config.getCatalogOptions!({}, { type: "int" }).map((o) => o.value),
+    ).toEqual(["max"]);
+    expect(
+      config.getCatalogOptions!({}, { type: "enum" }).map((o) => o.value),
+    ).toEqual(["max"]);
+  });
 });

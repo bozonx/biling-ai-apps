@@ -537,7 +537,10 @@ export function getFieldConfig(
     return {
       control: "select",
       optionLabels: adminValues,
-      options: ADMIN_ENUM_OPTIONS.entitlementMerge,
+      getCatalogOptions: (_catalog, values) => {
+        const options = values?.type === "bool" ? ["or"] : ["max"];
+        return options.map((v) => ({ value: v, label: v }));
+      },
     };
   }
 
