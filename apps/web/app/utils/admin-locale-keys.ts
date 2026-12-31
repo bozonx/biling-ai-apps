@@ -117,6 +117,7 @@ export const auditActions = defineLocaleKeys({
   aiModel: "admin.audit.actions.aiModel",
   updateAiModel: "admin.audit.actions.updateAiModel",
   productAiModel: "admin.audit.actions.productAiModel",
+  productAiModelsBatch: "admin.audit.actions.productAiModelsBatch",
   updateProductAiModel: "admin.audit.actions.updateProductAiModel",
   modelPrice: "admin.audit.actions.modelPrice",
   updateModelPrice: "admin.audit.actions.updateModelPrice",

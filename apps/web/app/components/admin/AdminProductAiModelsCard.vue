@@ -5,12 +5,17 @@ import {
   calcMarginPercent,
   formatMarkupTierSummary,
 } from "~/utils/markup-helpers";
+import {
+  buildUnassignedCatalogModels,
+  computeProductRelevantProviders,
+} from "~/utils/model-helpers";
 
 const props = defineProps<{
   productId: string;
   productModels: Array<Record<string, any>>;
   markups: Array<Record<string, any>>;
   margins: Array<Record<string, any>>;
+  providerCredentials?: Array<Record<string, any>>;
   scope?: AdminFieldScope;
 }>();
 
@@ -40,16 +45,37 @@ const publishedPriceModelIds = computed(() => {
   return set;
 });
 
-// Count of catalog models available to assign (active/deprecated and not yet assigned)
-const availableModelsCount = computed(() => {
-  const assignedIds = new Set(
-    props.productModels.map((pm) => String(pm.modelId ?? "")),
-  );
-  const list = admin.catalog.aiModels as Array<Record<string, any>> | undefined;
-  return (list ?? []).filter(
-    (m) => m.status !== "disabled" && !assignedIds.has(String(m.id ?? "")),
-  ).length;
-});
+// Unassigned catalog models & new relevant models count
+const relevantProviders = computed(() =>
+  computeProductRelevantProviders(
+    props.providerCredentials ?? [],
+    props.productModels,
+    modelsById.value,
+  ),
+);
+
+const unassignedModels = computed(() =>
+  buildUnassignedCatalogModels({
+    aiModels: (admin.catalog.aiModels as Array<Record<string, any>>) ?? [],
+    productModels: props.productModels,
+    modelPrices:
+      (admin.catalog.modelPrices as Array<Record<string, any>>) ?? [],
+    relevantProviders: relevantProviders.value,
+  }),
+);
+
+const availableModelsCount = computed(() => unassignedModels.value.length);
+
+const newRelevantModelsCount = computed(
+  () =>
+    unassignedModels.value.filter(
+      (m) =>
+        m.status === "active" &&
+        m.hasPublishedPrice &&
+        m.isNew &&
+        (relevantProviders.value.size === 0 || m.isProductProvider),
+    ).length,
+);
 
 // Sorted markups (newest version first)
 const sortedMarkups = computed(() =>
@@ -334,20 +360,17 @@ function hasPositiveMinCharge(value: unknown): boolean {
   }
 }
 
-// ProductAiModel modal state
+// ProductAiModel modal state (edit existing) + dedicated assign modal (create/batch)
 const isModelModalOpen = ref(false);
-const modelModalMode = ref<"create" | "edit">("create");
 const selectedProductModel = ref<Record<string, any>>({});
+const isAssignModelsModalOpen = ref(false);
 
 function openAssignModelModal() {
-  selectedProductModel.value = { productId: props.productId };
-  modelModalMode.value = "create";
-  isModelModalOpen.value = true;
+  isAssignModelsModalOpen.value = true;
 }
 
 function openEditModelModal(pm: Record<string, any>) {
   selectedProductModel.value = { ...pm };
-  modelModalMode.value = "edit";
   isModelModalOpen.value = true;
 }
 
@@ -464,6 +487,20 @@ async function confirmDeleteMarkup() {
             @click="openCreateMarkupModal"
           >
             {{ t("admin.productDetail.aiEconomy.addMarkup") }}
+          </UButton>
+          <UButton
+            v-if="newRelevantModelsCount > 0"
+            color="info"
+            variant="subtle"
+            size="xs"
+            icon="i-lucide-sparkles"
+            @click="openAssignModelModal"
+          >
+            {{
+              t("admin.productDetail.aiEconomy.newAvailableBadge", {
+                count: newRelevantModelsCount,
+              })
+            }}
           </UButton>
           <UTooltip
             :text="t('admin.productDetail.aiEconomy.allModelsAssigned')"
@@ -875,11 +912,19 @@ async function confirmDeleteMarkup() {
     </div>
   </UCard>
 
-  <!-- Assign / Edit Product AI Model Modal -->
+  <!-- Assign Unassigned Product AI Models Modal (single & batch) -->
+  <AdminProductAssignModelsModal
+    v-model:open="isAssignModelsModalOpen"
+    :product-id="productId"
+    :product-models="productModels"
+    :provider-credentials="providerCredentials"
+  />
+
+  <!-- Edit Existing Product AI Model Modal -->
   <AdminEntityModal
     v-model:open="isModelModalOpen"
     action="productAiModel"
-    :mode="modelModalMode"
+    mode="edit"
     :initial-data="selectedProductModel"
     :locked-fields="['productId']"
     :scope="scope"

@@ -8,6 +8,7 @@ const {
   productAiModels,
   productMarkups,
   productMargins,
+  productProviderCredentials,
 } = useAdminProduct();
 
 useHead({
@@ -28,6 +29,7 @@ useHead({
       :product-models="productAiModels"
       :markups="productMarkups"
       :margins="productMargins"
+      :provider-credentials="productProviderCredentials"
       :scope="productModalScope"
     />
   </div>

@@ -784,6 +784,7 @@
         "aiModel": "Создана модель ИИ",
         "updateAiModel": "Обновлена модель ИИ",
         "productAiModel": "Подключена модель ИИ к продукту",
+        "productAiModelsBatch": "Массовое подключение моделей ИИ к продукту",
         "updateProductAiModel": "Обновлён доступ продукта к модели ИИ",
         "modelPrice": "Задана цена модели ИИ",
         "updateModelPrice": "Обновлена цена модели ИИ",
@@ -1114,6 +1115,7 @@
       "aiEconomy": {
         "title": "Модели ИИ, наценка и маржа",
         "assignRoute": "Подключить модель",
+        "newAvailableBadge": "+{count} новых",
         "addMarkup": "Добавить наценку",
         "markupPolicy": "Наценка продукта",
         "tiersLabel": "Ступени наценки",
@@ -1128,6 +1130,40 @@
         "emptyRoutes": "К этому продукту пока не подключены ИИ-модели.",
         "allModelsAssigned": "Все доступные модели каталога уже подключены",
         "noPublishedPrice": "Нет цены",
+        "assignModal": {
+          "title": "Подключение моделей ИИ",
+          "description": "Неподключённые модели из каталога, отсортированные от новых к старым. Можно подключать поштучно или выбрать несколько и задать общие права.",
+          "searchPlaceholder": "Поиск по провайдеру или модели…",
+          "allProviders": "Все провайдеры",
+          "allKinds": "Все типы",
+          "onlyProductProviders": "Провайдеры продукта ({count})",
+          "onlyNew": "Новые за {days} дн. ({count})",
+          "includeDeprecatedAndUnpriced": "Показать устаревшие / без цены",
+          "resetFilters": "Сбросить фильтры",
+          "emptyAllAssigned": "Все доступные модели каталога уже подключены к этому продукту.",
+          "emptyFiltered": "По текущим фильтрам модели не найдены.",
+          "selectAllFiltered": "Выбрать все отфильтрованные модели",
+          "newBadge": "Новая",
+          "connectOne": "Подключить",
+          "selectedCount": "Выбрано: {count}",
+          "clearSelection": "Снять выбор",
+          "batchOptions": "Параметры (права / статус)",
+          "connectSelected": "Подключить выбранные ({count})",
+          "activeLabel": "Активна для продукта",
+          "activeDesc": "Сразу разрешить использование моделей",
+          "toastSingleTitle": "Модель подключена",
+          "toastBatchTitle": "Модели подключены",
+          "toastBatchDesc": "Подключено моделей: {count}",
+          "columns": {
+            "model": "Модель ИИ",
+            "kind": "Тип",
+            "price": "Опубликованная цена",
+            "added": "Добавлена"
+          },
+          "errors": {
+            "invalidRequiresJson": "Поле требований должно быть корректным JSON-объектом."
+          }
+        },
         "revenueUsd": "Выручка, USD",
         "total": "Итого",
         "periods": {

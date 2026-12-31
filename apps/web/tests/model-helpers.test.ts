@@ -7,6 +7,10 @@ import {
   getActivePriceVersion,
   getPriceVersionStatus,
   formatProductModelRequires,
+  formatModelPriceSummaryLine,
+  isRecentCatalogModel,
+  computeProductRelevantProviders,
+  buildUnassignedCatalogModels,
 } from "../app/utils/model-helpers";
 
 describe("model helpers and cost calculations", () => {
@@ -210,5 +214,135 @@ describe("model helpers and cost calculations", () => {
     expect(
       parsed.details.find((d) => d.meter === "audio_input_tokens")?.formatted,
     ).toBe("$3.00 / 1M");
+  });
+
+  test("formats compact model price summary line", () => {
+    expect(formatModelPriceSummaryLine([])).toBe("—");
+    const line = formatModelPriceSummaryLine([
+      { meter: "input_tokens", unitNanos: "1500000000", per: "1000000" },
+      { meter: "output_tokens", unitNanos: "6000000000", per: "1000000" },
+      { meter: "cached_input_tokens", unitNanos: "75000000", per: "1000000" },
+    ]);
+    expect(line).toBe("in $1.50 · out $6.00 · cache $0.0750");
+  });
+
+  test("detects recent catalog models within window", () => {
+    const nowMs = new Date("2026-12-30T00:00:00Z").getTime();
+    expect(isRecentCatalogModel("2026-12-25T00:00:00Z", nowMs)).toBe(true);
+    expect(isRecentCatalogModel("2026-12-10T00:00:00Z", nowMs)).toBe(false);
+    expect(isRecentCatalogModel(null, nowMs)).toBe(false);
+    expect(isRecentCatalogModel("invalid", nowMs)).toBe(false);
+  });
+
+  test("computes relevant providers from active credentials and assigned models", () => {
+    const modelsById = new Map<string, Record<string, unknown>>([
+      ["m-1", { id: "m-1", provider: "anthropic" }],
+      ["m-2", { id: "m-2", provider: "deepseek" }],
+    ]);
+    const providers = computeProductRelevantProviders(
+      [
+        { provider: "openai", status: "active" },
+        { provider: "cohere", status: "disabled" },
+      ],
+      [{ modelId: "m-1" }],
+      modelsById,
+    );
+    expect(Array.from(providers).sort()).toEqual(["anthropic", "openai"]);
+  });
+
+  test("builds sorted unassigned catalog models with price and provider flags", () => {
+    const nowMs = new Date("2026-12-30T00:00:00Z").getTime();
+    const result = buildUnassignedCatalogModels({
+      aiModels: [
+        {
+          id: "m-assigned",
+          provider: "openai",
+          model: "gpt-4o",
+          variant: "standard",
+          kind: "llm",
+          status: "active",
+          createdAt: "2026-12-29T00:00:00Z",
+        },
+        {
+          id: "m-disabled",
+          provider: "openai",
+          model: "old-model",
+          variant: "standard",
+          kind: "llm",
+          status: "disabled",
+          createdAt: "2026-12-29T00:00:00Z",
+        },
+        {
+          id: "m-older",
+          provider: "google",
+          model: "gemini-2.5",
+          variant: "standard",
+          kind: "llm",
+          status: "active",
+          createdAt: "2026-11-01T00:00:00Z",
+        },
+        {
+          id: "m-newer",
+          provider: "openai",
+          model: "gpt-5",
+          variant: "standard",
+          kind: "llm",
+          status: "active",
+          createdAt: "2026-12-28T00:00:00Z",
+        },
+        {
+          id: "m-future-price",
+          provider: "openai",
+          model: "gpt-5-mini",
+          variant: "standard",
+          kind: "llm",
+          status: "active",
+          createdAt: "2026-12-27T00:00:00Z",
+        },
+      ],
+      productModels: [{ modelId: "m-assigned" }],
+      modelPrices: [
+        {
+          id: "p-1",
+          modelId: "m-newer",
+          version: 1,
+          effectiveFrom: "2026-12-28T00:00:00Z",
+          publishedAt: "2026-12-28T00:00:00Z",
+          items: [
+            { meter: "input_tokens", unitNanos: "2000000000", per: "1000000" },
+          ],
+        },
+        {
+          id: "p-2",
+          modelId: "m-future-price",
+          version: 1,
+          effectiveFrom: "2027-01-01T00:00:00Z",
+          publishedAt: "2026-12-27T00:00:00Z",
+          items: [
+            { meter: "input_tokens", unitNanos: "500000000", per: "1000000" },
+          ],
+        },
+      ],
+      relevantProviders: new Set(["openai"]),
+      nowMs,
+    });
+
+    expect(result.map((r) => r.id)).toEqual([
+      "m-newer",
+      "m-future-price",
+      "m-older",
+    ]);
+    expect(result[0]?.isNew).toBe(true);
+    expect(result[0]?.isProductProvider).toBe(true);
+    expect(result[0]?.hasPublishedPrice).toBe(true);
+    expect(result[0]?.priceSummary).toBe("in $2.00");
+
+    expect(result[1]?.hasPublishedPrice).toBe(true);
+    expect(result[1]?.priceSummary).toBe("in $0.5000");
+
+    expect(result[2]?.isNew).toBe(false);
+    expect(result[2]?.isProductProvider).toBe(false);
+    expect(result[2]?.hasPublishedPrice).toBe(false);
+    expect(result[2]?.priceSummary).toBe("—");
   });
 });

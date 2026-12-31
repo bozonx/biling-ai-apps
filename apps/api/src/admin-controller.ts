@@ -107,6 +107,13 @@ const actionSchema = z.discriminatedUnion("action", [
     requires: z.record(z.string(), z.unknown()).optional(),
   }),
   z.object({
+    action: z.literal("productAiModelsBatch"),
+    productId: id,
+    modelIds: z.array(id).min(1).max(200),
+    isActive: z.boolean().optional(),
+    requires: z.record(z.string(), z.unknown()).optional(),
+  }),
+  z.object({
     action: z.literal("markup"),
     productId: id,
     version: z.number().int().positive(),
@@ -2187,6 +2194,38 @@ export class AdminController {
             },
           });
           result = { id: `${input.productId}_${input.modelId}` };
+          break;
+        }
+        case "productAiModelsBatch": {
+          const uniqueModelIds = Array.from(new Set(input.modelIds));
+          if (input.requires && Object.keys(input.requires).length > 0) {
+            await this.validateRequires(tx, input.productId, input.requires);
+          }
+          for (const modelId of uniqueModelIds) {
+            await tx.productAiModel.upsert({
+              where: {
+                productId_modelId: {
+                  productId: input.productId,
+                  modelId,
+                },
+              },
+              update: {
+                isActive: input.isActive ?? true,
+                ...(input.requires !== undefined
+                  ? { requires: input.requires as Prisma.InputJsonValue }
+                  : {}),
+              },
+              create: {
+                productId: input.productId,
+                modelId,
+                isActive: input.isActive ?? true,
+                ...(input.requires !== undefined
+                  ? { requires: input.requires as Prisma.InputJsonValue }
+                  : {}),
+              },
+            });
+          }
+          result = { id: input.productId };
           break;
         }
         case "markup":

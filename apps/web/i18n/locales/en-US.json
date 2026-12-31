@@ -784,6 +784,7 @@
         "aiModel": "Created AI model",
         "updateAiModel": "Updated AI model",
         "productAiModel": "Assigned AI model to product",
+        "productAiModelsBatch": "Batch assigned AI models to product",
         "updateProductAiModel": "Updated product AI model access",
         "modelPrice": "Created model price version",
         "updateModelPrice": "Updated model price version",
@@ -1114,6 +1115,7 @@
       "aiEconomy": {
         "title": "AI models, markup & margin",
         "assignRoute": "Assign Model",
+        "newAvailableBadge": "+{count} new",
         "addMarkup": "Add markup",
         "markupPolicy": "Product markup",
         "tiersLabel": "Markup tiers",
@@ -1128,6 +1130,40 @@
         "emptyRoutes": "No AI models assigned to this product yet.",
         "allModelsAssigned": "All available catalog models are already assigned",
         "noPublishedPrice": "No price",
+        "assignModal": {
+          "title": "Assign AI models",
+          "description": "Unassigned catalog models sorted newest first. Connect models individually or select multiple to apply shared requirements.",
+          "searchPlaceholder": "Search by provider or model…",
+          "allProviders": "All providers",
+          "allKinds": "All kinds",
+          "onlyProductProviders": "Product providers ({count})",
+          "onlyNew": "New in {days}d ({count})",
+          "includeDeprecatedAndUnpriced": "Show deprecated / without price",
+          "resetFilters": "Reset filters",
+          "emptyAllAssigned": "All available catalog models are already assigned to this product.",
+          "emptyFiltered": "No models match the current filters.",
+          "selectAllFiltered": "Select all filtered models",
+          "newBadge": "New",
+          "connectOne": "Connect",
+          "selectedCount": "Selected: {count}",
+          "clearSelection": "Clear selection",
+          "batchOptions": "Options (requires / status)",
+          "connectSelected": "Connect selected ({count})",
+          "activeLabel": "Active for product",
+          "activeDesc": "Allow using these models immediately",
+          "toastSingleTitle": "Model connected",
+          "toastBatchTitle": "Models connected",
+          "toastBatchDesc": "Connected models: {count}",
+          "columns": {
+            "model": "AI model",
+            "kind": "Kind",
+            "price": "Published price",
+            "added": "Added"
+          },
+          "errors": {
+            "invalidRequiresJson": "Requirements must be a valid JSON object."
+          }
+        },
         "revenueUsd": "Revenue, USD",
         "total": "Total",
         "periods": {

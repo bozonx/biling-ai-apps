@@ -807,6 +807,30 @@ export const useAdminStore = defineStore("admin", () => {
     return res;
   }
 
+  async function assignProductModelsBatch(payload: {
+    productId: string;
+    modelIds: string[];
+    isActive?: boolean;
+    requires?: Record<string, unknown>;
+  }): Promise<boolean> {
+    busy.value = true;
+    error.value = "";
+    try {
+      await request("catalog", {
+        action: "productAiModelsBatch",
+        ...payload,
+      });
+      pending.fingerprint = "";
+      await load();
+      return true;
+    } catch (err) {
+      error.value = errorMessageKey(err);
+      return false;
+    } finally {
+      busy.value = false;
+    }
+  }
+
   return {
     authMode,
     busy,
@@ -852,6 +876,7 @@ export const useAdminStore = defineStore("admin", () => {
     retryWebhookDelivery,
     previewPricingSync,
     applyPricingSync,
+    assignProductModelsBatch,
     resolve,
   };
 });

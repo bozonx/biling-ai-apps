@@ -495,3 +495,204 @@ export function getAssignedProductsForModel(
     };
   });
 }
+
+export const DEFAULT_NEW_MODEL_WINDOW_DAYS = 14;
+
+function formatCompactUsd(value: number): string {
+  return value >= 1 ? value.toFixed(2) : value.toFixed(4);
+}
+
+/**
+ * Formats ModelPriceItem array into a compact single-line summary matching Pricing Sync
+ */
+export function formatModelPriceSummaryLine(items: ModelPriceItem[]): string {
+  if (items.length === 0) return "—";
+  const parsed = parseModelPriceItems(items);
+  const parts: string[] = [];
+  const handledMeters = new Set<string>();
+  if (parsed.inputPer1M !== undefined) {
+    parts.push(`in $${formatCompactUsd(parsed.inputPer1M)}`);
+    handledMeters.add("input_tokens");
+  }
+  if (parsed.outputPer1M !== undefined) {
+    parts.push(`out $${formatCompactUsd(parsed.outputPer1M)}`);
+    handledMeters.add("output_tokens");
+  }
+  if (parsed.cachedInputPer1M !== undefined) {
+    parts.push(`cache $${formatCompactUsd(parsed.cachedInputPer1M)}`);
+    handledMeters.add("cached_input_tokens");
+  }
+  if (parsed.cacheWritePer1M !== undefined) {
+    parts.push(`cache-w $${formatCompactUsd(parsed.cacheWritePer1M)}`);
+    handledMeters.add("cache_write_tokens");
+  }
+  if (parsed.audioInputPer1M !== undefined) {
+    parts.push(`audio-in $${formatCompactUsd(parsed.audioInputPer1M)}`);
+    handledMeters.add("audio_input_tokens");
+  }
+  if (parsed.reasoningPer1M !== undefined) {
+    parts.push(`reasoning $${formatCompactUsd(parsed.reasoningPer1M)}`);
+    handledMeters.add("reasoning_tokens");
+  }
+  if (parsed.audioPerMin !== undefined) {
+    parts.push(`$${formatCompactUsd(parsed.audioPerMin)}/min`);
+    handledMeters.add("audio_seconds");
+  }
+  for (const detail of parsed.details) {
+    if (handledMeters.has(detail.meter)) continue;
+    parts.push(`${detail.meter}: ${detail.formatted}`);
+  }
+  return parts.length > 0 ? parts.join(" · ") : "—";
+}
+
+/**
+ * Returns true if the catalog model was created within the recent window
+ */
+export function isRecentCatalogModel(
+  createdAt: unknown,
+  nowMs: number = Date.now(),
+  windowDays: number = DEFAULT_NEW_MODEL_WINDOW_DAYS,
+): boolean {
+  if (!createdAt) return false;
+  const ts = new Date(String(createdAt)).getTime();
+  if (Number.isNaN(ts)) return false;
+  return nowMs - ts <= windowDays * 24 * 60 * 60 * 1000;
+}
+
+/**
+ * Collects provider names relevant to a product from active credentials and assigned models
+ */
+export function computeProductRelevantProviders(
+  credentials: Array<Record<string, unknown>>,
+  productModels: Array<Record<string, unknown>>,
+  modelsById: Map<string, Record<string, unknown>>,
+): Set<string> {
+  const providers = new Set<string>();
+  for (const cred of credentials) {
+    if (cred.status === "active" && cred.provider) {
+      const p = String(cred.provider).trim();
+      if (p) providers.add(p);
+    }
+  }
+  for (const pm of productModels) {
+    const mid = pm.modelId ? String(pm.modelId) : "";
+    if (!mid) continue;
+    const model = modelsById.get(mid);
+    if (model?.provider) {
+      const p = String(model.provider).trim();
+      if (p) providers.add(p);
+    }
+  }
+  return providers;
+}
+
+export interface UnassignedCatalogModelItem {
+  id: string;
+  provider: string;
+  model: string;
+  variant: string;
+  kind: string;
+  status: string;
+  displayName: string | null;
+  createdAt: string | null;
+  createdAtMs: number;
+  hasPublishedPrice: boolean;
+  priceSummary: string;
+  isNew: boolean;
+  isProductProvider: boolean;
+}
+
+/**
+ * Builds the sorted list of catalog AI models that can be assigned to a product
+ */
+export function buildUnassignedCatalogModels(params: {
+  aiModels: Array<Record<string, unknown>>;
+  productModels: Array<Record<string, unknown>>;
+  modelPrices: Array<Record<string, unknown>>;
+  relevantProviders: Set<string>;
+  nowMs?: number;
+}): UnassignedCatalogModelItem[] {
+  const nowMs = params.nowMs ?? Date.now();
+  const nowDate = new Date(nowMs);
+
+  const assignedIds = new Set(
+    params.productModels.map((pm) => String(pm.modelId ?? "")),
+  );
+
+  const pricesByModelId = new Map<string, RawModelPriceVersion[]>();
+  for (const pv of params.modelPrices) {
+    const mid = pv.modelId ? String(pv.modelId) : "";
+    if (!mid) continue;
+    const list = pricesByModelId.get(mid) ?? [];
+    list.push(pv as RawModelPriceVersion);
+    pricesByModelId.set(mid, list);
+  }
+
+  const items: UnassignedCatalogModelItem[] = [];
+  for (const m of params.aiModels) {
+    const id = m.id ? String(m.id) : "";
+    if (!id || assignedIds.has(id)) continue;
+    const status = String(m.status ?? "active");
+    if (status === "disabled") continue;
+
+    const provider = String(m.provider ?? "");
+    const model = String(m.model ?? "");
+    const variant = String(m.variant ?? "standard");
+    const kind = String(m.kind ?? "llm");
+    const displayName = m.displayName ? String(m.displayName) : null;
+    const createdAt = m.createdAt ? String(m.createdAt) : null;
+    const parsedCreatedAt = createdAt ? new Date(createdAt).getTime() : NaN;
+    const createdAtMs = Number.isNaN(parsedCreatedAt) ? 0 : parsedCreatedAt;
+
+    const versions = pricesByModelId.get(id) ?? [];
+    const publishedVersions = versions.filter((pv) => Boolean(pv.publishedAt));
+    const hasPublishedPrice = publishedVersions.length > 0;
+    let priceVersion = getActivePriceVersion(versions, nowDate);
+    if (!priceVersion && publishedVersions.length > 0) {
+      priceVersion =
+        [...publishedVersions].sort((a, b) => {
+          const timeB = b.effectiveFrom
+            ? new Date(b.effectiveFrom).getTime()
+            : 0;
+          const timeA = a.effectiveFrom
+            ? new Date(a.effectiveFrom).getTime()
+            : 0;
+          if (timeB !== timeA) return timeB - timeA;
+          return Number(b.version || 0) - Number(a.version || 0);
+        })[0] ?? null;
+    }
+
+    const priceSummary = priceVersion
+      ? formatModelPriceSummaryLine(
+          (priceVersion.items ?? []) as ModelPriceItem[],
+        )
+      : "—";
+
+    items.push({
+      id,
+      provider,
+      model,
+      variant,
+      kind,
+      status,
+      displayName,
+      createdAt,
+      createdAtMs,
+      hasPublishedPrice,
+      priceSummary,
+      isNew: isRecentCatalogModel(createdAt, nowMs),
+      isProductProvider: params.relevantProviders.has(provider),
+    });
+  }
+
+  items.sort((a, b) => {
+    if (b.createdAtMs !== a.createdAtMs) return b.createdAtMs - a.createdAtMs;
+    const providerCmp = a.provider.localeCompare(b.provider);
+    if (providerCmp !== 0) return providerCmp;
+    const modelCmp = a.model.localeCompare(b.model);
+    if (modelCmp !== 0) return modelCmp;
+    return a.variant.localeCompare(b.variant);
+  });
+
+  return items;
+}

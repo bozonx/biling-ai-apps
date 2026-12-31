@@ -46,10 +46,7 @@ export interface ValidSessionTokens {
   idToken?: string;
 }
 
-const inflightRefreshes = new Map<
-  string,
-  Promise<ValidSessionTokens | null>
->();
+const inflightRefreshes = new Map<string, Promise<ValidSessionTokens | null>>();
 
 function sessionKey(realm: AuthRealm, sessionId: string): string {
   return `${SESSION_CONFIG[realm].keyPrefix}${sessionId}`;

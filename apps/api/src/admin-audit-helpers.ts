@@ -12,6 +12,7 @@ const ACTION_TARGET_TYPE: Record<string, string> = {
   aiModel: "aiModel",
   updateAiModel: "aiModel",
   productAiModel: "productAiModel",
+  productAiModelsBatch: "productAiModel",
   updateProductAiModel: "productAiModel",
   modelPrice: "modelPrice",
   updateModelPrice: "modelPrice",
