@@ -203,7 +203,7 @@ describe("admin hierarchy navigation", () => {
     const groups = [...ADMIN_NAVIGATION, ...getProductNavigation("p1")];
     const checkKeys = groups
       .flatMap((group) => [
-        group.labelKey,
+        ...(group.labelKey ? [group.labelKey] : []),
         ...group.items.map((item) => item.labelKey),
       ])
       .map((key) => key.replace(/^admin\./, ""));

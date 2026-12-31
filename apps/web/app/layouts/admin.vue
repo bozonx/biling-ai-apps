@@ -66,6 +66,16 @@ const productNavigation = computed(() =>
     : [],
 );
 
+const productMainGroups = computed(() =>
+  productNavigation.value.filter((group) => !group.footer),
+);
+
+const productFooterItems = computed(() =>
+  productNavigation.value
+    .filter((group) => group.footer)
+    .flatMap((group) => group.items),
+);
+
 const visibleGlobalGroups = computed(() =>
   filterNavGroups(ADMIN_NAVIGATION, admin.can),
 );
@@ -245,7 +255,7 @@ const userMenuItems = computed(() => {
             v-else-if="current"
             class="text-xs text-muted hidden sm:inline border-l border-default pl-3 ml-1 truncate"
           >
-            {{ t(current.group.labelKey) }} · {{ t(current.item.labelKey) }}
+            {{ current.group.labelKey ? `${t(current.group.labelKey)} · ` : "" }}{{ t(current.item.labelKey) }}
           </span>
 
           <div class="ml-auto flex items-center gap-2 sm:gap-3">
@@ -298,7 +308,7 @@ const userMenuItems = computed(() => {
         "
       >
         <!-- Product Workspace Navigation -->
-        <nav v-if="activeProductId" class="p-3 space-y-5">
+        <nav v-if="activeProductId" class="flex flex-col min-h-full p-3">
           <div class="space-y-2 pb-3 border-b border-default">
             <NuxtLink
               to="/admin"
@@ -318,30 +328,55 @@ const userMenuItems = computed(() => {
             />
           </div>
 
-          <div v-for="group in productNavigation" :key="group.labelKey">
+          <div class="flex-1 pt-4 space-y-5">
             <div
-              class="flex items-center gap-2 px-2 pb-1.5 text-xs font-semibold uppercase tracking-wider text-muted"
+              v-for="(group, groupIndex) in productMainGroups"
+              :key="group.labelKey ?? `product-group-${groupIndex}`"
             >
-              <UIcon :name="group.icon" class="size-3.5" />
-              <span>{{ t(group.labelKey) }}</span>
-            </div>
-
-            <div class="space-y-0.5">
-              <NuxtLink
-                v-for="item in group.items"
-                :key="item.to"
-                :to="item.to"
-                class="flex items-center gap-2 px-2.5 py-1.5 text-sm rounded-md transition-colors"
-                :class="
-                  isAdminNavActive(route.path, item.to, item.exact)
-                    ? 'bg-muted text-default font-medium'
-                    : 'text-muted hover:bg-muted/50 hover:text-default'
-                "
+              <div
+                v-if="group.labelKey"
+                class="px-2.5 pb-1.5 text-[11px] font-medium uppercase tracking-wider text-dimmed"
               >
-                <UIcon :name="item.icon" class="size-4 shrink-0" />
-                <span class="truncate">{{ t(item.labelKey) }}</span>
-              </NuxtLink>
+                {{ t(group.labelKey) }}
+              </div>
+
+              <div class="space-y-0.5">
+                <NuxtLink
+                  v-for="item in group.items"
+                  :key="item.to"
+                  :to="item.to"
+                  class="flex items-center gap-2 px-2.5 py-1.5 text-sm rounded-md transition-colors"
+                  :class="
+                    isAdminNavActive(route.path, item.to, item.exact)
+                      ? 'bg-muted text-default font-medium'
+                      : 'text-muted hover:bg-muted/50 hover:text-default'
+                  "
+                >
+                  <UIcon :name="item.icon" class="size-4 shrink-0" />
+                  <span class="truncate">{{ t(item.labelKey) }}</span>
+                </NuxtLink>
+              </div>
             </div>
+          </div>
+
+          <div
+            v-if="productFooterItems.length > 0"
+            class="mt-auto pt-3 border-t border-default space-y-0.5"
+          >
+            <NuxtLink
+              v-for="item in productFooterItems"
+              :key="item.to"
+              :to="item.to"
+              class="flex items-center gap-2 px-2.5 py-1.5 text-sm rounded-md transition-colors"
+              :class="
+                isAdminNavActive(route.path, item.to, item.exact)
+                  ? 'bg-muted text-default font-medium'
+                  : 'text-muted hover:bg-muted/50 hover:text-default'
+              "
+            >
+              <UIcon :name="item.icon" class="size-4 shrink-0" />
+              <span class="truncate">{{ t(item.labelKey) }}</span>
+            </NuxtLink>
           </div>
         </nav>
 
@@ -350,9 +385,14 @@ const userMenuItems = computed(() => {
           <!-- Analytics group -->
           <div v-if="analyticsGroup">
             <div
+              v-if="analyticsGroup.labelKey"
               class="flex items-center gap-2 px-2 pb-1.5 text-xs font-semibold uppercase tracking-wider text-muted"
             >
-              <UIcon :name="analyticsGroup.icon" class="size-3.5" />
+              <UIcon
+                v-if="analyticsGroup.icon"
+                :name="analyticsGroup.icon"
+                class="size-3.5"
+              />
               <span>{{ t(analyticsGroup.labelKey) }}</span>
             </div>
 
@@ -438,9 +478,14 @@ const userMenuItems = computed(() => {
           <!-- Remaining global groups -->
           <div v-for="group in restGlobalGroups" :key="group.labelKey">
             <div
+              v-if="group.labelKey"
               class="flex items-center gap-2 px-2 pb-1.5 text-xs font-semibold uppercase tracking-wider text-muted"
             >
-              <UIcon :name="group.icon" class="size-3.5" />
+              <UIcon
+                v-if="group.icon"
+                :name="group.icon"
+                class="size-3.5"
+              />
               <span>{{ t(group.labelKey) }}</span>
             </div>
 

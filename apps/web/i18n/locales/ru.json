@@ -402,10 +402,8 @@
         "system": "Система"
       },
       "productGroups": {
-        "overview": "Обзор",
-        "economy": "Экономика и тарифы",
-        "access": "Доступ и клиенты",
-        "integration": "Интеграция"
+        "economy": "Экономика",
+        "management": "Управление"
       },
       "product": {
         "summary": "Сводка",

@@ -10,8 +10,9 @@ export interface AdminNavItem {
 }
 
 export interface AdminNavGroup {
-  labelKey: string;
-  icon: string;
+  labelKey?: string;
+  icon?: string;
+  footer?: boolean;
   items: AdminNavItem[];
 }
 
@@ -24,8 +25,9 @@ export interface ProductNavItem {
 }
 
 export interface ProductNavGroup {
-  labelKey: string;
-  icon: string;
+  labelKey?: string;
+  icon?: string;
+  footer?: boolean;
   items: ProductNavItem[];
 }
 
@@ -109,8 +111,6 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
 
 export const ADMIN_PRODUCT_NAVIGATION: ProductNavGroup[] = [
   {
-    labelKey: localeKey("admin.nav.productGroups.overview"),
-    icon: "i-lucide-layout-dashboard",
     items: [
       {
         labelKey: localeKey("admin.nav.product.summary"),
@@ -129,7 +129,6 @@ export const ADMIN_PRODUCT_NAVIGATION: ProductNavGroup[] = [
   },
   {
     labelKey: localeKey("admin.nav.productGroups.economy"),
-    icon: "i-lucide-coins",
     items: [
       {
         labelKey: localeKey("admin.nav.product.features"),
@@ -158,13 +157,18 @@ export const ADMIN_PRODUCT_NAVIGATION: ProductNavGroup[] = [
     ],
   },
   {
-    labelKey: localeKey("admin.nav.productGroups.access"),
-    icon: "i-lucide-shield",
+    labelKey: localeKey("admin.nav.productGroups.management"),
     items: [
+      {
+        labelKey: localeKey("admin.nav.product.accounts"),
+        segment: "accounts",
+        icon: "i-lucide-users",
+        permission: "customers:read",
+      },
       {
         labelKey: localeKey("admin.nav.product.entitlements"),
         segment: "entitlements",
-        icon: "i-lucide-key-round",
+        icon: "i-lucide-shield",
         permission: "catalog:read",
       },
       {
@@ -174,23 +178,16 @@ export const ADMIN_PRODUCT_NAVIGATION: ProductNavGroup[] = [
         permission: "catalog:read",
       },
       {
-        labelKey: localeKey("admin.nav.product.accounts"),
-        segment: "accounts",
-        icon: "i-lucide-users",
-        permission: "customers:read",
-      },
-    ],
-  },
-  {
-    labelKey: localeKey("admin.nav.productGroups.integration"),
-    icon: "i-lucide-plug",
-    items: [
-      {
         labelKey: localeKey("admin.nav.product.integrations"),
         segment: "integrations",
         icon: "i-lucide-key-round",
         permission: "integrations:read",
       },
+    ],
+  },
+  {
+    footer: true,
+    items: [
       {
         labelKey: localeKey("admin.nav.product.settings"),
         segment: "settings",
@@ -255,6 +252,7 @@ export function getProductNavigation(productId: string): AdminNavGroup[] {
   return ADMIN_PRODUCT_NAVIGATION.map((group) => ({
     labelKey: group.labelKey,
     icon: group.icon,
+    footer: group.footer,
     items: group.items.map((item) => ({
       labelKey: item.labelKey,
       to: productNavPath(productId, item.segment),

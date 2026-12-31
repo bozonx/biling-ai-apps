@@ -402,10 +402,8 @@
         "system": "System"
       },
       "productGroups": {
-        "overview": "Overview",
-        "economy": "Economy & Plans",
-        "access": "Access & Customers",
-        "integration": "Integration"
+        "economy": "Economy",
+        "management": "Management"
       },
       "product": {
         "summary": "Summary",
