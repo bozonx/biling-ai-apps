@@ -405,6 +405,7 @@ export class MeController {
             accountId,
             expiredAt: null,
             remainingMilli: { gt: 0n },
+            OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
           },
           select: {
             productId: true,
@@ -534,15 +535,16 @@ export class MeController {
       productCodeQuery,
     });
     const now = new Date();
-    const [balance, buckets, product, activeSubscriptions, activeGrants] =
+    const balance = await this.wallets.balance(accountId, productId);
+    const [buckets, product, activeSubscriptions, activeGrants] =
       await Promise.all([
-        this.wallets.balance(accountId, productId),
         this.db.creditBucket.findMany({
           where: {
             accountId,
             productId,
             expiredAt: null,
             remainingMilli: { gt: 0n },
+            OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
           },
           orderBy: [{ expiresAt: "asc" }, { createdAt: "asc" }],
           take: 50,

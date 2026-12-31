@@ -489,7 +489,17 @@ export async function handleTranslateHttp(
       `MT upstream request failed (provider=${targetModel.provider}, model=${targetModel.model}, byok=${isByok}): ${reason}`,
     );
     const mapped = { status: 503, code: "PROVIDER_FAILED" };
-    await recordError(mapped);
+    if (isByok) {
+      await recordError(mapped);
+    } else if (hold) {
+      await service.billing
+        .reportDiscrepancy(
+          authContext.productId,
+          hold.id,
+          "provider_outcome_unknown",
+        )
+        .catch(() => undefined);
+    }
     throw new HttpException({ code: mapped.code }, mapped.status);
   }
 

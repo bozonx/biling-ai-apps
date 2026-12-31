@@ -780,4 +780,45 @@ describe("handleTranslateHttp", () => {
     expect(allowedMock.spies.entitlements.mock.calls.length).toBe(1);
     expect(allowedMock.spies.reserveMetered.mock.calls.length).toBe(0);
   });
+
+  test("reports provider_outcome_unknown discrepancy on network timeout in platform mode", async () => {
+    const discrepancies: Array<{ holdId: string; reason: string }> = [];
+    const mock = createMockService({
+      billing: {
+        reserveMetered: makeSpy(async () => ({
+          hold: { id: "hold-mt-net" },
+          model: {
+            id: "m-deepl",
+            provider: "deepl",
+            model: "quality_optimized",
+          },
+        })),
+        authorizeByok: makeSpy(async () => ({ allowed: true })),
+        reportDiscrepancy: makeSpy(
+          async (_p: string, holdId: string, reason: string) => {
+            discrepancies.push({ holdId, reason });
+          },
+        ),
+      },
+    });
+    await expect(
+      handleTranslateHttp(mock.service, {
+        authContext: AUTH_CTX,
+        idempotencyKey: "mt_timeout",
+        body: {
+          model: "deepl/quality_optimized",
+          texts: ["Hello"],
+          targetLanguage: "ru",
+          format: "text",
+        },
+        fetchImpl: async () => {
+          throw new Error("timeout");
+        },
+      }),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(discrepancies).toEqual([
+      { holdId: "hold-mt-net", reason: "provider_outcome_unknown" },
+    ]);
+    expect(mock.spies.outboxEnqueue.mock.calls.length).toBe(0);
+  });
 });

@@ -35,6 +35,14 @@ class HoldExpiryWorker implements OnApplicationBootstrap, OnModuleDestroy {
         await this.wallets.expireHolds();
         await this.wallets.maintainWallets();
         try {
+          await this.wallets.cleanupExpiredKeysAndWindows();
+        } catch (error) {
+          logger.error(
+            { errorType: error instanceof Error ? error.name : "Unknown" },
+            "Expired key and limit window cleanup failed",
+          );
+        }
+        try {
           await this.webhooks.processPendingDeliveries();
         } catch (error) {
           logger.error(

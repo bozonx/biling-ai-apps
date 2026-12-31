@@ -260,22 +260,27 @@ export class GeminiLiveUsageTracker {
 
     if (isPromptCumulative) {
       // Cumulative prompt update: add delta relative to previous high-water mark
-      this.accumulated.promptTokenCount += Math.max(
+      // Clamp component deltas so total accounted prompt tokens never exceed deltaPrompt
+      // even when previously uncached input tokens shift into cachedContentTokenCount.
+      const deltaPrompt = Math.max(
         0,
         current.promptTokenCount - this.lastSnapshot.promptTokenCount,
       );
-      this.accumulated.audioInputTokens += Math.max(
+      const rawDeltaAudio = Math.max(
         0,
         current.audioInputTokens - this.lastSnapshot.audioInputTokens,
       );
-      this.accumulated.inputTokens += Math.max(
-        0,
-        current.inputTokens - this.lastSnapshot.inputTokens,
-      );
-      this.accumulated.cachedInputTokens += Math.max(
+      const deltaAudio = Math.min(rawDeltaAudio, deltaPrompt);
+      const rawDeltaCached = Math.max(
         0,
         current.cachedInputTokens - this.lastSnapshot.cachedInputTokens,
       );
+      const deltaCached = Math.min(rawDeltaCached, deltaPrompt - deltaAudio);
+      const deltaInput = Math.max(0, deltaPrompt - deltaAudio - deltaCached);
+      this.accumulated.promptTokenCount += deltaPrompt;
+      this.accumulated.audioInputTokens += deltaAudio;
+      this.accumulated.cachedInputTokens += deltaCached;
+      this.accumulated.inputTokens += deltaInput;
     } else {
       // Per-turn prompt reset: add full current snapshot
       this.accumulated.promptTokenCount += current.promptTokenCount;

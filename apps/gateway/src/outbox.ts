@@ -151,31 +151,31 @@ export class CommitOutbox {
 
   private async runFlushOnce(): Promise<void> {
     const stalled = await this.pool.query(
-      `SELECT hold_id,state,product_id FROM gateway.commit_outbox WHERE hold_id IS NOT NULL AND ((state IN ('running','unknown') AND COALESCE(heartbeat_at, created_at) < now()-interval '5 minutes') OR (state='pending' AND attempts>=10)) LIMIT 20`,
+      `SELECT request_key,hold_id,product_id FROM gateway.commit_outbox WHERE hold_id IS NOT NULL AND state='running' AND COALESCE(heartbeat_at, created_at) < now()-interval '5 minutes' LIMIT 20`,
     );
     for (const row of stalled.rows as {
+      request_key: string;
       hold_id: string;
-      state: string;
       product_id: string | null;
     }[]) {
-      if (!row.product_id) continue;
-      await this.billing
-        .reportDiscrepancy(
-          row.product_id,
-          row.hold_id,
-          row.state !== "pending"
-            ? "provider_outcome_unknown"
-            : "delivery_delayed",
-        )
-        .catch((error: unknown) => {
-          this.logger.warn(
-            `Failed to report discrepancy for hold ${row.hold_id}: ${formatDeliveryError(error)}`,
-          );
-        });
+      if (row.product_id) {
+        await this.billing
+          .reportDiscrepancy(
+            row.product_id,
+            row.hold_id,
+            "provider_outcome_unknown",
+          )
+          .catch((error: unknown) => {
+            this.logger.warn(
+              `Failed to report discrepancy for hold ${row.hold_id}: ${formatDeliveryError(error)}`,
+            );
+          });
+      }
+      await this.pool.query(
+        `UPDATE gateway.commit_outbox SET state='unknown',response=COALESCE(response, '{"error":{"code":"PROVIDER_FAILED"}}'::jsonb) WHERE request_key=$1 AND state='running'`,
+        [row.request_key],
+      );
     }
-    await this.pool.query(
-      `UPDATE gateway.commit_outbox SET state='unknown',response=COALESCE(response, '{"error":{"code":"PROVIDER_FAILED"}}'::jsonb) WHERE hold_id IS NOT NULL AND state='running' AND COALESCE(heartbeat_at, created_at) < now()-interval '5 minutes'`,
-    );
 
     // Claim a batch in a short transaction so HTTP delivery never holds a DB connection.
     const claimed = await this.claimBatch();
@@ -204,6 +204,7 @@ export class CommitOutbox {
         );
       } catch (error) {
         const errorText = formatDeliveryError(error);
+        const nextAttempts = (row.attempts ?? 0) + 1;
         this.logger.warn(
           `Outbox delivery failed for ${row.request_key}: ${errorText}`,
         );
@@ -211,6 +212,15 @@ export class CommitOutbox {
           `UPDATE gateway.commit_outbox SET attempts=attempts+1,last_error=$2,next_attempt_at=now()+interval '10 seconds' WHERE request_key=$1`,
           [row.request_key, errorText],
         );
+        if (nextAttempts === 10 && row.hold_id && row.product_id) {
+          await this.billing
+            .reportDiscrepancy(row.product_id, row.hold_id, "delivery_delayed")
+            .catch((reportError: unknown) => {
+              this.logger.warn(
+                `Failed to report delivery delay for hold ${row.hold_id}: ${formatDeliveryError(reportError)}`,
+              );
+            });
+        }
       }
     }
 
@@ -218,7 +228,7 @@ export class CommitOutbox {
     if (now - this.lastCleanupAt >= CLEANUP_INTERVAL_MS) {
       this.lastCleanupAt = now;
       await this.pool.query(
-        `DELETE FROM gateway.commit_outbox WHERE state='delivered' AND created_at < now()-interval '24 hours'`,
+        `DELETE FROM gateway.commit_outbox WHERE (state='delivered' AND created_at < now()-interval '24 hours') OR (state='unknown' AND created_at < now()-interval '7 days')`,
       );
     }
   }
@@ -228,18 +238,22 @@ export class CommitOutbox {
       request_key: string;
       payload: Delivery;
       product_id: string | null;
+      hold_id: string | null;
+      attempts: number;
     }>
   > {
     const connection = await this.pool.connect();
     try {
       await connection.query("BEGIN");
       const rows = await connection.query(
-        `SELECT request_key,payload,product_id FROM gateway.commit_outbox WHERE state='pending' AND next_attempt_at<=now() ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 20`,
+        `SELECT request_key,payload,product_id,hold_id,attempts FROM gateway.commit_outbox WHERE state='pending' AND next_attempt_at<=now() ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 20`,
       );
       const claimed = rows.rows as Array<{
         request_key: string;
         payload: Delivery;
         product_id: string | null;
+        hold_id: string | null;
+        attempts: number;
       }>;
       if (claimed.length > 0) {
         const keys = claimed.map((row) => row.request_key);

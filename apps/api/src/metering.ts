@@ -66,6 +66,7 @@ export function modelCost(
   const context =
     BigInt(meters.input_tokens ?? "0") +
     BigInt(meters.cached_input_tokens ?? "0") +
+    BigInt(meters.cache_write_tokens ?? "0") +
     BigInt(meters.audio_input_tokens ?? "0");
   let cost = 0n;
   for (const [meter, units] of effectiveMeters.entries()) {
@@ -154,7 +155,7 @@ export async function priceUsage(
     rate.creditValueMicros * 10000n,
   );
   const credits =
-    computed < (markup.minChargeMilli ?? 0n)
+    cost > 0n && computed < (markup.minChargeMilli ?? 0n)
       ? markup.minChargeMilli!
       : computed;
   if (cost > 9223372036854775807n || credits > 9223372036854775807n)

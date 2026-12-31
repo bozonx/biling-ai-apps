@@ -354,16 +354,13 @@ export async function handleDeepgramBatchHttp(
         status: "error",
       });
     } else if (hold) {
-      await service.outbox.enqueue(
-        key,
-        {
-          holdId: hold.id,
-          action: "commit",
-          usage: { meters: {}, status: "error" },
-        },
-        { error: { code: "PROVIDER_FAILED" } },
-      );
-      void service.outbox.flush().catch(() => undefined);
+      await service.billing
+        .reportDiscrepancy(
+          authContext.productId,
+          hold.id,
+          "provider_outcome_unknown",
+        )
+        .catch(() => undefined);
     }
     throw new ServiceUnavailableException({ code: "PROVIDER_FAILED" });
   }
@@ -411,7 +408,8 @@ export async function handleDeepgramBatchHttp(
     data.metadata.duration >= 0
       ? data.metadata.duration
       : undefined;
-  const billedSeconds = Math.max(1, Math.ceil(rawDuration ?? 0));
+  const billedSeconds =
+    rawDuration !== undefined && rawDuration > 0 ? Math.ceil(rawDuration) : 0;
   const rawUsage = {
     ...(typeof data?.metadata?.request_id === "string"
       ? { requestId: data.metadata.request_id }
@@ -420,28 +418,41 @@ export async function handleDeepgramBatchHttp(
   };
 
   if (isByok) {
-    await service.recordByokUsageDurable(authContext, key, {
-      accountId,
-      featureId,
-      modelId: targetModel.id,
-      meters: { audio_seconds: String(billedSeconds) },
-      rawUsage,
-      status: "ok",
-    });
+    if (billedSeconds > 0) {
+      await service.recordByokUsageDurable(authContext, key, {
+        accountId,
+        featureId,
+        modelId: targetModel.id,
+        meters: { audio_seconds: String(billedSeconds) },
+        rawUsage,
+        status: "ok",
+      });
+    }
   } else if (hold) {
-    await service.outbox.enqueue(
-      key,
-      {
-        holdId: hold.id,
-        action: "commit",
-        usage: {
-          meters: { audio_seconds: String(billedSeconds) },
-          rawUsage,
-          status: "ok",
+    if (billedSeconds === 0) {
+      await service.outbox.enqueue(
+        key,
+        {
+          holdId: hold.id,
+          action: "release",
         },
-      },
-      data,
-    );
+        data,
+      );
+    } else {
+      await service.outbox.enqueue(
+        key,
+        {
+          holdId: hold.id,
+          action: "commit",
+          usage: {
+            meters: { audio_seconds: String(billedSeconds) },
+            rawUsage,
+            status: "ok",
+          },
+        },
+        data,
+      );
+    }
     void service.outbox.flush().catch(() => undefined);
   }
   return data;

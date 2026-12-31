@@ -7,7 +7,7 @@ export async function accrueGrants(
   tx: Prisma.TransactionClient,
   accountId: string,
   productId: string,
-) {
+): Promise<{ accrued: boolean }> {
   const now = new Date();
   const product = await tx.product.findUniqueOrThrow({
     where: { id: productId },
@@ -15,7 +15,9 @@ export async function accrueGrants(
   const account = await tx.billingAccount.findUniqueOrThrow({
     where: { id: accountId },
   });
-  if (product.status !== "active" || account.status !== "active") return;
+  if (product.status !== "active" || account.status !== "active") {
+    return { accrued: false };
+  }
   const grants = await tx.planGrant.findMany({
     where: {
       accountId,
@@ -88,6 +90,7 @@ export async function accrueGrants(
       })),
   ];
   let nextAccrualAt: Date | null = null;
+  let accrued = false;
   for (const grant of sources) {
     const version =
       grant.planVersion ??
@@ -171,6 +174,22 @@ export async function accrueGrants(
       })
     )
       continue;
+    const priorBuckets = await tx.creditBucket.findMany({
+      where: {
+        accountId,
+        productId,
+        sourceType: grant.sourceType,
+        sourceId: grant.id,
+        periodStart: start,
+      },
+      select: { grantedMilli: true },
+    });
+    const alreadyGranted = priorBuckets.reduce(
+      (sum, bucket) => sum + bucket.grantedMilli,
+      0n,
+    );
+    const deltaAmount = amount - alreadyGranted;
+    if (deltaAmount <= 0n) continue;
     const rate = await tx.creditRateVersion.findFirst({
       where: {
         productId,
@@ -183,7 +202,10 @@ export async function accrueGrants(
     const wallet = await tx.creditWallet.findUniqueOrThrow({
       where: { accountId_productId: { accountId, productId } },
     });
-    const { repayment, available } = applyCreditGrant(amount, wallet.debtMilli);
+    const { repayment, available } = applyCreditGrant(
+      deltaAmount,
+      wallet.debtMilli,
+    );
     if (available > 9223372036854775807n - wallet.balanceMilli)
       throw new ConflictException({ code: "AMOUNT_OUT_OF_RANGE" });
     const operation = await tx.creditOperation.create({
@@ -202,7 +224,7 @@ export async function accrueGrants(
         accountId,
         productId,
         kind: grant.bucketKind,
-        grantedMilli: amount,
+        grantedMilli: deltaAmount,
         remainingMilli: available,
         expiresAt: end,
         creditRateVersionId: rate.id,
@@ -218,7 +240,7 @@ export async function accrueGrants(
         productId,
         operationId: operation.id,
         bucketId: bucket.id,
-        amountMilli: amount,
+        amountMilli: deltaAmount,
         reason: "accrual",
       },
     });
@@ -252,9 +274,20 @@ export async function accrueGrants(
         version: { increment: 1 },
       },
     });
+    accrued = true;
   }
-  await tx.creditWallet.update({
+  const currentWallet = await tx.creditWallet.findUniqueOrThrow({
     where: { accountId_productId: { accountId, productId } },
-    data: { nextAccrualAt },
+    select: { nextAccrualAt: true },
   });
+  if (
+    (nextAccrualAt?.getTime() ?? null) !==
+    (currentWallet.nextAccrualAt?.getTime() ?? null)
+  ) {
+    await tx.creditWallet.update({
+      where: { accountId_productId: { accountId, productId } },
+      data: { nextAccrualAt },
+    });
+  }
+  return { accrued };
 }

@@ -1500,4 +1500,102 @@ describe("Gemini Live UsageTracker & WebSocket proxy", () => {
       mockUpstream.close();
     }
   });
+
+  test("GeminiLiveUsageTracker prevents double-counting when cachedContentTokenCount grows cumulatively", () => {
+    const tracker = new GeminiLiveUsageTracker();
+    tracker.recordServerMessage(
+      JSON.stringify({
+        usageMetadata: {
+          promptTokenCount: 100,
+          cachedContentTokenCount: 10,
+          promptTokensDetails: [{ modality: "AUDIO", tokenCount: 20 }],
+          responseTokenCount: 5,
+        },
+      }),
+    );
+    tracker.recordServerMessage(
+      JSON.stringify({
+        usageMetadata: {
+          promptTokenCount: 120,
+          cachedContentTokenCount: 40,
+          promptTokensDetails: [{ modality: "AUDIO", tokenCount: 20 }],
+          responseTokenCount: 10,
+        },
+      }),
+    );
+    const usage = tracker.toMeteredUsage("ok");
+    const totalPrompt =
+      Number(usage.meters.input_tokens ?? 0) +
+      Number(usage.meters.cached_input_tokens ?? 0) +
+      Number(usage.meters.audio_input_tokens ?? 0);
+    expect(totalPrompt).toBe(120);
+    expect(usage.meters.output_tokens).toBe("10");
+  });
+
+  test("handleDeepgramBatchHttp releases hold on zero duration and reports discrepancy on network error", async () => {
+    const enqueued: Array<{ delivery: { action: string } }> = [];
+    const discrepancies: Array<{ holdId: string; reason: string }> = [];
+    const { service } = createMockService({
+      outbox: {
+        findExisting: makeSpy(async () => null),
+        begin: makeSpy(async () => ({ created: true, response: null })),
+        enqueue: makeSpy(async (_key: string, delivery: { action: string }) => {
+          enqueued.push({ delivery });
+        }),
+        flush: makeSpy(async () => undefined),
+      },
+      billing: {
+        reserveMetered: makeSpy(async () => ({
+          hold: { id: "hold-dg-zero" },
+          model: { id: "m-dg", provider: "deepgram", model: "nova-3" },
+        })),
+        authorizeByok: makeSpy(async () => ({ allowed: true })),
+        reportDiscrepancy: makeSpy(
+          async (_p: string, holdId: string, reason: string) => {
+            discrepancies.push({ holdId, reason });
+          },
+        ),
+      },
+    });
+
+    await handleDeepgramBatchHttp(service, {
+      authContext: {
+        mode: "s2s",
+        productId: PRODUCT_ID,
+        productCode: "tyco",
+        principalKey: "s2s:test",
+      },
+      idempotencyKey: "dg-zero",
+      query: {},
+      contentType: "audio/wav",
+      body: Buffer.from([1, 2, 3]),
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ metadata: { duration: 0 } }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    });
+    expect(enqueued[0]?.delivery.action).toBe("release");
+
+    await expect(
+      handleDeepgramBatchHttp(service, {
+        authContext: {
+          mode: "s2s",
+          productId: PRODUCT_ID,
+          productCode: "tyco",
+          principalKey: "s2s:test",
+        },
+        idempotencyKey: "dg-net-err",
+        query: {},
+        contentType: "audio/wav",
+        body: Buffer.from([1, 2, 3]),
+        fetchImpl: async () => {
+          throw new Error("socket hang up");
+        },
+      }),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(discrepancies).toEqual([
+      { holdId: "hold-dg-zero", reason: "provider_outcome_unknown" },
+    ]);
+  });
 });

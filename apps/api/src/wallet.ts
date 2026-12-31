@@ -350,10 +350,18 @@ export class WalletService {
       },
       orderBy: { expiresAt: "asc" },
     });
-    return tx.creditWallet.update({
-      where: { accountId_productId: { accountId, productId } },
-      data: { nextExpiryAt: next?.expiresAt ?? null },
-    });
+    const nextExpiryAt = next?.expiresAt ?? null;
+    if (
+      buckets.length > 0 ||
+      (nextExpiryAt?.getTime() ?? null) !==
+        (wallet.nextExpiryAt?.getTime() ?? null)
+    ) {
+      return tx.creditWallet.update({
+        where: { accountId_productId: { accountId, productId } },
+        data: { nextExpiryAt },
+      });
+    }
+    return wallet;
   }
 
   private sameGrant(
@@ -390,8 +398,24 @@ export class WalletService {
       take: 100,
     });
     for (const wallet of wallets) {
-      await this.balance(wallet.accountId, wallet.productId);
+      try {
+        await this.balance(wallet.accountId, wallet.productId);
+      } catch (error) {
+        Logger.error(error, undefined, "WalletMaintenance");
+      }
     }
+  }
+
+  async cleanupExpiredKeysAndWindows() {
+    const now = Date.now();
+    const usageKeyCutoff = new Date(now - 30 * 86_400_000);
+    const limitWindowCutoff = new Date(now - 7 * 86_400_000);
+    await this.db.usageEventKey.deleteMany({
+      where: { createdAt: { lt: usageKeyCutoff } },
+    });
+    await this.db.limitUsageWindow.deleteMany({
+      where: { windowEnd: { lt: limitWindowCutoff } },
+    });
   }
 
   async expireHolds() {
@@ -428,14 +452,16 @@ export class WalletService {
         ...(before ? { walletSeq: { lt: BigInt(before) } } : {}),
       },
       include: {
-        ledgerEntries: { select: { amountMilli: true } },
+        ledgerEntries: { select: { amountMilli: true, reason: true } },
       },
       orderBy: { walletSeq: "desc" },
       take: 50,
     });
     return ops.map(({ ledgerEntries, ...op }) => ({
       ...op,
-      deltaMilli: ledgerEntries.reduce((sum, e) => sum + e.amountMilli, 0n),
+      deltaMilli: ledgerEntries
+        .filter((e) => e.reason !== "debt")
+        .reduce((sum, e) => sum + e.amountMilli, 0n),
     }));
   }
 
@@ -454,11 +480,19 @@ export class WalletService {
         accountId,
         productId,
         createdAt: { gte: startUtc },
-        amountMilli: { lt: 0n },
+        OR: [
+          { reason: "consumption" },
+          {
+            reason: "debt",
+            amountMilli: { gt: 0n },
+            usageEventId: { not: null },
+          },
+        ],
       },
       select: {
         operationId: true,
         amountMilli: true,
+        reason: true,
         createdAt: true,
       },
     });
@@ -475,7 +509,8 @@ export class WalletService {
       const key = entry.createdAt.toISOString().slice(0, 10);
       const bucket = byDate.get(key);
       if (!bucket) continue;
-      const spent = -entry.amountMilli;
+      const spent =
+        entry.reason === "debt" ? entry.amountMilli : -entry.amountMilli;
       bucket.spentMilli += spent;
       bucket.ops.add(entry.operationId);
       totalSpentMilli += spent;
@@ -550,6 +585,7 @@ export class WalletService {
         )
       )
         throw new HttpException({ code: "ENTITLEMENT_DENIED" }, 403);
+      await tx.$queryRaw`SELECT "id" FROM "BillingAccount" WHERE "id" = ${input.accountId}::uuid FOR UPDATE`;
       await consumeRequestLimits(
         tx,
         productId,
@@ -653,9 +689,12 @@ export class WalletService {
   async balance(accountId: string, productId: string) {
     return this.db.$transaction(async (tx) => {
       await this.lock(tx, accountId, productId);
-      await this.expireBuckets(tx, accountId, productId);
-      await accrueGrants(tx, accountId, productId);
-      return this.expireBuckets(tx, accountId, productId);
+      const current = await this.expireBuckets(tx, accountId, productId);
+      const { accrued } = await accrueGrants(tx, accountId, productId);
+      if (accrued) {
+        return this.expireBuckets(tx, accountId, productId);
+      }
+      return current;
     });
   }
 
@@ -675,9 +714,15 @@ export class WalletService {
         where: { id: input.accountId },
       });
       if (account.status === "deleted") fail("ACCOUNT_INACTIVE");
-      await this.expireBuckets(tx, input.accountId, productId);
-      await accrueGrants(tx, input.accountId, productId);
-      const wallet = await this.expireBuckets(tx, input.accountId, productId);
+      const expiredWallet = await this.expireBuckets(
+        tx,
+        input.accountId,
+        productId,
+      );
+      const { accrued } = await accrueGrants(tx, input.accountId, productId);
+      const wallet = accrued
+        ? await this.expireBuckets(tx, input.accountId, productId)
+        : expiredWallet;
       const prior = await tx.creditOperation.findUnique({
         where: { productId_operationKey: { productId, operationKey: key } },
       });
@@ -698,9 +743,12 @@ export class WalletService {
         },
       });
       if (!rate) fail("INVALID_CREDIT_RATE");
-      if (wallet.debtMilli > 0n) fail("DEBT_REPAYMENT_REQUIRED");
       const amount = BigInt(input.amountMilli);
-      if (amount > 9223372036854775807n - wallet.balanceMilli)
+      const { repayment, available } = applyCreditGrant(
+        amount,
+        wallet.debtMilli,
+      );
+      if (available > 9223372036854775807n - wallet.balanceMilli)
         fail("AMOUNT_OUT_OF_RANGE");
       const operation = await tx.creditOperation.create({
         data: {
@@ -709,8 +757,8 @@ export class WalletService {
           kind: "grant",
           operationKey: key,
           walletSeq: wallet.lastOperationSeq + 1n,
-          balanceAfterMilli: wallet.balanceMilli + amount,
-          debtAfterMilli: wallet.debtMilli,
+          balanceAfterMilli: wallet.balanceMilli + available,
+          debtAfterMilli: wallet.debtMilli - repayment,
           meta: input,
         },
       });
@@ -720,7 +768,7 @@ export class WalletService {
           productId,
           kind: "compensation",
           grantedMilli: amount,
-          remainingMilli: amount,
+          remainingMilli: available,
           creditRateVersionId: input.creditRateVersionId,
           sourceType: "manual",
           sourceId: operation.id,
@@ -737,12 +785,34 @@ export class WalletService {
           reason: "adjustment",
         },
       });
+      if (repayment > 0n) {
+        await tx.creditLedgerEntry.createMany({
+          data: [
+            {
+              accountId: input.accountId,
+              productId,
+              operationId: operation.id,
+              bucketId: bucket.id,
+              amountMilli: -repayment,
+              reason: "debt_repayment",
+            },
+            {
+              accountId: input.accountId,
+              productId,
+              operationId: operation.id,
+              amountMilli: -repayment,
+              reason: "debt",
+            },
+          ],
+        });
+      }
       await tx.creditWallet.update({
         where: {
           accountId_productId: { accountId: input.accountId, productId },
         },
         data: {
-          balanceMilli: { increment: amount },
+          balanceMilli: { increment: available },
+          debtMilli: { decrement: repayment },
           lastOperationSeq: { increment: 1 },
           version: { increment: 1 },
         },
@@ -880,9 +950,15 @@ export class WalletService {
     if (!alreadyLocked) {
       await this.lock(tx, input.accountId, productId);
     }
-    await this.expireBuckets(tx, input.accountId, productId);
-    await accrueGrants(tx, input.accountId, productId);
-    const wallet = await this.expireBuckets(tx, input.accountId, productId);
+    const expiredWallet = await this.expireBuckets(
+      tx,
+      input.accountId,
+      productId,
+    );
+    const { accrued } = await accrueGrants(tx, input.accountId, productId);
+    const wallet = accrued
+      ? await this.expireBuckets(tx, input.accountId, productId)
+      : expiredWallet;
     const prior = await tx.creditHold.findUnique({
       where: { productId_idempotencyKey: { productId, idempotencyKey: key } },
     });
@@ -1079,6 +1155,18 @@ export class WalletService {
       let paid = charged;
       let debt = 0n;
       if (action === "commit") {
+        let currentWallet = wallet;
+        if (metered) {
+          const expiredWallet = await this.expireBuckets(
+            tx,
+            hold.accountId,
+            productId,
+          );
+          const { accrued } = await accrueGrants(tx, hold.accountId, productId);
+          currentWallet = accrued
+            ? await this.expireBuckets(tx, hold.accountId, productId)
+            : expiredWallet;
+        }
         const buckets = await tx.creditBucket.findMany({
           where: { accountId: hold.accountId, productId, expiredAt: null },
         });
@@ -1086,7 +1174,7 @@ export class WalletService {
           .filter((b) => b.expiresAt === null || b.expiresAt > new Date())
           .reduce((sum, b) => sum + b.remainingMilli, 0n);
         const availableWallet =
-          wallet.balanceMilli - wallet.heldMilli + reserved;
+          currentWallet.balanceMilli - currentWallet.heldMilli + reserved;
         const available =
           availableBuckets < availableWallet
             ? availableBuckets
@@ -1112,9 +1200,9 @@ export class WalletService {
             productId,
             kind: "commit",
             operationKey: `commit:${hold.id}`,
-            walletSeq: wallet.lastOperationSeq + 1n,
-            balanceAfterMilli: wallet.balanceMilli - paid,
-            debtAfterMilli: wallet.debtMilli + debt,
+            walletSeq: currentWallet.lastOperationSeq + 1n,
+            balanceAfterMilli: currentWallet.balanceMilli - paid,
+            debtAfterMilli: currentWallet.debtMilli + debt,
           },
         });
         const usage = await tx.usageEvent.create({
@@ -1251,7 +1339,16 @@ export class WalletService {
         where: { id: holdId, productId },
       });
       if (!initial) throw new NotFoundException({ code: "HOLD_NOT_FOUND" });
-      const wallet = await this.lock(tx, initial.accountId, productId);
+      const initialWallet = await this.lock(tx, initial.accountId, productId);
+      const expiredWallet = await this.expireBuckets(
+        tx,
+        initial.accountId,
+        productId,
+      );
+      const { accrued } = await accrueGrants(tx, initial.accountId, productId);
+      const wallet = accrued
+        ? await this.expireBuckets(tx, initial.accountId, productId)
+        : (expiredWallet ?? initialWallet);
       const hold = await tx.creditHold.findUniqueOrThrow({
         where: { id: holdId },
       });
@@ -1285,25 +1382,27 @@ export class WalletService {
           priced.cost > (hold.estimatedCostNanos ?? 0n)
             ? priced.cost - (hold.estimatedCostNanos ?? 0n)
             : 0n;
-        if (deltaMilli > 0n) {
-          const buckets = await tx.creditBucket.findMany({
-            where: {
-              accountId: hold.accountId,
-              productId,
-              expiredAt: null,
-              OR: [{ expiresAt: null }, { expiresAt: { gt: new Date(now) } }],
-            },
-          });
-          const spendable = buckets.reduce(
-            (sum, bucket) => sum + bucket.remainingMilli,
-            0n,
-          );
-          if (
-            spendable - wallet.heldMilli < deltaMilli ||
-            wallet.debtMilli > 0n ||
-            wallet.balanceMilli - wallet.heldMilli < deltaMilli
-          ) {
-            fail("INSUFFICIENT_CREDITS");
+        if (deltaMilli > 0n || deltaCostNanos > 0n) {
+          if (deltaMilli > 0n) {
+            const buckets = await tx.creditBucket.findMany({
+              where: {
+                accountId: hold.accountId,
+                productId,
+                expiredAt: null,
+                OR: [{ expiresAt: null }, { expiresAt: { gt: new Date(now) } }],
+              },
+            });
+            const spendable = buckets.reduce(
+              (sum, bucket) => sum + bucket.remainingMilli,
+              0n,
+            );
+            if (
+              spendable - wallet.heldMilli < deltaMilli ||
+              wallet.debtMilli > 0n ||
+              wallet.balanceMilli - wallet.heldMilli < deltaMilli
+            ) {
+              fail("INSUFFICIENT_CREDITS");
+            }
           }
           let updatedReservations = hold.limitReservations;
           if (
@@ -1331,20 +1430,24 @@ export class WalletService {
               feature?.key ?? undefined,
             );
           }
-          await tx.creditWallet.update({
-            where: {
-              accountId_productId: { accountId: hold.accountId, productId },
-            },
-            data: {
-              heldMilli: { increment: deltaMilli },
-              version: { increment: 1 },
-            },
-          });
+          if (deltaMilli > 0n) {
+            await tx.creditWallet.update({
+              where: {
+                accountId_productId: { accountId: hold.accountId, productId },
+              },
+              data: {
+                heldMilli: { increment: deltaMilli },
+                version: { increment: 1 },
+              },
+            });
+          }
           return tx.creditHold.update({
             where: { id: holdId },
             data: {
-              amountMilli: priced.credits,
-              estimatedCostNanos: priced.cost,
+              ...(deltaMilli > 0n ? { amountMilli: priced.credits } : {}),
+              ...(deltaCostNanos > 0n
+                ? { estimatedCostNanos: priced.cost }
+                : {}),
               limitReservations: updatedReservations ?? [],
               expiresAt: new Date(now + ttlSec * 1000),
             },

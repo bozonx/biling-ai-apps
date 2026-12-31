@@ -532,6 +532,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
         await this.billing
           .reportDiscrepancy(productId, hold.id, "provider_outcome_unknown")
           .catch(() => undefined);
+      this.triggerFlush();
       throw new ServiceUnavailableException({ code: "PROVIDER_FAILED" });
     }
     await this.outbox.enqueue(

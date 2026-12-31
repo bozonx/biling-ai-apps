@@ -191,3 +191,67 @@ test("catalog throws PRODUCT_NOT_FOUND when product does not exist or is disable
     process.env = previous;
   }
 });
+
+test("wallet() awaits balance() before reading non-expired buckets", async () => {
+  const previous = { ...process.env };
+  try {
+    process.env.NODE_ENV = "test";
+    process.env.DEV_ACCOUNT_ENABLED = "true";
+    const accountId = "019a85e0-1111-7111-8111-111111111111";
+    const productId = "019a85e0-1111-7111-8111-111111111112";
+    process.env.DEV_ACCOUNT_ID = accountId;
+    process.env.DEV_PRODUCT_ID = productId;
+
+    const events: string[] = [];
+    let capturedBucketWhere: unknown;
+    const wallets = {
+      balance: async () => {
+        events.push("balance:start");
+        await Promise.resolve();
+        events.push("balance:end");
+        return {
+          accountId,
+          productId,
+          balanceMilli: 500n,
+          heldMilli: 100n,
+          debtMilli: 0n,
+        };
+      },
+    } as unknown as WalletService;
+
+    const db = {
+      creditBucket: {
+        findMany: async (args: { where: unknown }) => {
+          events.push("buckets:read");
+          capturedBucketWhere = args.where;
+          return [
+            {
+              id: "019a85e0-1111-7111-8111-111111111199",
+              kind: "plan",
+              grantedMilli: 1000n,
+              remainingMilli: 500n,
+              expiresAt: null,
+              createdAt: new Date("2026-01-01T00:00:00Z"),
+            },
+          ];
+        },
+      },
+      product: { findUnique: async () => ({ code: "app_a" }) },
+      subscription: { findMany: async () => [] },
+      planGrant: { findMany: async () => [] },
+    } as unknown as Database;
+
+    const controller = new MeController(db, wallets);
+    const res = await controller.wallet();
+    expect(events).toEqual(["balance:start", "balance:end", "buckets:read"]);
+    expect(capturedBucketWhere).toEqual(
+      expect.objectContaining({
+        OR: [{ expiresAt: null }, { expiresAt: { gt: expect.any(Date) } }],
+      }),
+    );
+    expect(res.planRemainingMilli).toBe("400");
+    expect(res.planQuotaMilli).toBe("1000");
+  } finally {
+    process.env = previous;
+  }
+});

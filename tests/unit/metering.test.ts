@@ -285,9 +285,19 @@ test("WalletService.extendHold tops up metered hold and rejects insufficient cre
     const tx = {
       billingAccount: {
         findUnique: async () => ({ id: holdState.accountId, status: "active" }),
+        findUniqueOrThrow: async () => ({
+          id: holdState.accountId,
+          status: "active",
+        }),
       },
       product: {
         findUnique: async () => ({
+          id: holdState.productId,
+          code: "tyco",
+          status: "active",
+          settings: {},
+        }),
+        findUniqueOrThrow: async () => ({
           id: holdState.productId,
           code: "tyco",
           status: "active",
@@ -309,6 +319,8 @@ test("WalletService.extendHold tops up metered hold and rejects insufficient cre
           balanceMilli,
           heldMilli,
           debtMilli: 0n,
+          nextExpiryAt: null,
+          nextAccrualAt: null,
         }),
         findUniqueOrThrow: async () => ({
           accountId: holdState.accountId,
@@ -316,6 +328,8 @@ test("WalletService.extendHold tops up metered hold and rejects insufficient cre
           balanceMilli,
           heldMilli,
           debtMilli: 0n,
+          nextExpiryAt: null,
+          nextAccrualAt: null,
         }),
         update: async (args: { data: Record<string, unknown> }) => {
           updatedWallets.push(args.data);
@@ -323,10 +337,16 @@ test("WalletService.extendHold tops up metered hold and rejects insufficient cre
         },
       },
       creditBucket: {
-        findMany: async () => [
-          { remainingMilli: balanceMilli, expiresAt: null },
-        ],
+        findMany: async (args?: {
+          where?: { expiredAt?: unknown; expiresAt?: unknown };
+        }) => {
+          if (args?.where && "expiresAt" in args.where) return [];
+          return [{ remainingMilli: balanceMilli, expiresAt: null }];
+        },
+        findFirst: async () => null,
       },
+      planGrant: { findMany: async () => [] },
+      subscription: { findMany: async () => [] },
       aiModel: {
         findUniqueOrThrow: async () => ({
           id: holdState.modelId,
@@ -403,4 +423,174 @@ test("WalletService.extendHold tops up metered hold and rejects insufficient cre
     ),
   ).rejects.toMatchObject({ status: 402 });
   expect(low.updatedWallets).toHaveLength(0);
+});
+
+test("modelCost includes cache_write_tokens when evaluating context tier thresholds", () => {
+  const items = [
+    {
+      meter: "input_tokens",
+      unitNanos: 1_000n,
+      per: 1_000n,
+      minBillableUnits: null,
+      tier: null,
+    },
+    {
+      meter: "input_tokens",
+      unitNanos: 2_000n,
+      per: 1_000n,
+      minBillableUnits: null,
+      tier: { fromContextTokens: 200_000 },
+    },
+  ];
+  // 150k input + 60k cache_write = 210k >= 200k => higher tier applies (2000/1000)
+  expect(
+    modelCost(items, {
+      input_tokens: "150000",
+      cache_write_tokens: "60000",
+    }),
+  ).toBe(420_000n);
+});
+
+test("priceUsage handles minChargeMilli, tiered markup, and provider cost errors", async () => {
+  const { priceUsage } = await import("../../apps/api/src/metering.js");
+  const makeTx = (opts: {
+    provider: string;
+    price?: unknown;
+    rate?: unknown;
+    markup?: unknown;
+  }) =>
+    ({
+      aiModel: {
+        findUniqueOrThrow: async () => ({
+          id: "m1",
+          provider: opts.provider,
+          model: "test-model",
+        }),
+      },
+      modelPriceVersion: { findFirst: async () => opts.price },
+      creditRateVersion: { findFirst: async () => opts.rate },
+      markupPolicyVersion: { findFirst: async () => opts.markup },
+    }) as never;
+
+  const basePrice = {
+    id: "p1",
+    items: [
+      {
+        meter: "input_tokens",
+        unitNanos: 1_000n,
+        per: 1_000n,
+        minBillableUnits: null,
+        tier: null,
+      },
+    ],
+  };
+  const baseRate = { id: "r1", creditValueMicros: 1_000n };
+  const baseMarkup = {
+    id: "mk1",
+    tiers: [
+      { fromCostNanos: "0", multiplierBps: 10000 },
+      { fromCostNanos: "5000", multiplierBps: 20000 },
+    ],
+    minChargeMilli: 50n,
+  };
+
+  // cost=0 => minChargeMilli is NOT applied
+  const zeroRes = await priceUsage(
+    makeTx({
+      provider: "google",
+      price: basePrice,
+      rate: baseRate,
+      markup: baseMarkup,
+    }),
+    "prod",
+    "m1",
+    { input_tokens: "0" },
+    new Date(),
+  );
+  expect(zeroRes.cost).toBe(0n);
+  expect(zeroRes.credits).toBe(0n);
+
+  // cost=1000 => computed=1 < minChargeMilli=50 => 50
+  const minRes = await priceUsage(
+    makeTx({
+      provider: "google",
+      price: basePrice,
+      rate: baseRate,
+      markup: baseMarkup,
+    }),
+    "prod",
+    "m1",
+    { input_tokens: "1000" },
+    new Date(),
+  );
+  expect(minRes.cost).toBe(1_000n);
+  expect(minRes.credits).toBe(50n);
+
+  // cost=100_000 >= 5_000 => 2x markup tier => ceil(100_000 * 20_000 / 10_000_000) = 200
+  const tierRes = await priceUsage(
+    makeTx({
+      provider: "google",
+      price: basePrice,
+      rate: baseRate,
+      markup: baseMarkup,
+    }),
+    "prod",
+    "m1",
+    { input_tokens: "100000" },
+    new Date(),
+  );
+  expect(tierRes.credits).toBe(200n);
+
+  await expect(
+    priceUsage(
+      makeTx({
+        provider: "google",
+        price: null,
+        rate: baseRate,
+        markup: baseMarkup,
+      }),
+      "prod",
+      "m1",
+      { input_tokens: "1" },
+      new Date(),
+    ),
+  ).rejects.toMatchObject({ response: { code: "PRICING_UNAVAILABLE" } });
+
+  await expect(
+    priceUsage(
+      makeTx({
+        provider: "google",
+        price: basePrice,
+        rate: baseRate,
+        markup: baseMarkup,
+      }),
+      "prod",
+      "m1",
+      { input_tokens: "1" },
+      new Date(),
+      undefined,
+      "1000",
+    ),
+  ).rejects.toMatchObject({ response: { code: "INVALID_PROVIDER_COST" } });
+
+  await expect(
+    priceUsage(
+      makeTx({
+        provider: "openrouter",
+        price: basePrice,
+        rate: baseRate,
+        markup: baseMarkup,
+      }),
+      "prod",
+      "m1",
+      { input_tokens: "1" },
+      new Date(),
+      {
+        modelPriceVersionId: "p1",
+        creditRateVersionId: "r1",
+        markupPolicyVersionId: "mk1",
+      },
+      undefined,
+    ),
+  ).rejects.toMatchObject({ response: { code: "MISSING_PROVIDER_COST" } });
 });

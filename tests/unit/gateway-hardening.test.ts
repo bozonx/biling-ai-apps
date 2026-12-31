@@ -152,6 +152,109 @@ describe("CommitOutbox hardening", () => {
       updates.some((u) => u.sql.includes("DELETE FROM gateway.commit_outbox")),
     ).toBe(true);
   });
+
+  test("marks stalled running rows unknown once and reports delivery_delayed at attempt 10", async () => {
+    const queries: Array<{ sql: string; params?: unknown[] }> = [];
+    const discrepancies: Array<{
+      productId: string;
+      holdId: string;
+      reason: string;
+    }> = [];
+    let claimStep = 0;
+
+    const mockClient = {
+      query: async (sql: string) => {
+        if (sql.includes("FOR UPDATE SKIP LOCKED")) {
+          claimStep += 1;
+          if (claimStep === 1) {
+            return {
+              rows: [
+                {
+                  request_key: "req-delay",
+                  product_id: "019a85e0-4444-7444-8444-444444444444",
+                  hold_id: "019a85e0-5555-7555-8555-555555555556",
+                  attempts: 9,
+                  payload: {
+                    holdId: "019a85e0-5555-7555-8555-555555555556",
+                    action: "release" as const,
+                  },
+                },
+              ],
+            };
+          }
+          return { rows: [] };
+        }
+        return { rows: [] };
+      },
+      release: () => undefined,
+    };
+
+    const pool = {
+      query: async (sql: string, params?: unknown[]) => {
+        queries.push({ sql, params });
+        if (sql.includes("SELECT request_key,hold_id,product_id")) {
+          return {
+            rows: [
+              {
+                request_key: "req-stalled",
+                hold_id: "019a85e0-5555-7555-8555-555555555555",
+                product_id: "019a85e0-4444-7444-8444-444444444444",
+              },
+            ],
+          };
+        }
+        return { rows: [] };
+      },
+      connect: async () => mockClient,
+    };
+
+    const billing = {
+      releaseHold: async () => {
+        throw new BillingHttpError(503, "DOWN");
+      },
+      reportDiscrepancy: async (
+        productId: string,
+        holdId: string,
+        reason: string,
+      ) => {
+        discrepancies.push({ productId, holdId, reason });
+      },
+    };
+
+    const outbox = new CommitOutbox(
+      pool as unknown as ConstructorParameters<typeof CommitOutbox>[0],
+      billing as unknown as ConstructorParameters<typeof CommitOutbox>[1],
+      { warn: () => undefined },
+    );
+
+    await outbox.flush();
+    expect(discrepancies).toEqual([
+      {
+        productId: "019a85e0-4444-7444-8444-444444444444",
+        holdId: "019a85e0-5555-7555-8555-555555555555",
+        reason: "provider_outcome_unknown",
+      },
+      {
+        productId: "019a85e0-4444-7444-8444-444444444444",
+        holdId: "019a85e0-5555-7555-8555-555555555556",
+        reason: "delivery_delayed",
+      },
+    ]);
+    expect(
+      queries.some(
+        (q) =>
+          q.sql.includes("DELETE FROM gateway.commit_outbox") &&
+          q.sql.includes("state='unknown'"),
+      ),
+    ).toBe(true);
+    expect(
+      queries.some(
+        (q) =>
+          q.sql.includes("UPDATE gateway.commit_outbox SET state='unknown'") &&
+          q.params?.[0] === "req-stalled",
+      ),
+    ).toBe(true);
+  });
 });
 
 describe("OpenAI chat image URL validation and token estimation", () => {
