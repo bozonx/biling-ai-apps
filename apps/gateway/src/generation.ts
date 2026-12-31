@@ -1,6 +1,7 @@
 import { createOpenAI } from "@ai-sdk/openai";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
+import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import {
   jsonSchema,
   type ModelMessage,
@@ -150,15 +151,15 @@ function buildProviderFactories(
       return cfg.baseUrl ? client.chat(modelId) : client(modelId);
     };
   }
-  if (providerConfigs?.openrouter?.baseUrl) {
-    const cfg = providerConfigs.openrouter;
-    factories.openrouter = ({ apiKey, modelId, fetch: customFetch }) =>
-      createOpenAI({
-        apiKey,
-        baseURL: cfg.baseUrl,
-        ...(customFetch ? { fetch: customFetch } : {}),
-      }).chat(modelId);
-  }
+  factories.openrouter = ({ apiKey, modelId, fetch: customFetch }) =>
+    createOpenRouter({
+      apiKey,
+      compatibility: "strict",
+      ...(providerConfigs?.openrouter?.baseUrl
+        ? { baseURL: providerConfigs.openrouter.baseUrl }
+        : {}),
+      ...(customFetch ? { fetch: customFetch } : {}),
+    }).chat(modelId, { usage: { include: true } });
   if (providerConfigs?.deepseek?.baseUrl) {
     const cfg = providerConfigs.deepseek;
     factories.deepseek = ({ apiKey, modelId, fetch: customFetch }) =>

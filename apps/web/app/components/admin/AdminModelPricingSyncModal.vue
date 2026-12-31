@@ -30,8 +30,8 @@ interface TabState {
   preview: PricingSyncPreviewResponse | null;
   selectedKeys: Set<string>;
   search: string;
-  statusFilter: "all" | PricingSyncDiffStatus;
-  providerFilter: string;
+  statusFilters: PricingSyncDiffStatus[];
+  providerFilters: string[];
 }
 
 function createTabState(): TabState {
@@ -41,8 +41,8 @@ function createTabState(): TabState {
     preview: null,
     selectedKeys: new Set<string>(),
     search: "",
-    statusFilter: "all",
-    providerFilter: "all",
+    statusFilters: [],
+    providerFilters: [],
   };
 }
 
@@ -79,48 +79,46 @@ const deprecationReasonLocaleKeys = defineLocaleKeys({
   missing_from_source: "admin.routes.pricingSync.reason.missing_from_source",
 });
 
-const statusFilterOptions = computed(() => [
-  { label: t("admin.routes.pricingSync.filterAll"), value: "all" },
-  {
-    label: t(localeKeyFor(diffStatusLocaleKeys, "price_changed")),
-    value: "price_changed",
-  },
-  {
-    label: t(localeKeyFor(diffStatusLocaleKeys, "deprecated")),
-    value: "deprecated",
-  },
-  { label: t(localeKeyFor(diffStatusLocaleKeys, "new")), value: "new" },
-  {
-    label: t(localeKeyFor(diffStatusLocaleKeys, "up_to_date")),
-    value: "up_to_date",
-  },
-]);
+function entryProviderGroup(
+  entry: PricingSyncDiffEntry,
+  source: PricingSyncSource,
+): string {
+  if (source === "openrouter") {
+    const slashIdx = entry.model.indexOf("/");
+    if (slashIdx > 0) {
+      return entry.model.slice(0, slashIdx);
+    }
+  }
+  return entry.provider;
+}
 
 const providerFilterOptions = computed(() => {
   const preview = currentState.value.preview;
   if (!preview) return [];
   const providers = Array.from(
-    new Set(preview.entries.map((entry) => entry.provider)),
+    new Set(
+      preview.entries.map((entry) =>
+        entryProviderGroup(entry, activeTab.value),
+      ),
+    ),
   ).sort();
-  return [
-    { label: t("admin.routes.allProviders"), value: "all" },
-    ...providers.map((p) => ({ label: p, value: p })),
-  ];
+  return providers.map((p) => ({ label: p, value: p }));
 });
 
 const filteredEntries = computed(() => {
   const state = currentState.value;
   if (!state.preview) return [];
   const query = state.search.trim().toLowerCase();
+  const statusSet = new Set(state.statusFilters);
+  const providerSet = new Set(state.providerFilters);
 
   return state.preview.entries.filter((entry) => {
-    if (state.statusFilter !== "all" && entry.status !== state.statusFilter) {
+    if (statusSet.size > 0 && !statusSet.has(entry.status)) {
       return false;
     }
     if (
-      activeTab.value === "litellm" &&
-      state.providerFilter !== "all" &&
-      entry.provider !== state.providerFilter
+      providerSet.size > 0 &&
+      !providerSet.has(entryProviderGroup(entry, activeTab.value))
     ) {
       return false;
     }
@@ -132,6 +130,47 @@ const filteredEntries = computed(() => {
     return true;
   });
 });
+
+const filteredStatusCounts = computed(() => {
+  const counts = {
+    price_changed: 0,
+    deprecated: 0,
+    new: 0,
+    up_to_date: 0,
+  };
+  for (const entry of filteredEntries.value) {
+    counts[entry.status] += 1;
+  }
+  return counts;
+});
+
+function toggleStatusFilter(status: PricingSyncDiffStatus) {
+  const state = currentState.value;
+  const idx = state.statusFilters.indexOf(status);
+  if (idx >= 0) {
+    state.statusFilters.splice(idx, 1);
+  } else {
+    state.statusFilters.push(status);
+  }
+}
+
+function isStatusFilterActive(status: PricingSyncDiffStatus): boolean {
+  return currentState.value.statusFilters.includes(status);
+}
+
+function summaryButtonVariant(
+  status: PricingSyncDiffStatus,
+): "solid" | "subtle" {
+  return isStatusFilterActive(status) ? "solid" : "subtle";
+}
+
+function summaryButtonClass(status: PricingSyncDiffStatus): string {
+  const hasFilter = currentState.value.statusFilters.length > 0;
+  if (hasFilter && !isStatusFilterActive(status)) {
+    return "opacity-60 hover:opacity-100 transition-opacity";
+  }
+  return "transition-opacity";
+}
 
 const selectableFilteredEntries = computed(() =>
   filteredEntries.value.filter((entry) => entry.status !== "up_to_date"),
@@ -183,22 +222,40 @@ function formatPriceLine(items: PricingSyncPriceItem[]): string {
   if (items.length === 0) return "—";
   const parsed = parseModelPriceItems(items);
   const parts: string[] = [];
+  const handledMeters = new Set<string>();
   if (parsed.inputPer1M !== undefined) {
     parts.push(`in $${formatUsd(parsed.inputPer1M)}`);
+    handledMeters.add("input_tokens");
   }
   if (parsed.outputPer1M !== undefined) {
     parts.push(`out $${formatUsd(parsed.outputPer1M)}`);
+    handledMeters.add("output_tokens");
   }
   if (parsed.cachedInputPer1M !== undefined) {
     parts.push(`cache $${formatUsd(parsed.cachedInputPer1M)}`);
+    handledMeters.add("cached_input_tokens");
+  }
+  if (parsed.cacheWritePer1M !== undefined) {
+    parts.push(`cache-w $${formatUsd(parsed.cacheWritePer1M)}`);
+    handledMeters.add("cache_write_tokens");
+  }
+  if (parsed.audioInputPer1M !== undefined) {
+    parts.push(`audio-in $${formatUsd(parsed.audioInputPer1M)}`);
+    handledMeters.add("audio_input_tokens");
+  }
+  if (parsed.reasoningPer1M !== undefined) {
+    parts.push(`reasoning $${formatUsd(parsed.reasoningPer1M)}`);
+    handledMeters.add("reasoning_tokens");
   }
   if (parsed.audioPerMin !== undefined) {
     parts.push(`$${formatUsd(parsed.audioPerMin)}/min`);
+    handledMeters.add("audio_seconds");
   }
-  if (parts.length > 0) {
-    return parts.join(" · ");
+  for (const detail of parsed.details) {
+    if (handledMeters.has(detail.meter)) continue;
+    parts.push(`${detail.meter}: ${detail.formatted}`);
   }
-  return parsed.details.map((d) => `${d.meter}: ${d.formatted}`).join(" · ");
+  return parts.length > 0 ? parts.join(" · ") : "—";
 }
 
 function formatUsd(value: number): string {
@@ -233,7 +290,7 @@ function selectByStatus(status: "price_changed" | "deprecated" | "new") {
   const state = currentState.value;
   if (!state.preview) return;
   const next = new Set(state.selectedKeys);
-  for (const entry of state.preview.entries) {
+  for (const entry of filteredEntries.value) {
     if (entry.status === status) next.add(entry.key);
   }
   state.selectedKeys = next;
@@ -257,7 +314,8 @@ async function fetchPrices() {
     const preview = await admin.previewPricingSync(source);
     state.preview = preview;
     state.selectedKeys = new Set<string>();
-    state.providerFilter = "all";
+    state.statusFilters = [];
+    state.providerFilters = [];
   } catch (err) {
     state.error = t(errorMessageKey(err));
   } finally {
@@ -340,12 +398,15 @@ watch(activeTab, () => {
     :title="t('admin.routes.pricingSync.title')"
     :description="t('admin.routes.pricingSync.description')"
     size="2xl"
-    :ui="{ content: 'sm:max-w-5xl' }"
+    :ui="{
+      content: 'sm:max-w-5xl max-h-[90vh]',
+      body: 'flex flex-col overflow-hidden',
+    }"
     :prevent-close="isApplying"
   >
-    <div class="space-y-4">
+    <div class="flex flex-col min-h-0 flex-1 gap-4">
       <div
-        class="flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0"
       >
         <UTabs v-model="activeTab" :items="tabItems" :content="false" />
 
@@ -398,42 +459,66 @@ watch(activeTab, () => {
       </div>
 
       <template v-else-if="currentState.preview">
-        <!-- Summary badges -->
-        <div class="flex flex-wrap items-center gap-2 text-xs">
-          <UBadge color="warning" variant="subtle" size="sm">
+        <!-- Summary badges (clickable multi-select status filters) -->
+        <div class="flex flex-wrap items-center gap-2 text-xs shrink-0">
+          <UButton
+            size="xs"
+            color="warning"
+            :variant="summaryButtonVariant('price_changed')"
+            :class="summaryButtonClass('price_changed')"
+            @click="toggleStatusFilter('price_changed')"
+          >
             {{
               t("admin.routes.pricingSync.summaryPriceChanged", {
                 count: currentState.preview.counts.priceChanged,
               })
             }}
-          </UBadge>
-          <UBadge color="error" variant="subtle" size="sm">
+          </UButton>
+          <UButton
+            size="xs"
+            color="error"
+            :variant="summaryButtonVariant('deprecated')"
+            :class="summaryButtonClass('deprecated')"
+            @click="toggleStatusFilter('deprecated')"
+          >
             {{
               t("admin.routes.pricingSync.summaryDeprecated", {
                 count: currentState.preview.counts.deprecated,
               })
             }}
-          </UBadge>
-          <UBadge color="info" variant="subtle" size="sm">
+          </UButton>
+          <UButton
+            size="xs"
+            color="info"
+            :variant="summaryButtonVariant('new')"
+            :class="summaryButtonClass('new')"
+            @click="toggleStatusFilter('new')"
+          >
             {{
               t("admin.routes.pricingSync.summaryNew", {
                 count: currentState.preview.counts.new,
               })
             }}
-          </UBadge>
-          <UBadge color="neutral" variant="subtle" size="sm">
+          </UButton>
+          <UButton
+            size="xs"
+            color="neutral"
+            :variant="summaryButtonVariant('up_to_date')"
+            :class="summaryButtonClass('up_to_date')"
+            @click="toggleStatusFilter('up_to_date')"
+          >
             {{
               t("admin.routes.pricingSync.summaryUpToDate", {
                 count: currentState.preview.counts.upToDate,
               })
             }}
-          </UBadge>
+          </UButton>
 
           <span class="text-muted ml-auto">
             {{ t("admin.routes.pricingSync.quickSelect") }}:
           </span>
           <UButton
-            v-if="currentState.preview.counts.priceChanged > 0"
+            v-if="filteredStatusCounts.price_changed > 0"
             size="xs"
             color="warning"
             variant="ghost"
@@ -442,7 +527,7 @@ watch(activeTab, () => {
             {{ t(localeKeyFor(diffStatusLocaleKeys, "price_changed")) }}
           </UButton>
           <UButton
-            v-if="currentState.preview.counts.deprecated > 0"
+            v-if="filteredStatusCounts.deprecated > 0"
             size="xs"
             color="error"
             variant="ghost"
@@ -462,7 +547,17 @@ watch(activeTab, () => {
         </div>
 
         <UAlert
+          v-if="activeTab === 'openrouter'"
+          class="shrink-0"
+          color="info"
+          variant="subtle"
+          icon="i-lucide-info"
+          :title="t('admin.routes.providerCostHint')"
+        />
+
+        <UAlert
           v-if="currentState.preview.uncoveredProviders.length > 0"
+          class="shrink-0"
           color="info"
           variant="subtle"
           icon="i-lucide-info"
@@ -474,7 +569,7 @@ watch(activeTab, () => {
         />
 
         <!-- Filters -->
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
           <UInput
             v-model="currentState.search"
             icon="i-lucide-search"
@@ -482,18 +577,15 @@ watch(activeTab, () => {
             :placeholder="t('admin.routes.searchPlaceholder')"
             class="w-56"
           />
-          <USelect
-            v-model="currentState.statusFilter"
-            :items="statusFilterOptions"
-            size="xs"
-            class="w-44"
-          />
-          <USelect
-            v-if="activeTab === 'litellm' && providerFilterOptions.length > 2"
-            v-model="currentState.providerFilter"
+          <USelectMenu
+            v-if="providerFilterOptions.length > 1"
+            v-model="currentState.providerFilters"
             :items="providerFilterOptions"
+            value-key="value"
+            multiple
             size="xs"
-            class="w-40"
+            :placeholder="t('admin.routes.allProviders')"
+            class="w-48"
           />
           <span class="text-xs text-muted ml-auto">
             {{
@@ -507,7 +599,7 @@ watch(activeTab, () => {
 
         <!-- Diff Table -->
         <div
-          class="max-h-[55vh] overflow-y-auto rounded-lg border border-default"
+          class="flex-1 min-h-0 overflow-y-auto rounded-lg border border-default"
         >
           <table class="w-full text-left text-xs">
             <thead

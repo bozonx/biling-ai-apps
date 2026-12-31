@@ -1,4 +1,5 @@
 import {
+  PricingSyncService,
   computePricingSyncDiff,
   parseLiteLlmDump,
   parseOpenRouterDump,
@@ -327,5 +328,183 @@ describe("computePricingSyncDiff", () => {
       "missing_from_source",
     );
     expect(byModel.has("deepl-standard")).toBe(false);
+  });
+
+  it("skips already deprecated or disabled existing models present in source", () => {
+    const now = new Date("2026-12-30T00:00:00.000Z");
+    const external = parseLiteLlmDump({
+      "openai/gpt-4o": {
+        litellm_provider: "openai",
+        mode: "chat",
+        input_cost_per_token: 0.0000025,
+        output_cost_per_token: 0.00001,
+      },
+      "openai/gpt-4.1": {
+        litellm_provider: "openai",
+        mode: "chat",
+        input_cost_per_token: 0.000002,
+        output_cost_per_token: 0.000008,
+      },
+    });
+
+    const existing: ExistingModelForDiff[] = [
+      makeExisting({
+        id: "0193a000-0000-7000-8000-000000000010",
+        provider: "openai",
+        model: "gpt-4o",
+        status: "deprecated",
+      }),
+      makeExisting({
+        id: "0193a000-0000-7000-8000-000000000011",
+        provider: "openai",
+        model: "gpt-4.1",
+        status: "disabled",
+      }),
+    ];
+
+    const diff = computePricingSyncDiff("litellm", external, existing, now);
+    expect(diff.entries).toHaveLength(0);
+    expect(diff.counts).toEqual({
+      new: 0,
+      priceChanged: 0,
+      upToDate: 0,
+      deprecated: 0,
+    });
+  });
+});
+
+describe("PricingSyncService.apply", () => {
+  it("creates price versions as draft before publishing and preserves tiered items", async () => {
+    const events: Array<{ op: string; data: Record<string, unknown> }> = [];
+    const existingModelId = "0193a000-0000-7000-8000-000000000099";
+
+    const tx = {
+      aiModel: {
+        findUnique: async (args: { where: Record<string, unknown> }) => {
+          if (args.where.id === existingModelId) {
+            return {
+              id: existingModelId,
+              priceVersions: [
+                {
+                  version: 2,
+                  effectiveFrom: new Date("2026-01-01T00:00:00.000Z"),
+                  publishedAt: new Date("2026-01-01T00:00:00.000Z"),
+                  items: [
+                    {
+                      meter: "input_tokens",
+                      unitNanos: 2000000000n,
+                      per: 1000000n,
+                      tier: null,
+                      minBillableUnits: null,
+                    },
+                    {
+                      meter: "input_tokens",
+                      unitNanos: 4000000000n,
+                      per: 1000000n,
+                      tier: { fromContextTokens: 200000 },
+                      minBillableUnits: 100n,
+                    },
+                  ],
+                },
+              ],
+            };
+          }
+          return null;
+        },
+        create: async () => ({ id: "0193a000-0000-7000-8000-000000000100" }),
+        updateMany: async () => ({ count: 0 }),
+      },
+      modelPriceVersion: {
+        create: async (args: { data: Record<string, unknown> }) => {
+          const id = `pv-${events.length + 1}`;
+          events.push({ op: "create", data: args.data });
+          return { id };
+        },
+        update: async (args: { data: Record<string, unknown> }) => {
+          events.push({ op: "update", data: args.data });
+          return {};
+        },
+      },
+      adminAuditLog: {
+        create: async () => ({}),
+      },
+    };
+
+    const mockDb = {
+      $transaction: async <T>(fn: (client: typeof tx) => Promise<T>) => fn(tx),
+    };
+
+    const service = new PricingSyncService(mockDb as never);
+    const result = await service.apply(
+      {
+        source: "litellm",
+        createModels: [
+          {
+            provider: "openai",
+            model: "gpt-new",
+            variant: "standard",
+            kind: "llm",
+            items: [
+              {
+                meter: "input_tokens",
+                unitNanos: "1000000000",
+                per: "1000000",
+              },
+            ],
+          },
+        ],
+        updatePrices: [
+          {
+            modelId: existingModelId,
+            items: [
+              {
+                meter: "input_tokens",
+                unitNanos: "3000000000",
+                per: "1000000",
+              },
+            ],
+          },
+        ],
+        deprecateModelIds: [],
+      },
+      "0193a000-0000-7000-8000-000000000001",
+    );
+
+    expect(result).toEqual({
+      createdModels: 1,
+      updatedPrices: 1,
+      deprecatedModels: 0,
+    });
+    expect(events.map((e) => e.op)).toEqual([
+      "create",
+      "update",
+      "create",
+      "update",
+    ]);
+
+    // Both creates must be draft (publishedAt: null), followed by publish update
+    expect(events[0]?.data.publishedAt).toBeNull();
+    expect(events[1]?.data.publishedAt).toBeInstanceOf(Date);
+    expect(events[2]?.data.publishedAt).toBeNull();
+    expect(events[3]?.data.publishedAt).toBeInstanceOf(Date);
+
+    // Update version increments and preserves tiered item
+    expect(events[2]?.data.version).toBe(3);
+    const updatedItems = (
+      events[2]?.data.items as { create: Array<Record<string, unknown>> }
+    ).create;
+    expect(updatedItems).toHaveLength(2);
+    expect(updatedItems[0]).toMatchObject({
+      meter: "input_tokens",
+      unitNanos: 3000000000n,
+      per: 1000000n,
+    });
+    expect(updatedItems[1]).toMatchObject({
+      meter: "input_tokens",
+      unitNanos: 4000000000n,
+      per: 1000000n,
+      tier: { fromContextTokens: 200000 },
+      minBillableUnits: 100n,
+    });
   });
 });

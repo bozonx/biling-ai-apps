@@ -193,8 +193,12 @@ test("streams OpenRouter SSE chunks and captures actual usage.cost", async () =>
     "data: [DONE]\n\n",
   ].join("");
 
+  let capturedBody: Record<string, unknown> | undefined;
   const scope = nock("https://openrouter.ai")
-    .post("/api/v1/chat/completions")
+    .post("/api/v1/chat/completions", (body: Record<string, unknown>) => {
+      capturedBody = body;
+      return true;
+    })
     .reply(200, sseBody, { "content-type": "text/event-stream" });
 
   const captured: unknown[] = [];
@@ -231,6 +235,52 @@ test("streams OpenRouter SSE chunks and captures actual usage.cost", async () =>
     input_tokens: "12",
     output_tokens: "4",
   });
+  expect(capturedBody?.usage).toEqual({ include: true });
+  expect(capturedBody?.stream_options).toEqual({ include_usage: true });
+  expect(scope.isDone()).toBe(true);
+});
+
+test("sends usage include flag on non-streaming OpenRouter requests", async () => {
+  let capturedBody: Record<string, unknown> | undefined;
+  const scope = nock("https://openrouter.ai")
+    .post("/api/v1/chat/completions", (body: Record<string, unknown>) => {
+      capturedBody = body;
+      return true;
+    })
+    .reply(200, {
+      id: "gen-2",
+      object: "chat.completion",
+      created: 1,
+      model: "test/model",
+      choices: [
+        {
+          index: 0,
+          message: { role: "assistant", content: "Pong" },
+          finish_reason: "stop",
+        },
+      ],
+      usage: {
+        prompt_tokens: 10,
+        completion_tokens: 5,
+        total_tokens: 15,
+        cost: 0.000012,
+      },
+    });
+
+  const result = await executeLlm(
+    {
+      provider: "openrouter",
+      model: "test/model",
+      kind: "llm",
+      variant: "standard",
+    },
+    { messages: [{ role: "user", content: "Ping" }], maxOutputTokens: 20 },
+    { openrouter: "test-key" },
+  );
+
+  expect(result.text).toBe("Pong");
+  expect(result.usage.providerCostNanos).toBe("12000");
+  expect(capturedBody?.usage).toEqual({ include: true });
   expect(scope.isDone()).toBe(true);
 });
 

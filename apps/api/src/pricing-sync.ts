@@ -524,6 +524,10 @@ export function computePricingSyncDiff(
       continue;
     }
 
+    if (existing.status !== "active") {
+      continue;
+    }
+
     const currentVersion = getEffectivePriceVersion(
       existing.priceVersions,
       now,
@@ -569,6 +573,10 @@ export function computePricingSyncDiff(
     }
     const key = `${existing.provider}:${existing.model}:${existing.variant}`;
     if (seenExternalKeys.has(key)) continue;
+
+    if (existing.status !== "active") {
+      continue;
+    }
 
     const currentVersion = getEffectivePriceVersion(
       existing.priceVersions,
@@ -733,18 +741,24 @@ export class PricingSyncService {
           select: { id: true },
         });
 
-        await tx.modelPriceVersion.create({
+        const createdVersion = await tx.modelPriceVersion.create({
           data: {
             modelId: created.id,
             version: 1,
             effectiveFrom: now,
-            publishedAt: now,
+            publishedAt: null,
             source: priceSource,
             approvedBy: actorIdentityId,
             items: {
               create: item.items.map(toPrismaPriceItemCreate),
             },
           },
+          select: { id: true },
+        });
+
+        await tx.modelPriceVersion.update({
+          where: { id: createdVersion.id },
+          data: { publishedAt: now },
         });
         createdModels += 1;
       }
@@ -754,27 +768,51 @@ export class PricingSyncService {
           where: { id: update.modelId },
           include: {
             priceVersions: {
-              select: { version: true },
-              orderBy: { version: "desc" },
-              take: 1,
+              include: { items: true },
             },
           },
         });
         if (!model) continue;
 
-        const nextVersion = (model.priceVersions[0]?.version ?? 0) + 1;
-        await tx.modelPriceVersion.create({
+        const nextVersion =
+          Math.max(...model.priceVersions.map((v) => v.version), 0) + 1;
+        const effectiveVersion = getEffectivePriceVersion(
+          model.priceVersions,
+          now,
+        );
+        const existingTieredItems = (effectiveVersion?.items ?? [])
+          .filter((item) => item.tier !== null)
+          .map((item) => ({
+            meter: item.meter,
+            unitNanos: item.unitNanos,
+            per: item.per,
+            tier: item.tier as Prisma.InputJsonValue,
+            ...(item.minBillableUnits !== null
+              ? { minBillableUnits: item.minBillableUnits }
+              : {}),
+          }));
+
+        const createdVersion = await tx.modelPriceVersion.create({
           data: {
             modelId: model.id,
             version: nextVersion,
             effectiveFrom: now,
-            publishedAt: now,
+            publishedAt: null,
             source: priceSource,
             approvedBy: actorIdentityId,
             items: {
-              create: update.items.map(toPrismaPriceItemCreate),
+              create: [
+                ...update.items.map(toPrismaPriceItemCreate),
+                ...existingTieredItems,
+              ],
             },
           },
+          select: { id: true },
+        });
+
+        await tx.modelPriceVersion.update({
+          where: { id: createdVersion.id },
+          data: { publishedAt: now },
         });
         updatedPrices += 1;
       }

@@ -879,7 +879,6 @@
         "quickSelect": "Select",
         "clearSelection": "Clear selection",
         "uncoveredProvidersNotice": "Not covered by this dump (existing models will not be marked deprecated): {providers}",
-        "filterAll": "All statuses",
         "showingCount": "Showing {shown} of {total}",
         "colModel": "Model",
         "colStatus": "Status",

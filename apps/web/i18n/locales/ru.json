@@ -879,7 +879,6 @@
         "quickSelect": "Отметить",
         "clearSelection": "Сбросить выбор",
         "uncoveredProvidersNotice": "Не представлены в этом дампе (текущие модели не будут помечены как устаревшие): {providers}",
-        "filterAll": "Все статусы",
         "showingCount": "Показано {shown} из {total}",
         "colModel": "Модель",
         "colStatus": "Статус",
@@ -895,10 +894,10 @@
           "deprecation_date": "Прошла дата устаревания",
           "missing_from_source": "Не отдаётся источником"
         },
-        "selectedSummary": "Добавить: {create} · Обновить цены: {update} · Пометить deprecated: {deprecate}",
+        "selectedSummary": "Добавить: {create} · Обновить цены: {update} · Пометить устаревшими: {deprecate}",
         "applyButton": "Применить",
         "appliedTitle": "Каталог обновлён",
-        "appliedDescription": "Добавлено: {created}, обновлено цен: {updated}, помечено deprecated: {deprecated}."
+        "appliedDescription": "Добавлено: {created}, обновлено цен: {updated}, помечено устаревшими: {deprecated}."
       },
       "allKinds": "Все типы",
       "allProviders": "Все провайдеры",
