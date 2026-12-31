@@ -8,6 +8,7 @@ import { WebhookOutboxService } from "./webhooks.js";
 import { ApiKeyInvalidationPublisher } from "./api-key-invalidation.js";
 import { BillingController } from "./billing-controller.js";
 import { CatalogService } from "./catalog.js";
+import { PricingSyncService } from "./pricing-sync.js";
 import { EstimateController } from "./estimate.js";
 import { OidcJwtVerifier } from "./oidc.js";
 import { IdentityResolverService } from "./identity-resolver.js";
@@ -25,6 +26,7 @@ export class HealthController {
     Database,
     WalletService,
     CatalogService,
+    PricingSyncService,
     OidcJwtVerifier,
     IdentityResolverService,
     InternalServiceAuth,

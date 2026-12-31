@@ -596,6 +596,131 @@ export const wsTicketResponseSchema = z.object({
 });
 export type WsTicketResponse = z.infer<typeof wsTicketResponseSchema>;
 
+export const PRICING_SYNC_SOURCES = ["litellm", "openrouter"] as const;
+export const pricingSyncSourceSchema = z.enum(PRICING_SYNC_SOURCES);
+export type PricingSyncSource = z.infer<typeof pricingSyncSourceSchema>;
+
+export const PRICING_SYNC_DIFF_STATUSES = [
+  "new",
+  "price_changed",
+  "up_to_date",
+  "deprecated",
+] as const;
+export const pricingSyncDiffStatusSchema = z.enum(PRICING_SYNC_DIFF_STATUSES);
+export type PricingSyncDiffStatus = z.infer<typeof pricingSyncDiffStatusSchema>;
+
+export const PRICING_SYNC_DEPRECATION_REASONS = [
+  "deprecation_date",
+  "missing_from_source",
+] as const;
+export const pricingSyncDeprecationReasonSchema = z.enum(
+  PRICING_SYNC_DEPRECATION_REASONS,
+);
+export type PricingSyncDeprecationReason = z.infer<
+  typeof pricingSyncDeprecationReasonSchema
+>;
+
+export const pricingSyncPriceItemSchema = z.object({
+  meter: z.string().min(1),
+  unitNanos: unsignedInteger,
+  per: unsignedInteger,
+  tier: z.record(z.string(), z.unknown()).nullable().optional(),
+  minBillableUnits: unsignedInteger.nullable().optional(),
+});
+export type PricingSyncPriceItem = z.infer<typeof pricingSyncPriceItemSchema>;
+
+export const pricingSyncPreviewRequestSchema = z
+  .object({
+    source: pricingSyncSourceSchema,
+  })
+  .strict();
+export type PricingSyncPreviewRequest = z.infer<
+  typeof pricingSyncPreviewRequestSchema
+>;
+
+export const pricingSyncDiffEntrySchema = z.object({
+  key: z.string().min(1),
+  status: pricingSyncDiffStatusSchema,
+  provider: z.string().min(1),
+  model: z.string().min(1),
+  variant: z.string().min(1),
+  kind: aiModelKindSchema,
+  existingModelId: z.uuid().nullable(),
+  existingStatus: aiModelStatusSchema.nullable(),
+  displayName: z.string().nullable(),
+  contextWindowTokens: z.number().int().positive().nullable(),
+  maxOutputTokens: z.number().int().positive().nullable(),
+  canUseImages: z.boolean(),
+  canUseTools: z.boolean(),
+  supportsReasoning: z.boolean(),
+  deprecationDate: z.string().nullable(),
+  deprecationReason: pricingSyncDeprecationReasonSchema.nullable(),
+  currentItems: z.array(pricingSyncPriceItemSchema),
+  proposedItems: z.array(pricingSyncPriceItemSchema),
+});
+export type PricingSyncDiffEntry = z.infer<typeof pricingSyncDiffEntrySchema>;
+
+export const pricingSyncPreviewResponseSchema = z.object({
+  source: pricingSyncSourceSchema,
+  fetchedAt: z.iso.datetime(),
+  coveredProviders: z.array(z.string()),
+  uncoveredProviders: z.array(z.string()),
+  counts: z.object({
+    new: z.number().int().nonnegative(),
+    priceChanged: z.number().int().nonnegative(),
+    upToDate: z.number().int().nonnegative(),
+    deprecated: z.number().int().nonnegative(),
+  }),
+  entries: z.array(pricingSyncDiffEntrySchema),
+});
+export type PricingSyncPreviewResponse = z.infer<
+  typeof pricingSyncPreviewResponseSchema
+>;
+
+export const pricingSyncCreateModelItemSchema = z
+  .object({
+    provider: z.string().min(1).max(60),
+    model: z.string().min(1).max(200),
+    variant: z.string().min(1).max(60).default("standard"),
+    kind: aiModelKindSchema,
+    displayName: z.string().max(200).nullable().optional(),
+    contextWindowTokens: z.number().int().positive().nullable().optional(),
+    maxOutputTokens: z.number().int().positive().nullable().optional(),
+    canUseImages: z.boolean().optional(),
+    canUseTools: z.boolean().optional(),
+    supportsReasoning: z.boolean().optional(),
+    items: z.array(pricingSyncPriceItemSchema).min(1),
+  })
+  .strict();
+
+export const pricingSyncUpdatePriceItemSchema = z
+  .object({
+    modelId: z.uuid(),
+    items: z.array(pricingSyncPriceItemSchema).min(1),
+  })
+  .strict();
+
+export const pricingSyncApplyRequestSchema = z
+  .object({
+    source: pricingSyncSourceSchema,
+    createModels: z.array(pricingSyncCreateModelItemSchema).default([]),
+    updatePrices: z.array(pricingSyncUpdatePriceItemSchema).default([]),
+    deprecateModelIds: z.array(z.uuid()).default([]),
+  })
+  .strict();
+export type PricingSyncApplyRequest = z.infer<
+  typeof pricingSyncApplyRequestSchema
+>;
+
+export const pricingSyncApplyResponseSchema = z.object({
+  createdModels: z.number().int().nonnegative(),
+  updatedPrices: z.number().int().nonnegative(),
+  deprecatedModels: z.number().int().nonnegative(),
+});
+export type PricingSyncApplyResponse = z.infer<
+  typeof pricingSyncApplyResponseSchema
+>;
+
 export {
   API_KEYS_INVALIDATION_CHANNEL,
   API_KEY_PREFIXES,

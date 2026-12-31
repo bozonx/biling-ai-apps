@@ -1,6 +1,12 @@
 import { errorMessageKey } from "~/utils/api-error";
 import { defineStore } from "pinia";
 import { EMPTY_SELECT_VALUE } from "~/utils/admin-field-config";
+import type {
+  PricingSyncApplyRequest,
+  PricingSyncApplyResponse,
+  PricingSyncPreviewResponse,
+  PricingSyncSource,
+} from "@billing/contracts";
 
 const DEV_MODE_KEY = "billing.adminDevMode";
 
@@ -782,6 +788,25 @@ export const useAdminStore = defineStore("admin", () => {
     return rows.map(normalizeMarginRow);
   }
 
+  async function previewPricingSync(
+    source: PricingSyncSource,
+  ): Promise<PricingSyncPreviewResponse> {
+    return (await request("models/pricing-sync/preview", {
+      source,
+    })) as unknown as PricingSyncPreviewResponse;
+  }
+
+  async function applyPricingSync(
+    payload: PricingSyncApplyRequest,
+  ): Promise<PricingSyncApplyResponse> {
+    const res = (await request(
+      "models/pricing-sync/apply",
+      payload as unknown as Record<string, unknown>,
+    )) as unknown as PricingSyncApplyResponse;
+    await load();
+    return res;
+  }
+
   return {
     authMode,
     busy,
@@ -825,6 +850,8 @@ export const useAdminStore = defineStore("admin", () => {
     sendTestWebhook,
     fetchWebhookDeliveries,
     retryWebhookDelivery,
+    previewPricingSync,
+    applyPricingSync,
     resolve,
   };
 });

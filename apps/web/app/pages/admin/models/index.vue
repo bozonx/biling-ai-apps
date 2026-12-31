@@ -17,6 +17,7 @@ const selectedKind = ref("all");
 const selectedProvider = ref("all");
 
 const isCreateModalOpen = ref(false);
+const isPricingSyncModalOpen = ref(false);
 
 const allModels = computed(() => {
   return (admin.catalog.aiModels ?? []) as Array<Record<string, any>>;
@@ -102,6 +103,16 @@ function isModelGatewayExecutable(m: Record<string, any>): boolean {
       :info="t('admin.routes.info')"
     >
       <template #actions>
+        <UButton
+          v-if="admin.can('catalog:write')"
+          color="neutral"
+          variant="soft"
+          icon="i-lucide-refresh-cw"
+          size="sm"
+          @click="isPricingSyncModalOpen = true"
+        >
+          {{ t("admin.routes.pricingSync.openButton") }}
+        </UButton>
         <UButton
           color="primary"
           icon="i-lucide-plus"
@@ -366,6 +377,12 @@ function isModelGatewayExecutable(m: Record<string, any>): boolean {
       v-model:open="isCreateModalOpen"
       action="aiModel"
       mode="create"
+      @success="admin.load()"
+    />
+
+    <!-- Pricing Sync Modal -->
+    <AdminModelPricingSyncModal
+      v-model:open="isPricingSyncModalOpen"
       @success="admin.load()"
     />
   </div>

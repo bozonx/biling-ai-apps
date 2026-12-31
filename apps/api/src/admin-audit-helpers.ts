@@ -15,6 +15,7 @@ const ACTION_TARGET_TYPE: Record<string, string> = {
   updateProductAiModel: "productAiModel",
   modelPrice: "modelPrice",
   updateModelPrice: "modelPrice",
+  pricingSync: "aiModel",
   feature: "feature",
   updateFeature: "feature",
   price: "price",

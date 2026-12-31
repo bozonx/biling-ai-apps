@@ -1,0 +1,814 @@
+import { BadGatewayException, Inject, Injectable } from "@nestjs/common";
+import {
+  AI_PROVIDERS,
+  AI_PROVIDER_REGISTRY,
+  type AiModelKind,
+  type AiModelStatus,
+  type PricingSyncApplyRequest,
+  type PricingSyncApplyResponse,
+  type PricingSyncDeprecationReason,
+  type PricingSyncDiffEntry,
+  type PricingSyncDiffStatus,
+  type PricingSyncPreviewResponse,
+  type PricingSyncPriceItem,
+  type PricingSyncSource,
+} from "@billing/contracts";
+import type { Prisma } from "./generated/prisma/client.js";
+import { Database } from "./database.js";
+
+export const LITELLM_PRICES_URL =
+  "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
+export const OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models";
+
+const FETCH_TIMEOUT_MS = 15_000;
+
+export interface ParsedExternalModel {
+  provider: string;
+  model: string;
+  variant: string;
+  kind: AiModelKind;
+  displayName: string | null;
+  contextWindowTokens: number | null;
+  maxOutputTokens: number | null;
+  canUseImages: boolean;
+  canUseTools: boolean;
+  supportsReasoning: boolean;
+  deprecationDate: string | null;
+  items: PricingSyncPriceItem[];
+}
+
+export interface ExistingPriceVersionForDiff {
+  version: number;
+  effectiveFrom: Date;
+  publishedAt: Date | null;
+  items: Array<{
+    meter: string;
+    unitNanos: bigint;
+    per: bigint;
+    tier: unknown;
+    minBillableUnits: bigint | null;
+  }>;
+}
+
+export interface ExistingModelForDiff {
+  id: string;
+  provider: string;
+  model: string;
+  variant: string;
+  kind: AiModelKind;
+  status: AiModelStatus;
+  displayName: string | null;
+  contextWindowTokens: number | null;
+  maxOutputTokens: number | null;
+  canUseImages: boolean;
+  canUseTools: boolean;
+  supportsReasoning: boolean;
+  priceVersions: ExistingPriceVersionForDiff[];
+}
+
+const LITELLM_PROVIDER_MAP: Record<string, string> = {
+  openai: "openai",
+  "text-completion-openai": "openai",
+  anthropic: "anthropic",
+  gemini: "google",
+  google: "google",
+  deepseek: "deepseek",
+  groq: "groq",
+  deepgram: "deepgram",
+  mistral: "mistral",
+  cohere: "cohere",
+  cohere_chat: "cohere",
+};
+
+const MODEL_PREFIXES_TO_STRIP = [
+  "openai/",
+  "anthropic/",
+  "gemini/",
+  "google/",
+  "deepseek/",
+  "groq/",
+  "deepgram/",
+  "mistral/",
+  "cohere/",
+];
+
+const LITELLM_MODE_TO_KIND: Record<string, AiModelKind> = {
+  chat: "llm",
+  completion: "llm",
+  responses: "llm",
+  embedding: "embed",
+  image_generation: "image",
+  audio_transcription: "stt",
+  audio_speech: "tts",
+  video_generation: "video",
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function toFiniteNonNegativeNumber(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isFinite(value) && value >= 0 ? value : null;
+  }
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+  }
+  return null;
+}
+
+function toPositiveInt(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    return Math.floor(value);
+  }
+  return null;
+}
+
+function tokenCostItem(
+  meter: string,
+  usdPerToken: unknown,
+): PricingSyncPriceItem | null {
+  const num = toFiniteNonNegativeNumber(usdPerToken);
+  if (num === null) return null;
+  const nanosPerMillion = Math.round(num * 1e15);
+  if (!Number.isFinite(nanosPerMillion) || nanosPerMillion < 0) return null;
+  return {
+    meter,
+    unitNanos: String(nanosPerMillion),
+    per: "1000000",
+  };
+}
+
+function unitCostItem(
+  meter: string,
+  usdPerUnit: unknown,
+): PricingSyncPriceItem | null {
+  const num = toFiniteNonNegativeNumber(usdPerUnit);
+  if (num === null) return null;
+  const nanos = Math.round(num * 1e9);
+  if (!Number.isFinite(nanos) || nanos < 0) return null;
+  return {
+    meter,
+    unitNanos: String(nanos),
+    per: "1",
+  };
+}
+
+function normalizeLiteLlmModelId(
+  rawKey: string,
+  provider: string,
+): string | null {
+  let id = rawKey.trim();
+  if (!id) return null;
+  for (const prefix of MODEL_PREFIXES_TO_STRIP) {
+    if (id.startsWith(prefix)) {
+      id = id.slice(prefix.length);
+      break;
+    }
+  }
+  if (!id || id.includes("/") || id.startsWith("ft:")) {
+    return null;
+  }
+  if (provider === "openai" && id.startsWith("gpt-4-turbo-preview")) {
+    return id;
+  }
+  return id;
+}
+
+function deduplicateModels(
+  models: ParsedExternalModel[],
+): ParsedExternalModel[] {
+  const byKey = new Map<string, ParsedExternalModel>();
+  for (const entry of models) {
+    const key = `${entry.provider}:${entry.model}:${entry.variant}`;
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, entry);
+      continue;
+    }
+    const existingDeprecated = Boolean(existing.deprecationDate);
+    const entryDeprecated = Boolean(entry.deprecationDate);
+    if (existingDeprecated && !entryDeprecated) {
+      byKey.set(key, entry);
+      continue;
+    }
+    if (
+      existingDeprecated === entryDeprecated &&
+      entry.items.length > existing.items.length
+    ) {
+      byKey.set(key, entry);
+    }
+  }
+  return [...byKey.values()];
+}
+
+export function parseLiteLlmDump(
+  raw: Record<string, unknown>,
+): ParsedExternalModel[] {
+  const result: ParsedExternalModel[] = [];
+
+  for (const [rawKey, value] of Object.entries(raw)) {
+    if (rawKey === "sample_spec" || !isRecord(value)) continue;
+    const rawProvider =
+      typeof value.litellm_provider === "string"
+        ? value.litellm_provider.trim().toLowerCase()
+        : "";
+    const provider = LITELLM_PROVIDER_MAP[rawProvider];
+    if (!provider) continue;
+
+    const spec = AI_PROVIDER_REGISTRY[provider];
+    if (!spec) continue;
+
+    const rawMode =
+      typeof value.mode === "string" ? value.mode.trim().toLowerCase() : "";
+    const kind = LITELLM_MODE_TO_KIND[rawMode];
+    if (!kind || !spec.kinds.includes(kind)) continue;
+
+    const model = normalizeLiteLlmModelId(rawKey, provider);
+    if (!model) continue;
+
+    const items: PricingSyncPriceItem[] = [];
+    const pushItem = (item: PricingSyncPriceItem | null) => {
+      if (item) items.push(item);
+    };
+
+    pushItem(tokenCostItem("input_tokens", value.input_cost_per_token));
+    pushItem(tokenCostItem("output_tokens", value.output_cost_per_token));
+    pushItem(
+      tokenCostItem("cached_input_tokens", value.cache_read_input_token_cost),
+    );
+    pushItem(
+      tokenCostItem(
+        "cache_write_tokens",
+        value.cache_creation_input_token_cost,
+      ),
+    );
+    pushItem(
+      tokenCostItem("audio_input_tokens", value.input_cost_per_audio_token),
+    );
+
+    if (kind === "stt" || kind === "tts") {
+      pushItem(unitCostItem("audio_seconds", value.input_cost_per_second));
+    }
+    if (kind === "tts" || kind === "mt") {
+      pushItem(unitCostItem("characters", value.input_cost_per_character));
+    }
+    if (kind === "image") {
+      pushItem(unitCostItem("images", value.output_cost_per_image));
+    }
+    if (kind === "video") {
+      pushItem(unitCostItem("video_seconds", value.output_cost_per_second));
+    }
+
+    if (items.length === 0) continue;
+
+    const deprecationDate =
+      typeof value.deprecation_date === "string" &&
+      value.deprecation_date.trim() !== ""
+        ? value.deprecation_date.trim()
+        : null;
+
+    result.push({
+      provider,
+      model,
+      variant: "standard",
+      kind,
+      displayName: null,
+      contextWindowTokens:
+        toPositiveInt(value.max_input_tokens) ??
+        toPositiveInt(value.max_tokens),
+      maxOutputTokens: toPositiveInt(value.max_output_tokens),
+      canUseImages: Boolean(value.supports_vision),
+      canUseTools: Boolean(
+        value.supports_function_calling || value.supports_tool_choice,
+      ),
+      supportsReasoning: Boolean(value.supports_reasoning),
+      deprecationDate,
+      items,
+    });
+  }
+
+  return deduplicateModels(result);
+}
+
+export function parseOpenRouterDump(raw: unknown): ParsedExternalModel[] {
+  if (!isRecord(raw) || !Array.isArray(raw.data)) return [];
+  const result: ParsedExternalModel[] = [];
+
+  for (const entry of raw.data) {
+    if (!isRecord(entry)) continue;
+    const id = typeof entry.id === "string" ? entry.id.trim() : "";
+    if (!id) continue;
+
+    const pricing = isRecord(entry.pricing) ? entry.pricing : null;
+    if (!pricing) continue;
+
+    const items: PricingSyncPriceItem[] = [];
+    const pushItem = (item: PricingSyncPriceItem | null) => {
+      if (item) items.push(item);
+    };
+
+    pushItem(tokenCostItem("input_tokens", pricing.prompt));
+    pushItem(tokenCostItem("output_tokens", pricing.completion));
+    pushItem(tokenCostItem("cached_input_tokens", pricing.input_cache_read));
+    pushItem(tokenCostItem("cache_write_tokens", pricing.input_cache_write));
+    pushItem(tokenCostItem("reasoning_tokens", pricing.internal_reasoning));
+
+    if (items.length === 0) continue;
+
+    const architecture = isRecord(entry.architecture)
+      ? entry.architecture
+      : null;
+    const inputModalities = Array.isArray(architecture?.input_modalities)
+      ? architecture.input_modalities
+      : [];
+    const supportedParams = Array.isArray(entry.supported_parameters)
+      ? entry.supported_parameters
+      : [];
+    const topProvider = isRecord(entry.top_provider)
+      ? entry.top_provider
+      : null;
+
+    result.push({
+      provider: "openrouter",
+      model: id,
+      variant: "standard",
+      kind: "llm",
+      displayName:
+        typeof entry.name === "string" && entry.name.trim() !== ""
+          ? entry.name.trim()
+          : null,
+      contextWindowTokens: toPositiveInt(entry.context_length),
+      maxOutputTokens: toPositiveInt(topProvider?.max_completion_tokens),
+      canUseImages: inputModalities.includes("image"),
+      canUseTools: supportedParams.includes("tools"),
+      supportsReasoning:
+        supportedParams.includes("reasoning") ||
+        supportedParams.includes("include_reasoning"),
+      deprecationDate: null,
+      items,
+    });
+  }
+
+  return deduplicateModels(result);
+}
+
+function getEffectivePriceVersion(
+  versions: ExistingPriceVersionForDiff[],
+  now: Date,
+): ExistingPriceVersionForDiff | null {
+  if (versions.length === 0) return null;
+  const nowMs = now.getTime();
+  const eligible = versions
+    .filter((v) => v.publishedAt !== null && v.effectiveFrom.getTime() <= nowMs)
+    .sort((a, b) => {
+      const diff = b.effectiveFrom.getTime() - a.effectiveFrom.getTime();
+      return diff !== 0 ? diff : b.version - a.version;
+    });
+  if (eligible.length > 0) return eligible[0] ?? null;
+
+  const byVersion = [...versions].sort((a, b) => b.version - a.version);
+  return byVersion[0] ?? null;
+}
+
+function toSerializedPriceItems(
+  version: ExistingPriceVersionForDiff | null,
+): PricingSyncPriceItem[] {
+  if (!version) return [];
+  return version.items.map((item) => ({
+    meter: item.meter,
+    unitNanos: item.unitNanos.toString(),
+    per: item.per.toString(),
+    ...(isRecord(item.tier) ? { tier: item.tier } : {}),
+    ...(item.minBillableUnits !== null
+      ? { minBillableUnits: item.minBillableUnits.toString() }
+      : {}),
+  }));
+}
+
+function normalizePriceMap(items: PricingSyncPriceItem[]): Map<string, bigint> {
+  const map = new Map<string, bigint>();
+  for (const item of items) {
+    if (item.tier) continue;
+    const per = BigInt(item.per);
+    if (per <= 0n) continue;
+    const scaled = (BigInt(item.unitNanos) * 1_000_000n) / per;
+    map.set(item.meter, scaled);
+  }
+  return map;
+}
+
+function arePricesEqual(
+  currentItems: PricingSyncPriceItem[],
+  proposedItems: PricingSyncPriceItem[],
+): boolean {
+  const current = normalizePriceMap(currentItems);
+  const proposed = normalizePriceMap(proposedItems);
+  if (current.size !== proposed.size) return false;
+  for (const [meter, value] of proposed.entries()) {
+    if (current.get(meter) !== value) return false;
+  }
+  return true;
+}
+
+function isDeprecationDateInPast(
+  deprecationDate: string | null,
+  now: Date,
+): boolean {
+  if (!deprecationDate) return false;
+  const parsed = Date.parse(deprecationDate);
+  return Number.isFinite(parsed) && parsed <= now.getTime();
+}
+
+const STATUS_ORDER: Record<PricingSyncDiffStatus, number> = {
+  price_changed: 0,
+  deprecated: 1,
+  new: 2,
+  up_to_date: 3,
+};
+
+export function computePricingSyncDiff(
+  source: PricingSyncSource,
+  externalModels: ParsedExternalModel[],
+  existingModels: ExistingModelForDiff[],
+  now: Date = new Date(),
+): PricingSyncPreviewResponse {
+  const coveredProviders =
+    source === "openrouter"
+      ? ["openrouter"]
+      : [...new Set(externalModels.map((m) => m.provider))].sort();
+  const coveredSet = new Set(coveredProviders);
+
+  const uncoveredProviders =
+    source === "openrouter"
+      ? []
+      : AI_PROVIDERS.filter(
+          (p) => p !== "openrouter" && !coveredSet.has(p),
+        ).sort();
+
+  const existingByKey = new Map<string, ExistingModelForDiff>();
+  for (const existing of existingModels) {
+    existingByKey.set(
+      `${existing.provider}:${existing.model}:${existing.variant}`,
+      existing,
+    );
+  }
+
+  const seenExternalKeys = new Set<string>();
+  const entries: PricingSyncDiffEntry[] = [];
+
+  for (const ext of externalModels) {
+    const key = `${ext.provider}:${ext.model}:${ext.variant}`;
+    seenExternalKeys.add(key);
+
+    const existing = existingByKey.get(key) ?? null;
+    const isDeprecatedInSource = isDeprecationDateInPast(
+      ext.deprecationDate,
+      now,
+    );
+
+    if (isDeprecatedInSource) {
+      if (existing && existing.status === "active") {
+        const currentVersion = getEffectivePriceVersion(
+          existing.priceVersions,
+          now,
+        );
+        entries.push({
+          key,
+          status: "deprecated",
+          provider: existing.provider,
+          model: existing.model,
+          variant: existing.variant,
+          kind: existing.kind,
+          existingModelId: existing.id,
+          existingStatus: existing.status,
+          displayName: existing.displayName ?? ext.displayName,
+          contextWindowTokens:
+            existing.contextWindowTokens ?? ext.contextWindowTokens,
+          maxOutputTokens: existing.maxOutputTokens ?? ext.maxOutputTokens,
+          canUseImages: existing.canUseImages || ext.canUseImages,
+          canUseTools: existing.canUseTools || ext.canUseTools,
+          supportsReasoning:
+            existing.supportsReasoning || ext.supportsReasoning,
+          deprecationDate: ext.deprecationDate,
+          deprecationReason: "deprecation_date",
+          currentItems: toSerializedPriceItems(currentVersion),
+          proposedItems: ext.items,
+        });
+      }
+      continue;
+    }
+
+    if (!existing) {
+      entries.push({
+        key,
+        status: "new",
+        provider: ext.provider,
+        model: ext.model,
+        variant: ext.variant,
+        kind: ext.kind,
+        existingModelId: null,
+        existingStatus: null,
+        displayName: ext.displayName,
+        contextWindowTokens: ext.contextWindowTokens,
+        maxOutputTokens: ext.maxOutputTokens,
+        canUseImages: ext.canUseImages,
+        canUseTools: ext.canUseTools,
+        supportsReasoning: ext.supportsReasoning,
+        deprecationDate: ext.deprecationDate,
+        deprecationReason: null,
+        currentItems: [],
+        proposedItems: ext.items,
+      });
+      continue;
+    }
+
+    const currentVersion = getEffectivePriceVersion(
+      existing.priceVersions,
+      now,
+    );
+    const currentItems = toSerializedPriceItems(currentVersion);
+    const status: PricingSyncDiffStatus = arePricesEqual(
+      currentItems,
+      ext.items,
+    )
+      ? "up_to_date"
+      : "price_changed";
+
+    entries.push({
+      key,
+      status,
+      provider: existing.provider,
+      model: existing.model,
+      variant: existing.variant,
+      kind: existing.kind,
+      existingModelId: existing.id,
+      existingStatus: existing.status,
+      displayName: existing.displayName ?? ext.displayName,
+      contextWindowTokens:
+        existing.contextWindowTokens ?? ext.contextWindowTokens,
+      maxOutputTokens: existing.maxOutputTokens ?? ext.maxOutputTokens,
+      canUseImages: existing.canUseImages,
+      canUseTools: existing.canUseTools,
+      supportsReasoning: existing.supportsReasoning,
+      deprecationDate: ext.deprecationDate,
+      deprecationReason: null,
+      currentItems,
+      proposedItems: ext.items,
+    });
+  }
+
+  for (const existing of existingModels) {
+    if (
+      existing.status !== "active" ||
+      existing.variant !== "standard" ||
+      !coveredSet.has(existing.provider)
+    ) {
+      continue;
+    }
+    const key = `${existing.provider}:${existing.model}:${existing.variant}`;
+    if (seenExternalKeys.has(key)) continue;
+
+    const currentVersion = getEffectivePriceVersion(
+      existing.priceVersions,
+      now,
+    );
+    const deprecationReason: PricingSyncDeprecationReason =
+      "missing_from_source";
+
+    entries.push({
+      key,
+      status: "deprecated",
+      provider: existing.provider,
+      model: existing.model,
+      variant: existing.variant,
+      kind: existing.kind,
+      existingModelId: existing.id,
+      existingStatus: existing.status,
+      displayName: existing.displayName,
+      contextWindowTokens: existing.contextWindowTokens,
+      maxOutputTokens: existing.maxOutputTokens,
+      canUseImages: existing.canUseImages,
+      canUseTools: existing.canUseTools,
+      supportsReasoning: existing.supportsReasoning,
+      deprecationDate: null,
+      deprecationReason,
+      currentItems: toSerializedPriceItems(currentVersion),
+      proposedItems: [],
+    });
+  }
+
+  entries.sort((a, b) => {
+    const statusDiff = STATUS_ORDER[a.status] - STATUS_ORDER[b.status];
+    if (statusDiff !== 0) return statusDiff;
+    const providerDiff = a.provider.localeCompare(b.provider);
+    if (providerDiff !== 0) return providerDiff;
+    return a.model.localeCompare(b.model);
+  });
+
+  const counts = {
+    new: 0,
+    priceChanged: 0,
+    upToDate: 0,
+    deprecated: 0,
+  };
+  for (const entry of entries) {
+    if (entry.status === "new") counts.new += 1;
+    else if (entry.status === "price_changed") counts.priceChanged += 1;
+    else if (entry.status === "up_to_date") counts.upToDate += 1;
+    else if (entry.status === "deprecated") counts.deprecated += 1;
+  }
+
+  return {
+    source,
+    fetchedAt: now.toISOString(),
+    coveredProviders,
+    uncoveredProviders,
+    counts,
+    entries,
+  };
+}
+
+function toPrismaPriceItemCreate(item: PricingSyncPriceItem) {
+  return {
+    meter: item.meter,
+    unitNanos: BigInt(item.unitNanos),
+    per: BigInt(item.per),
+    ...(item.tier ? { tier: item.tier as Prisma.InputJsonValue } : {}),
+    ...(item.minBillableUnits
+      ? { minBillableUnits: BigInt(item.minBillableUnits) }
+      : {}),
+  };
+}
+
+@Injectable()
+export class PricingSyncService {
+  constructor(@Inject(Database) private readonly db: Database) {}
+
+  private async fetchJson(url: string): Promise<unknown> {
+    try {
+      const response = await fetch(url, {
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        headers: { Accept: "application/json" },
+      });
+      if (!response.ok) {
+        throw new BadGatewayException({ code: "PRICING_SYNC_FETCH_FAILED" });
+      }
+      return await response.json();
+    } catch (error) {
+      if (error instanceof BadGatewayException) throw error;
+      throw new BadGatewayException({ code: "PRICING_SYNC_FETCH_FAILED" });
+    }
+  }
+
+  async preview(
+    source: PricingSyncSource,
+  ): Promise<PricingSyncPreviewResponse> {
+    const url =
+      source === "openrouter" ? OPENROUTER_MODELS_URL : LITELLM_PRICES_URL;
+    const raw = await this.fetchJson(url);
+
+    let externalModels: ParsedExternalModel[];
+    if (source === "openrouter") {
+      externalModels = parseOpenRouterDump(raw);
+    } else {
+      if (!isRecord(raw)) {
+        throw new BadGatewayException({ code: "PRICING_SYNC_FETCH_FAILED" });
+      }
+      externalModels = parseLiteLlmDump(raw);
+    }
+
+    const existingModels = await this.db.aiModel.findMany({
+      include: {
+        priceVersions: {
+          include: {
+            items: true,
+          },
+        },
+      },
+    });
+
+    return computePricingSyncDiff(source, externalModels, existingModels);
+  }
+
+  async apply(
+    input: PricingSyncApplyRequest,
+    actorIdentityId: string,
+  ): Promise<PricingSyncApplyResponse> {
+    const priceSource = input.source === "openrouter" ? "provider_api" : "sync";
+    const now = new Date();
+
+    return this.db.$transaction(async (tx) => {
+      let createdModels = 0;
+      let updatedPrices = 0;
+
+      for (const item of input.createModels) {
+        const existing = await tx.aiModel.findUnique({
+          where: {
+            provider_model_variant: {
+              provider: item.provider,
+              model: item.model,
+              variant: item.variant,
+            },
+          },
+          select: { id: true },
+        });
+        if (existing) continue;
+
+        const created = await tx.aiModel.create({
+          data: {
+            provider: item.provider,
+            model: item.model,
+            variant: item.variant,
+            kind: item.kind,
+            status: "active",
+            displayName: item.displayName ?? null,
+            contextWindowTokens: item.contextWindowTokens ?? null,
+            maxOutputTokens: item.maxOutputTokens ?? null,
+            canUseImages: item.canUseImages ?? false,
+            canUseTools: item.canUseTools ?? false,
+            supportsReasoning: item.supportsReasoning ?? false,
+          },
+          select: { id: true },
+        });
+
+        await tx.modelPriceVersion.create({
+          data: {
+            modelId: created.id,
+            version: 1,
+            effectiveFrom: now,
+            publishedAt: now,
+            source: priceSource,
+            approvedBy: actorIdentityId,
+            items: {
+              create: item.items.map(toPrismaPriceItemCreate),
+            },
+          },
+        });
+        createdModels += 1;
+      }
+
+      for (const update of input.updatePrices) {
+        const model = await tx.aiModel.findUnique({
+          where: { id: update.modelId },
+          include: {
+            priceVersions: {
+              select: { version: true },
+              orderBy: { version: "desc" },
+              take: 1,
+            },
+          },
+        });
+        if (!model) continue;
+
+        const nextVersion = (model.priceVersions[0]?.version ?? 0) + 1;
+        await tx.modelPriceVersion.create({
+          data: {
+            modelId: model.id,
+            version: nextVersion,
+            effectiveFrom: now,
+            publishedAt: now,
+            source: priceSource,
+            approvedBy: actorIdentityId,
+            items: {
+              create: update.items.map(toPrismaPriceItemCreate),
+            },
+          },
+        });
+        updatedPrices += 1;
+      }
+
+      let deprecatedModels = 0;
+      if (input.deprecateModelIds.length > 0) {
+        const updated = await tx.aiModel.updateMany({
+          where: {
+            id: { in: input.deprecateModelIds },
+            status: "active",
+          },
+          data: {
+            status: "deprecated",
+          },
+        });
+        deprecatedModels = updated.count;
+      }
+
+      await tx.adminAuditLog.create({
+        data: {
+          actorIdentityId,
+          action: "pricingSync",
+          targetType: "aiModel",
+          targetId: input.source,
+          after: {
+            source: input.source,
+            createdModels,
+            updatedPrices,
+            deprecatedModels,
+          },
+        },
+      });
+
+      return { createdModels, updatedPrices, deprecatedModels };
+    });
+  }
+}

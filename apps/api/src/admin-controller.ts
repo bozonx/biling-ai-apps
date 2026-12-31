@@ -21,6 +21,8 @@ import {
   aiModelKindSchema,
   aiModelStatusSchema,
   formatPrefixedApiKey,
+  pricingSyncApplyRequestSchema,
+  pricingSyncPreviewRequestSchema,
   productApiKeyScopeSchema,
   productWebhookEventSchema,
   providerCredentialConfigSchema,
@@ -52,6 +54,7 @@ import {
   enrichAuditLogs,
   inferAuditTargetType,
 } from "./admin-audit-helpers.js";
+import { PricingSyncService } from "./pricing-sync.js";
 const id = z.uuid();
 const name = z.string().min(1).max(120);
 const amount = z
@@ -502,7 +505,19 @@ export class AdminController {
     @Optional()
     @Inject(ApiKeyInvalidationPublisher)
     private readonly apiKeyInvalidation?: ApiKeyInvalidationPublisher,
+    @Optional()
+    @Inject(PricingSyncService)
+    private readonly pricingSync?: PricingSyncService,
   ) {}
+
+  private requirePricingSyncService(): PricingSyncService {
+    if (!this.pricingSync) {
+      throw new ServiceUnavailableException({
+        code: "PRICING_SYNC_SERVICE_UNAVAILABLE",
+      });
+    }
+    return this.pricingSync;
+  }
 
   private requireCredentialsService(): ProviderCredentialsService {
     if (!this.credentials) {
@@ -2069,6 +2084,37 @@ export class AdminController {
       productProviderCredentials,
     });
   }
+  @Post("models/pricing-sync/preview")
+  async previewPricingSync(
+    @Headers("authorization") auth: string | undefined,
+    @Body() body: unknown,
+  ) {
+    await this.staff.authorize(auth, "catalog:read");
+    const parsed = pricingSyncPreviewRequestSchema.safeParse(body);
+    if (!parsed.success)
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    return json(
+      await this.requirePricingSyncService().preview(parsed.data.source),
+    );
+  }
+
+  @Post("models/pricing-sync/apply")
+  async applyPricingSync(
+    @Headers("authorization") auth: string | undefined,
+    @Body() body: unknown,
+  ) {
+    const actorIdentityId = await this.staff.authorize(auth, "catalog:write");
+    const parsed = pricingSyncApplyRequestSchema.safeParse(body);
+    if (!parsed.success)
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    return json(
+      await this.requirePricingSyncService().apply(
+        parsed.data,
+        actorIdentityId,
+      ),
+    );
+  }
+
   @Post("catalog")
   async change(
     @Headers("authorization") auth: string | undefined,
