@@ -235,16 +235,35 @@ function getOperatorLabel(type: EntitlementKeyItem["type"]): string {
               <!-- Bool control -->
               <div
                 v-if="entitlementByKey.get(row.key)?.type === 'bool'"
-                class="flex shrink-0 items-center gap-2 px-1"
+                class="inline-flex shrink-0 rounded-md border border-default bg-muted/30 p-0.5 font-mono text-xs"
+                role="group"
               >
-                <USwitch
-                  :model-value="Boolean(row.value)"
-                  size="sm"
-                  @update:model-value="updateRowValue(idx, Boolean($event))"
-                />
-                <span class="w-9 font-mono text-xs text-muted">
-                  {{ Boolean(row.value) ? "true" : "false" }}
-                </span>
+                <button
+                  type="button"
+                  class="rounded px-2.5 py-1 font-medium transition-colors"
+                  :class="
+                    row.value === true
+                      ? 'bg-default text-success shadow-xs'
+                      : 'text-muted hover:text-default'
+                  "
+                  :aria-pressed="row.value === true"
+                  @click="updateRowValue(idx, true)"
+                >
+                  true
+                </button>
+                <button
+                  type="button"
+                  class="rounded px-2.5 py-1 font-medium transition-colors"
+                  :class="
+                    row.value === false
+                      ? 'bg-default text-warning shadow-xs'
+                      : 'text-muted hover:text-default'
+                  "
+                  :aria-pressed="row.value === false"
+                  @click="updateRowValue(idx, false)"
+                >
+                  false
+                </button>
               </div>
 
               <!-- Int control -->

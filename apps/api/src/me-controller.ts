@@ -400,7 +400,7 @@ export class MeController {
           },
           orderBy: { createdAt: "desc" },
         }),
-        this.db.creditBucket.findMany({
+        this.db.creditBucket?.findMany({
           where: {
             accountId,
             expiredAt: null,
@@ -412,7 +412,7 @@ export class MeController {
             grantedMilli: true,
             remainingMilli: true,
           },
-        }),
+        }) ?? Promise.resolve([]),
       ]);
     if (!acc) throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND" });
     return accountContextSchema.parse(

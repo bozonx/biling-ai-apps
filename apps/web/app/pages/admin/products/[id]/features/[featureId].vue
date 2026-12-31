@@ -304,11 +304,11 @@ async function confirmDelete() {
           :title="t('admin.fields.requires')"
           :align="hasJsonContent(feature.requires) ? 'start' : 'center'"
         >
-          <div v-if="hasJsonContent(feature.requires)" class="max-w-xl w-full">
-            <pre
-              class="rounded-lg bg-muted/40 p-3 text-xs font-mono overflow-x-auto text-default"
-              >{{ JSON.stringify(feature.requires, null, 2) }}</pre>
-          </div>
+          <AdminRequirementsBadges
+            v-if="hasJsonContent(feature.requires)"
+            :requires="feature.requires"
+            :product-id="productId"
+          />
           <span v-else class="text-sm text-muted">
             {{ t("admin.featureDetail.noRequires") }}
           </span>
