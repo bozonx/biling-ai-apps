@@ -142,6 +142,7 @@ const actionSchema = z.discriminatedUnion("action", [
     window: limitRule.shape.window,
     meter: limitRule.shape.meter,
     max: limitRule.shape.max,
+    isActive: z.boolean().default(true),
   }),
   z.object({
     action: z.literal("updateLimitPolicy"),
@@ -2250,6 +2251,7 @@ export class AdminController {
               window: input.window,
               meter: input.meter,
               max: BigInt(input.max),
+              isActive: input.isActive,
             },
           });
           break;

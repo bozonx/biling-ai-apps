@@ -855,6 +855,54 @@ async function confirmDelete() {
                   </NuxtLink>
                   <span v-else>{{ formatAdminCell(row, col) }}</span>
                 </template>
+                <template
+                  v-else-if="section === 'limitPolicies' && col === 'meter'"
+                >
+                  <span class="font-sans">
+                    {{
+                      t(
+                        localeKeyFor(
+                          limitMeters,
+                          String((row as any)[col] ?? ""),
+                        ),
+                      )
+                    }}
+                  </span>
+                </template>
+                <template
+                  v-else-if="section === 'limitPolicies' && col === 'max'"
+                >
+                  <template v-if="hasNumericValue((row as any)[col])">
+                    <UTooltip
+                      v-if="(row as any).meter === 'credits'"
+                      :text="
+                        t('admin.units.milliCreditsRaw', {
+                          value: formatRawUnits((row as any)[col], locale),
+                        })
+                      "
+                    >
+                      <span class="cursor-help">
+                        {{ formatCredits(String((row as any)[col]), locale) }}
+                      </span>
+                    </UTooltip>
+                    <UTooltip
+                      v-else-if="(row as any).meter === 'cost_nanos'"
+                      :text="
+                        t('admin.units.nanoUsdRaw', {
+                          value: formatRawUnits((row as any)[col], locale),
+                        })
+                      "
+                    >
+                      <span class="cursor-help">
+                        {{ formatUsdFromNanos((row as any)[col], locale) }}
+                      </span>
+                    </UTooltip>
+                    <span v-else>
+                      {{ formatRawUnits((row as any)[col], locale) }}
+                    </span>
+                  </template>
+                  <span v-else class="text-muted">—</span>
+                </template>
                 <template v-else-if="isCreditMilliColumn(col)">
                   <UTooltip
                     v-if="hasNumericValue((row as any)[col])"

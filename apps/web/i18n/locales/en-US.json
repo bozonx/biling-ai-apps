@@ -949,7 +949,13 @@
       "tabs": {
         "quotas": "Quotas",
         "policies": "Limit policies"
-      }
+      },
+      "maxHint": {
+        "requests": "Maximum number of requests per window",
+        "credits": "In milli-credits (1 credit = 1 000)",
+        "cost_nanos": "In nano-USD (1 USD = 1 000 000 000)"
+      },
+      "costNanosNotice": "When a cost_nanos policy is active, holds without estimatedCostNanos are rejected with COST_ESTIMATE_REQUIRED."
     },
     "quotaOverPolicy": {
       "mode": "Over-limit mode",

@@ -105,16 +105,8 @@ function initValues() {
             : String(existing);
       } else if (config.control === "multiselect") {
         values[field] = Array.isArray(existing) ? [...existing] : [existing];
-      } else if (
-        [
-          "isActive",
-          "keepOnReadOnly",
-          "canUseImages",
-          "canUseTools",
-          "supportsReasoning",
-        ].includes(field)
-      ) {
-        values[field] = existing ? "true" : "false";
+      } else if (config.control === "switch") {
+        values[field] = existing === true || existing === "true";
       } else if (field === "enumValues" || field === "events") {
         values[field] = Array.isArray(existing)
           ? existing.join(", ")
@@ -134,6 +126,8 @@ function initValues() {
       values[field] = config.template
         ? JSON.stringify(config.template, null, 2)
         : "";
+    } else if (config.control === "switch") {
+      values[field] = Boolean(config.defaultValue);
     } else if (config.control === "number") {
       values[field] = isOptionalField(field)
         ? (config.defaultValue ?? "")
@@ -348,6 +342,27 @@ const visibleFields = computed(() => {
   });
 });
 
+const mainVisibleFields = computed(() =>
+  visibleFields.value.filter((f) => f !== "isActive"),
+);
+
+const hasActiveToggle = computed(() =>
+  visibleFields.value.includes("isActive"),
+);
+
+function getFieldHint(field: string): string | undefined {
+  if (isFieldDisabled(field) && props.disabledFieldHint) {
+    return props.disabledFieldHint;
+  }
+  if (props.action === "limitPolicy" && field === "max") {
+    const meter = String(values.meter ?? "");
+    if (meter === "requests") return t("admin.limits.maxHint.requests");
+    if (meter === "credits") return t("admin.limits.maxHint.credits");
+    if (meter === "cost_nanos") return t("admin.limits.maxHint.cost_nanos");
+  }
+  return undefined;
+}
+
 function isOptionalField(field: string): boolean {
   return [
     "enumValues",
@@ -455,21 +470,11 @@ function handleClose() {
   >
     <div class="space-y-4">
       <!-- Entity context badge when editing -->
-      <div
+      <AppEntityId
         v-if="mode === 'edit' && initialData?.id"
-        class="flex flex-wrap items-center gap-2 rounded-lg border border-default p-2.5 bg-muted/15 text-xs text-muted"
-      >
-        <span class="font-medium">{{ t("admin.modal.entityId") }}:</span>
-        <span class="font-mono">{{ initialData.id }}</span>
-        <UBadge
-          v-if="initialData.code"
-          color="neutral"
-          variant="subtle"
-          size="xs"
-        >
-          {{ initialData.code }}
-        </UBadge>
-      </div>
+        :id="String(initialData.id)"
+        :code="initialData.code ? String(initialData.code) : undefined"
+      />
 
       <!-- Secret notification after API key creation -->
       <div
@@ -502,13 +507,9 @@ function handleClose() {
 
         <!-- Dynamic fields -->
         <UFormField
-          v-for="field in visibleFields"
+          v-for="field in mainVisibleFields"
           :key="field"
-          :hint="
-            isFieldDisabled(field) && disabledFieldHint
-              ? disabledFieldHint
-              : undefined
-          "
+          :hint="getFieldHint(field)"
         >
           <template #label>
             <span class="inline-flex items-center gap-1.5">
@@ -606,6 +607,16 @@ function handleClose() {
             </div>
           </template>
 
+          <!-- 2.5. Switch Control -->
+          <template
+            v-else-if="getFieldConfig(action, field).control === 'switch'"
+          >
+            <USwitch
+              v-model="values[field]"
+              :disabled="isFieldDisabled(field)"
+            />
+          </template>
+
           <!-- 3. Number Control -->
           <template
             v-else-if="getFieldConfig(action, field).control === 'number'"
@@ -664,6 +675,33 @@ function handleClose() {
             />
           </template>
         </UFormField>
+
+        <UAlert
+          v-if="action === 'limitPolicy' && values.meter === 'cost_nanos'"
+          color="info"
+          variant="subtle"
+          :description="t('admin.limits.costNanosNotice')"
+          icon="i-lucide-info"
+        />
+
+        <!-- Active status switch at the bottom of the form -->
+        <div
+          v-if="hasActiveToggle"
+          class="flex items-center justify-between gap-4 border-t border-default pt-4"
+        >
+          <span class="inline-flex items-center gap-1.5 text-sm font-medium">
+            <span>{{ t(localeKeyFor(fieldLabels, "isActive")) }}</span>
+            <CommonInfoTooltip
+              v-if="lookupLocaleKey(fieldHints, 'isActive')"
+              :text="t(localeKeyFor(fieldHints, 'isActive'))"
+              wide
+            />
+          </span>
+          <USwitch
+            v-model="values.isActive"
+            :disabled="isFieldDisabled('isActive')"
+          />
+        </div>
 
         <div
           class="flex items-center gap-3 pt-4"

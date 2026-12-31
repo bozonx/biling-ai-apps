@@ -23,7 +23,7 @@ import {
 export const EMPTY_SELECT_VALUE = "__none__";
 
 export type AdminFieldControl =
-  "text" | "number" | "select" | "multiselect" | "datetime" | "json";
+  "text" | "number" | "select" | "multiselect" | "switch" | "datetime" | "json";
 
 export interface SelectOption {
   label: string;
@@ -42,7 +42,7 @@ export interface AdminFieldConfig {
   step?: number;
   scale?: number;
   placeholder?: string;
-  defaultValue?: string | number;
+  defaultValue?: string | number | boolean;
   optionLabels?: Record<string, string>;
   options?: string[];
   catalogKey?: string;
@@ -520,16 +520,8 @@ export function getFieldConfig(
     ].includes(field)
   ) {
     return {
-      control: "select",
-      optionLabels: adminValues,
-      options: [
-        "keepOnReadOnly",
-        "canUseImages",
-        "canUseTools",
-        "supportsReasoning",
-      ].includes(field)
-        ? ["false", "true"]
-        : ["true", "false"],
+      control: "switch",
+      defaultValue: field === "isActive",
     };
   }
 

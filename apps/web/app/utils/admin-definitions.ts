@@ -14,7 +14,7 @@ export const adminActionDefinitions: Record<string, string[]> = {
   ],
   productAiModel: ["productId", "modelId", "isActive", "requires"],
   markup: ["productId", "version", "tiers", "minChargeMilli", "effectiveFrom"],
-  limitPolicy: ["productId", "window", "meter", "max"],
+  limitPolicy: ["productId", "window", "meter", "max", "isActive"],
   entitlementKey: [
     "productId",
     "key",

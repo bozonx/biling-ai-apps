@@ -128,7 +128,7 @@ describe("admin field config", () => {
     expect(statusConfig.options).toEqual(["active", "disabled"]);
 
     const activeConfig = getFieldConfig("productAiModel", "isActive");
-    expect(activeConfig.control).toBe("select");
-    expect(activeConfig.options).toEqual(["true", "false"]);
+    expect(activeConfig.control).toBe("switch");
+    expect(activeConfig.defaultValue).toBe(true);
   });
 });
