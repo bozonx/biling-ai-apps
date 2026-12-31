@@ -23,8 +23,6 @@ const props = withDefaults(
     canCreate?: boolean;
     canEdit?: boolean;
     canDelete?: boolean;
-    rowClickable?: boolean;
-    rowClickEdit?: boolean;
   }>(),
   {
     rows: undefined,
@@ -38,8 +36,6 @@ const props = withDefaults(
     canCreate: undefined,
     canEdit: undefined,
     canDelete: undefined,
-    rowClickable: false,
-    rowClickEdit: false,
   },
 );
 
@@ -183,9 +179,35 @@ const hasBuiltInLifecycleActions = computed(() =>
   ].includes(props.section),
 );
 
+const COPYABLE_COLUMNS = new Set(["code", "key", "url", "prefix", "meter"]);
+const ENUM_COLUMNS = new Set([
+  "pricing",
+  "kind",
+  "visibility",
+  "type",
+  "merge",
+  "window",
+]);
+
+function isEditTriggerColumn(col: string, row: unknown): boolean {
+  return (
+    !getDetailLink(row) &&
+    hasEdit.value &&
+    !isImmutablePublishedRow(row) &&
+    effectiveColumns.value[0] === col
+  );
+}
+
+function formatTriggerLabel(col: string, row: unknown): string {
+  if (ENUM_COLUMNS.has(col)) {
+    return formatEnum((row as any)[col]);
+  }
+  return formatAdminCell(row, col);
+}
+
 const hasRowActions = computed(
   () =>
-    (!props.rowClickEdit && (hasEdit.value || hasDelete.value)) ||
+    ["products", "plans", "aiModels", "features"].includes(props.section) ||
     hasBuiltInLifecycleActions.value ||
     Boolean(slots["row-actions"]),
 );
@@ -466,27 +488,6 @@ function getDetailLink(row: unknown): string | null {
   return null;
 }
 
-function isRowInteractive(row: unknown): boolean {
-  if (props.rowClickable && Boolean(getDetailLink(row))) return true;
-  if (props.rowClickEdit && hasEdit.value && !isImmutablePublishedRow(row)) {
-    return true;
-  }
-  return false;
-}
-
-function handleRowClick(row: unknown) {
-  if (props.rowClickable) {
-    const link = getDetailLink(row);
-    if (link) {
-      navigateTo(link);
-      return;
-    }
-  }
-  if (props.rowClickEdit && hasEdit.value && !isImmutablePublishedRow(row)) {
-    openEditModal(row);
-  }
-}
-
 function onDeleteFromEditModal() {
   if (!selectedRow.value) return;
   openDeleteConfirm(selectedRow.value);
@@ -588,20 +589,7 @@ async function confirmDelete() {
             v-for="(row, idx) in effectiveRows"
             v-else
             :key="idx"
-            :class="[
-              'hover:bg-muted/20 transition-colors',
-              isRowInteractive(row) ? 'cursor-pointer' : '',
-            ]"
-            :tabindex="isRowInteractive(row) ? 0 : undefined"
-            :role="
-              rowClickable && getDetailLink(row)
-                ? 'link'
-                : isRowInteractive(row)
-                  ? 'button'
-                  : undefined
-            "
-            @click="handleRowClick(row)"
-            @keydown.enter="handleRowClick(row)"
+            class="hover:bg-muted/20 transition-colors"
           >
             <td
               v-for="col in effectiveColumns"
@@ -673,6 +661,54 @@ async function confirmDelete() {
                     <span>{{ formatEnum((row as any)[col]) }}</span>
                   </UBadge>
                 </template>
+                <template v-else-if="section === 'features' && col === 'key'">
+                  <div class="inline-flex items-center gap-1">
+                    <NuxtLink
+                      :to="getDetailLink(row)!"
+                      class="inline-flex items-center gap-1 text-primary hover:underline font-medium font-mono text-xs"
+                    >
+                      <span>{{ formatAdminCell(row, col) }}</span>
+                      <UIcon
+                        name="i-lucide-arrow-right"
+                        class="size-3 text-muted shrink-0"
+                      />
+                    </NuxtLink>
+                    <AppCopyValue
+                      v-if="(row as any).key"
+                      :value="String((row as any).key)"
+                      icon-only
+                    />
+                  </div>
+                </template>
+                <template v-else-if="section === 'tasks' && col === 'id'">
+                  <AppCopyValue
+                    v-if="(row as any).id"
+                    :value="String((row as any).id)"
+                    :display="`${String((row as any).id).slice(0, 8)}...`"
+                  />
+                  <span v-else class="text-muted">—</span>
+                </template>
+                <template v-else-if="isEditTriggerColumn(col, row)">
+                  <div class="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      class="inline-flex items-center gap-1 text-left text-primary hover:underline font-medium cursor-pointer"
+                      :class="
+                        ['key', 'url', 'code', 'prefix', 'meter'].includes(col)
+                          ? 'font-mono text-xs'
+                          : 'font-sans'
+                      "
+                      @click="openEditModal(row)"
+                    >
+                      {{ formatTriggerLabel(col, row) }}
+                    </button>
+                    <AppCopyValue
+                      v-if="COPYABLE_COLUMNS.has(col) && (row as any)[col]"
+                      :value="String((row as any)[col])"
+                      icon-only
+                    />
+                  </div>
+                </template>
                 <template
                   v-else-if="
                     [
@@ -728,11 +764,31 @@ async function confirmDelete() {
                   <AppDateTime :value="String((row as any)[col])" />
                 </template>
                 <template v-else-if="col === 'accountId' && (row as any)[col]">
+                  <div class="inline-flex items-center gap-1">
+                    <NuxtLink
+                      :to="`/admin/accounts/${(row as any)[col]}`"
+                      class="inline-flex items-center gap-1 text-primary hover:underline font-mono text-xs"
+                    >
+                      <span
+                        >{{ String((row as any)[col]).slice(0, 8) }}...</span
+                      >
+                      <UIcon
+                        name="i-lucide-arrow-right"
+                        class="size-3 text-muted shrink-0"
+                      />
+                    </NuxtLink>
+                    <AppCopyValue
+                      :value="String((row as any)[col])"
+                      icon-only
+                    />
+                  </div>
+                </template>
+                <template v-else-if="section === 'products' && col === 'name'">
                   <NuxtLink
-                    :to="`/admin/accounts/${(row as any)[col]}`"
-                    class="inline-flex items-center gap-1 text-primary hover:underline font-mono text-xs"
+                    :to="`/admin/products/${(row as any).id}`"
+                    class="inline-flex items-center gap-1 text-primary hover:underline font-medium font-sans"
                   >
-                    <span>{{ String((row as any)[col]).slice(0, 8) }}...</span>
+                    <span>{{ formatAdminCell(row, col) }}</span>
                     <UIcon
                       name="i-lucide-arrow-right"
                       class="size-3 text-muted shrink-0"
@@ -741,24 +797,15 @@ async function confirmDelete() {
                 </template>
                 <template
                   v-else-if="
-                    section === 'products' && (col === 'name' || col === 'code')
+                    (section === 'products' || section === 'plans') &&
+                    col === 'code'
                   "
                 >
-                  <span v-if="rowClickable" class="font-medium font-sans">
-                    {{ formatAdminCell(row, col) }}
-                  </span>
-                  <NuxtLink
-                    v-else
-                    :to="`/admin/products/${(row as any).id}`"
-                    class="inline-flex items-center gap-1 text-primary hover:underline font-medium font-sans"
-                  >
-                    <span>{{ formatAdminCell(row, col) }}</span>
-                    <UIcon
-                      v-if="col === 'name'"
-                      name="i-lucide-arrow-right"
-                      class="size-3 text-muted shrink-0"
-                    />
-                  </NuxtLink>
+                  <AppCopyValue
+                    v-if="(row as any).code"
+                    :value="String((row as any).code)"
+                  />
+                  <span v-else class="text-muted">—</span>
                 </template>
                 <template v-else-if="section === 'features' && col === 'price'">
                   <template
@@ -789,55 +836,20 @@ async function confirmDelete() {
                   </template>
                   <span v-else class="text-muted">—</span>
                 </template>
-                <template
-                  v-else-if="
-                    section === 'plans' && (col === 'name' || col === 'code')
-                  "
-                >
-                  <span v-if="rowClickable" class="font-medium font-sans">
-                    {{ formatAdminCell(row, col) }}
-                  </span>
+                <template v-else-if="section === 'plans' && col === 'name'">
                   <NuxtLink
-                    v-else
                     :to="getPlanDetailLink(row as any)"
                     class="inline-flex items-center gap-1 text-primary hover:underline font-medium font-sans"
                   >
                     <span>{{ formatAdminCell(row, col) }}</span>
                     <UIcon
-                      v-if="col === 'name'"
                       name="i-lucide-arrow-right"
                       class="size-3 text-muted shrink-0"
                     />
                   </NuxtLink>
                 </template>
                 <template v-else-if="section === 'plans' && col === 'versions'">
-                  <div
-                    v-if="rowClickable"
-                    class="inline-flex items-center gap-1.5 font-sans"
-                  >
-                    <template
-                      v-if="getPlanVersionsSummary((row as any).id).count > 0"
-                    >
-                      <UBadge
-                        v-if="
-                          getPlanVersionsSummary((row as any).id)
-                            .latestVersion !== null
-                        "
-                        color="primary"
-                        variant="subtle"
-                        size="sm"
-                      >
-                        v{{
-                          getPlanVersionsSummary((row as any).id).latestVersion
-                        }}
-                      </UBadge>
-                    </template>
-                    <UBadge v-else color="neutral" variant="subtle" size="sm">
-                      {{ t("admin.plans.noVersions") }}
-                    </UBadge>
-                  </div>
                   <NuxtLink
-                    v-else
                     :to="getPlanDetailLink(row as any)"
                     class="inline-flex items-center gap-1.5 font-sans hover:opacity-80 transition-opacity"
                   >
@@ -864,16 +876,23 @@ async function confirmDelete() {
                   </NuxtLink>
                 </template>
                 <template v-else-if="section === 'aiModels' && col === 'model'">
-                  <NuxtLink
-                    :to="`/admin/models/${(row as any).id}`"
-                    class="inline-flex items-center gap-1 text-primary hover:underline font-medium font-sans"
-                  >
-                    <span>{{ formatAdminCell(row, col) }}</span>
-                    <UIcon
-                      name="i-lucide-arrow-right"
-                      class="size-3 text-muted shrink-0"
+                  <div class="inline-flex items-center gap-1">
+                    <NuxtLink
+                      :to="`/admin/models/${(row as any).id}`"
+                      class="inline-flex items-center gap-1 text-primary hover:underline font-medium font-sans"
+                    >
+                      <span>{{ formatAdminCell(row, col) }}</span>
+                      <UIcon
+                        name="i-lucide-arrow-right"
+                        class="size-3 text-muted shrink-0"
+                      />
+                    </NuxtLink>
+                    <AppCopyValue
+                      v-if="(row as any).provider && (row as any).model"
+                      :value="`${(row as any).provider}/${(row as any).model}`"
+                      icon-only
                     />
-                  </NuxtLink>
+                  </div>
                 </template>
                 <template v-else-if="col === 'productId'">
                   <NuxtLink
@@ -959,6 +978,11 @@ async function confirmDelete() {
                     </span>
                   </NuxtLink>
                   <span v-else>{{ formatAdminCell(row, col) }}</span>
+                </template>
+                <template
+                  v-else-if="COPYABLE_COLUMNS.has(col) && (row as any)[col]"
+                >
+                  <AppCopyValue :value="String((row as any)[col])" />
                 </template>
                 <template v-else>
                   {{ formatAdminCell(row, col) }}
@@ -1089,28 +1113,6 @@ async function confirmDelete() {
                   icon="i-lucide-arrow-right"
                   :title="t('common.moreInfo')"
                 />
-                <UButton
-                  v-if="
-                    !rowClickEdit && hasEdit && !isImmutablePublishedRow(row)
-                  "
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  icon="i-lucide-pencil"
-                  :title="t('common.edit')"
-                  @click="openEditModal(row)"
-                />
-                <UButton
-                  v-if="
-                    !rowClickEdit && hasDelete && !isImmutablePublishedRow(row)
-                  "
-                  color="error"
-                  variant="ghost"
-                  size="xs"
-                  icon="i-lucide-trash-2"
-                  :title="t('common.delete')"
-                  @click="openDeleteConfirm(row)"
-                />
               </div>
             </td>
           </tr>
@@ -1128,9 +1130,7 @@ async function confirmDelete() {
     :initial-data="selectedRow"
     :locked-fields="lockedFields"
     :scope="scope"
-    :can-delete="
-      rowClickEdit && hasDelete && !isImmutablePublishedRow(selectedRow)
-    "
+    :can-delete="hasDelete && !isImmutablePublishedRow(selectedRow)"
     @delete="onDeleteFromEditModal"
   />
 

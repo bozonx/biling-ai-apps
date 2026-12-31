@@ -90,7 +90,6 @@ const createDefaultValues = computed<Record<string, any> | undefined>(() => {
         :scope="productModalScope"
         :can-edit="false"
         :can-delete="false"
-        row-clickable
       />
 
       <UCard v-if="productBundles.length > 0">

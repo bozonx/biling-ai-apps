@@ -305,16 +305,19 @@ async function submitCreateAccount() {
               class="hover:bg-muted/20 transition-colors"
             >
               <td class="px-4 py-2.5 font-mono text-xs whitespace-nowrap">
-                <NuxtLink
-                  :to="`/admin/accounts/${acc.id}`"
-                  class="inline-flex items-center gap-1 text-primary hover:underline font-medium"
-                >
-                  <span>{{ String(acc.id).slice(0, 8) }}...</span>
-                  <UIcon
-                    name="i-lucide-arrow-right"
-                    class="size-3 text-muted"
-                  />
-                </NuxtLink>
+                <div class="inline-flex items-center gap-1">
+                  <NuxtLink
+                    :to="`/admin/accounts/${acc.id}`"
+                    class="inline-flex items-center gap-1 text-primary hover:underline font-medium"
+                  >
+                    <span>{{ String(acc.id).slice(0, 8) }}...</span>
+                    <UIcon
+                      name="i-lucide-arrow-right"
+                      class="size-3 text-muted"
+                    />
+                  </NuxtLink>
+                  <AppCopyValue :value="String(acc.id)" icon-only />
+                </div>
               </td>
               <td class="px-4 py-2.5 text-xs">
                 <span v-if="acc.owner?.displayName">{{
@@ -323,7 +326,10 @@ async function submitCreateAccount() {
                 <span v-else class="text-muted">—</span>
               </td>
               <td class="px-4 py-2.5 text-xs">
-                <span v-if="acc.email">{{ acc.email }}</span>
+                <div v-if="acc.email" class="inline-flex items-center gap-1">
+                  <span>{{ acc.email }}</span>
+                  <AppCopyValue :value="acc.email" icon-only />
+                </div>
                 <span v-else class="text-muted">—</span>
               </td>
               <td class="px-4 py-2.5 text-xs">

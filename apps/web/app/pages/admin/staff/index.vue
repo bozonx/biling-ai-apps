@@ -251,8 +251,8 @@ function roleColor(role: string) {
                     t("admin.staff.unnamed")
                   }}
                 </NuxtLink>
-                <div class="text-xs text-muted font-mono mt-0.5">
-                  {{ member.id }}
+                <div class="mt-0.5">
+                  <AppCopyValue :value="member.id" />
                 </div>
               </td>
               <td class="px-4 py-3">

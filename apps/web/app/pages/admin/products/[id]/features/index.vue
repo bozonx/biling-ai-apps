@@ -26,7 +26,6 @@ useHead({
         :scope="productModalScope"
         :can-edit="false"
         :can-delete="false"
-        row-clickable
       />
     </template>
   </div>

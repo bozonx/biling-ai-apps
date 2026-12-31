@@ -1,6 +1,16 @@
 <script setup lang="ts">
 /** A monospace value with a copy-to-clipboard button. */
-const props = defineProps<{ value: string }>();
+const props = withDefaults(
+  defineProps<{
+    value: string;
+    display?: string;
+    iconOnly?: boolean;
+  }>(),
+  {
+    display: undefined,
+    iconOnly: false,
+  },
+);
 const { t } = useI18n();
 const toast = useToast();
 
@@ -20,14 +30,18 @@ async function copy() {
 
 <template>
   <span class="inline-flex min-w-0 items-center gap-1">
-    <code class="truncate font-mono text-xs text-default">{{ value }}</code>
+    <code v-if="!iconOnly" class="truncate font-mono text-xs text-default">
+      {{ display ?? value }}
+    </code>
     <UButton
       icon="i-lucide-copy"
       size="xs"
       color="neutral"
       variant="ghost"
+      class="text-muted hover:text-default shrink-0"
       :aria-label="t('common.copy')"
-      @click="copy"
+      :title="t('common.copy')"
+      @click.stop="copy"
     />
   </span>
 </template>

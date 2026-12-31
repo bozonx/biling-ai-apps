@@ -380,14 +380,19 @@ async function confirmDelete() {
             <tr
               v-for="pack in packs"
               :key="pack.id"
-              tabindex="0"
-              role="button"
-              class="cursor-pointer transition-colors hover:bg-elevated/40"
-              @click="openEditModal(pack)"
-              @keydown.enter="openEditModal(pack)"
+              class="transition-colors hover:bg-elevated/40"
             >
               <td class="px-4 py-3 font-mono text-xs text-highlighted">
-                {{ pack.code }}
+                <div class="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    class="font-mono text-xs font-medium text-primary hover:underline text-left cursor-pointer"
+                    @click="openEditModal(pack)"
+                  >
+                    {{ pack.code }}
+                  </button>
+                  <AppCopyValue :value="pack.code" icon-only />
+                </div>
               </td>
               <td class="px-4 py-3">
                 <div class="flex flex-wrap items-center gap-2">

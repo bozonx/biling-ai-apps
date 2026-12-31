@@ -29,7 +29,6 @@ const bundlePlans = computed(() =>
       :locked-fields="['kind']"
       :can-edit="false"
       :can-delete="false"
-      row-clickable
     />
   </div>
 </template>

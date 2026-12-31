@@ -12,11 +12,6 @@ useHead({ title: () => t("admin.sections.products") });
       :info="t('admin.products.info')"
     />
 
-    <AdminDataTable
-      section="products"
-      :can-edit="false"
-      :can-delete="false"
-      row-clickable
-    />
+    <AdminDataTable section="products" :can-edit="false" :can-delete="false" />
   </div>
 </template>

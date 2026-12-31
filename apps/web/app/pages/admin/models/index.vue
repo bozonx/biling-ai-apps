@@ -83,10 +83,6 @@ const filteredModels = computed(() => {
   });
 });
 
-function openModel(modelId: string) {
-  navigateTo(`/admin/models/${modelId}`);
-}
-
 function isModelGatewayExecutable(m: Record<string, any>): boolean {
   return isGatewayModelExecutable({
     provider: String(m.provider ?? ""),
@@ -184,32 +180,36 @@ function isModelGatewayExecutable(m: Record<string, any>): boolean {
               <th class="px-4 py-3 whitespace-nowrap">
                 {{ t("admin.routes.colProducts") }}
               </th>
+              <th class="px-4 py-3 text-right whitespace-nowrap">
+                {{ t("admin.actionsColumn") }}
+              </th>
             </tr>
           </thead>
           <tbody class="divide-y divide-default">
             <tr v-if="filteredModels.length === 0">
-              <td colspan="5" class="px-4 py-10 text-center text-muted text-sm">
+              <td colspan="6" class="px-4 py-10 text-center text-muted text-sm">
                 {{ t("common.noData") }}
               </td>
             </tr>
             <tr
               v-for="aiModel in filteredModels"
               :key="aiModel.id"
-              tabindex="0"
-              class="hover:bg-muted/20 focus-visible:bg-muted/20 focus-visible:outline-none transition-colors cursor-pointer"
-              @click="openModel(aiModel.id)"
-              @keydown.enter="openModel(aiModel.id)"
-              @keydown.space.prevent="openModel(aiModel.id)"
+              class="hover:bg-muted/20 transition-colors"
             >
               <!-- Model & Provider -->
               <td class="px-4 py-3">
                 <div>
                   <div class="flex items-center gap-1.5">
-                    <span
-                      class="font-semibold text-highlighted font-mono text-xs"
+                    <NuxtLink
+                      :to="`/admin/models/${aiModel.id}`"
+                      class="font-semibold text-primary hover:underline font-mono text-xs"
                     >
                       {{ aiModel.provider }}/{{ aiModel.model }}
-                    </span>
+                    </NuxtLink>
+                    <AppCopyValue
+                      :value="`${aiModel.provider}/${aiModel.model}`"
+                      icon-only
+                    />
                     <UBadge
                       v-if="aiModel.status && aiModel.status !== 'active'"
                       :color="
@@ -365,6 +365,18 @@ function isModelGatewayExecutable(m: Record<string, any>): boolean {
                 <span v-else class="text-xs text-muted">
                   {{ t("admin.routes.noProductsAssigned") }}
                 </span>
+              </td>
+
+              <!-- Actions -->
+              <td class="px-4 py-2 text-right whitespace-nowrap">
+                <UButton
+                  :to="`/admin/models/${aiModel.id}`"
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  icon="i-lucide-arrow-right"
+                  :title="t('common.moreInfo')"
+                />
               </td>
             </tr>
           </tbody>
