@@ -961,7 +961,7 @@
       "mode": "Over-limit mode",
       "graceDays": "Grace period (days)",
       "retentionEvent": "Post-grace event (optional)",
-      "retentionEventHint": "For example: quota.retention_due",
+      "retentionEventNone": "Do not send",
       "modes": {
         "deny": "Deny (deny)",
         "read_only": "Read only (read_only)"

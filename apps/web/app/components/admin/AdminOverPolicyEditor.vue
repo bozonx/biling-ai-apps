@@ -1,10 +1,17 @@
 <script setup lang="ts">
 type OverPolicyMode = "deny" | "read_only";
+type RetentionEventOption = "quota.retention_due" | "quota.over_limit";
+
+const NONE_EVENT_VALUE = "__none__";
+const RETENTION_EVENT_VALUES: readonly RetentionEventOption[] = [
+  "quota.retention_due",
+  "quota.over_limit",
+];
 
 interface OverPolicyValue {
   mode: OverPolicyMode;
   graceDays: number;
-  retentionEvent?: string;
+  retentionEvent?: RetentionEventOption;
 }
 
 const modelValue = defineModel<string>({
@@ -12,6 +19,13 @@ const modelValue = defineModel<string>({
 });
 
 const { t } = useI18n();
+
+function isRetentionEventOption(value: unknown): value is RetentionEventOption {
+  return (
+    typeof value === "string" &&
+    (RETENTION_EVENT_VALUES as readonly string[]).includes(value)
+  );
+}
 
 function parsePolicy(raw: string): OverPolicyValue {
   try {
@@ -22,11 +36,9 @@ function parsePolicy(raw: string): OverPolicyValue {
       const rawGrace = Number(parsed.graceDays);
       const graceDays =
         Number.isFinite(rawGrace) && rawGrace >= 0 ? Math.floor(rawGrace) : 0;
-      const retentionEvent =
-        typeof parsed.retentionEvent === "string" &&
-        parsed.retentionEvent.trim()
-          ? parsed.retentionEvent.trim()
-          : undefined;
+      const retentionEvent = isRetentionEventOption(parsed.retentionEvent)
+        ? parsed.retentionEvent
+        : undefined;
       return { mode, graceDays, retentionEvent };
     }
   } catch {
@@ -48,14 +60,28 @@ const modeOptions = computed(() => [
   },
 ]);
 
+const retentionEventOptions = computed(() => [
+  {
+    value: NONE_EVENT_VALUE,
+    label: t("admin.quotaOverPolicy.retentionEventNone"),
+  },
+  {
+    value: "quota.retention_due" as const,
+    label: `${t("admin.enums.webhookEvents.quotaRetentionDue")} (quota.retention_due)`,
+  },
+  {
+    value: "quota.over_limit" as const,
+    label: `${t("admin.enums.webhookEvents.quotaOverLimit")} (quota.over_limit)`,
+  },
+]);
+
 function commit(next: OverPolicyValue) {
   const payload: OverPolicyValue = {
     mode: next.mode,
     graceDays: Math.max(0, Math.min(3650, Math.floor(next.graceDays || 0))),
   };
-  const trimmedEvent = next.retentionEvent?.trim();
-  if (trimmedEvent) {
-    payload.retentionEvent = trimmedEvent;
+  if (next.retentionEvent) {
+    payload.retentionEvent = next.retentionEvent;
   }
   modelValue.value = JSON.stringify(payload, null, 2);
 }
@@ -72,10 +98,10 @@ function updateGraceDays(value: number | string | null | undefined) {
   commit({ ...policy.value, graceDays });
 }
 
-function updateRetentionEvent(value: string | number | null | undefined) {
+function updateRetentionEvent(value: string) {
   commit({
     ...policy.value,
-    retentionEvent: value != null ? String(value) : undefined,
+    retentionEvent: isRetentionEventOption(value) ? value : undefined,
   });
 }
 </script>
@@ -103,14 +129,11 @@ function updateRetentionEvent(value: string | number | null | undefined) {
       </UFormField>
     </div>
 
-    <UFormField
-      :label="t('admin.quotaOverPolicy.retentionEvent')"
-      :hint="t('admin.quotaOverPolicy.retentionEventHint')"
-    >
-      <UInput
-        :model-value="policy.retentionEvent ?? ''"
-        placeholder="quota.retention_due"
-        class="w-full font-mono text-xs"
+    <UFormField :label="t('admin.quotaOverPolicy.retentionEvent')">
+      <USelect
+        :model-value="policy.retentionEvent ?? NONE_EVENT_VALUE"
+        :items="retentionEventOptions"
+        class="w-full"
         @update:model-value="updateRetentionEvent"
       />
     </UFormField>

@@ -961,7 +961,7 @@
       "mode": "Режим при превышении",
       "graceDays": "Грейс-период (дней)",
       "retentionEvent": "Событие после грейса (опционально)",
-      "retentionEventHint": "Например: quota.retention_due",
+      "retentionEventNone": "Не отправлять",
       "modes": {
         "deny": "Запретить (deny)",
         "read_only": "Только чтение (read_only)"
