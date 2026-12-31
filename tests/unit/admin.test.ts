@@ -258,6 +258,7 @@ test("supports limitPolicy update, entitlementKey CRUD, and resolveTask actions"
 
 test("clears defaultModelId when unassigning or disabling an AI model and blocks identity change when assigned", async () => {
   const clearedDefaults: unknown[] = [];
+  let usageEventCount = 0;
   const modelId = "019a85e0-5555-7555-8555-555555555555";
   const productId = "019a85e0-1111-7111-8111-111111111111";
   const tx = {
@@ -282,6 +283,8 @@ test("clears defaultModelId when unassigning or disabling an AI model and blocks
         return { count: 1 };
       },
     },
+    creditHold: { count: async () => 0 },
+    usageEvent: { count: async () => usageEventCount },
     adminAuditLog: { create: async () => ({}) },
   };
   const controller = new AdminController(
@@ -325,6 +328,17 @@ test("clears defaultModelId when unassigning or disabling an AI model and blocks
     where: { productId, defaultModelId: modelId },
     data: { defaultModelId: null },
   });
+
+  // Unassigning a model with usage history is blocked
+  usageEventCount = 1;
+  await expect(
+    controller.change("Bearer staff", {
+      action: "delete",
+      target: "productAiModel",
+      productId,
+      modelId,
+    }),
+  ).rejects.toMatchObject({ response: { code: "PRODUCT_MODEL_IN_USE" } });
 });
 
 test("webhookEndpoint validates URL, deduplicates events, stores keyHint, blocks delete with deliveries, and rotates secret", async () => {

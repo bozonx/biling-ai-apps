@@ -50,6 +50,7 @@ const errorKeys = defineLocaleKeys({
   PRICING_SYNC_SERVICE_UNAVAILABLE: "errors.PRICING_SYNC_SERVICE_UNAVAILABLE",
   MODEL_IN_USE: "errors.MODEL_IN_USE",
   MODEL_NOT_FOUND: "errors.MODEL_NOT_FOUND",
+  PRODUCT_MODEL_IN_USE: "errors.PRODUCT_MODEL_IN_USE",
 });
 
 /** Normalizes any thrown value into an ApiError with a stable code. */

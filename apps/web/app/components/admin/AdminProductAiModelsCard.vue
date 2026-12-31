@@ -857,14 +857,23 @@ async function confirmDeleteMarkup() {
                   :aria-label="t('common.edit')"
                   @click="openEditModelModal(row.productModel)"
                 />
-                <UButton
-                  color="error"
-                  variant="ghost"
-                  size="xs"
-                  icon="i-lucide-trash-2"
-                  :aria-label="t('common.delete')"
-                  @click="openDeleteModelConfirm(row.productModel)"
-                />
+                <UTooltip
+                  :text="
+                    row.requests > 0
+                      ? t('admin.productDetail.aiEconomy.deleteDisabledHint')
+                      : t('common.delete')
+                  "
+                >
+                  <UButton
+                    color="error"
+                    variant="ghost"
+                    size="xs"
+                    icon="i-lucide-trash-2"
+                    :disabled="row.requests > 0"
+                    :aria-label="t('common.delete')"
+                    @click="openDeleteModelConfirm(row.productModel)"
+                  />
+                </UTooltip>
               </div>
             </td>
           </tr>

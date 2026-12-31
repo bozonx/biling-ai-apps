@@ -3128,6 +3128,23 @@ export class AdminController {
             if (!input.productId || !input.modelId) {
               throw new BadRequestException({ code: "INVALID_REQUEST" });
             }
+            const [holdCount, usageEventCount] = await Promise.all([
+              tx.creditHold.count({
+                where: {
+                  productId: input.productId,
+                  modelId: input.modelId,
+                },
+              }),
+              tx.usageEvent.count({
+                where: {
+                  productId: input.productId,
+                  modelId: input.modelId,
+                },
+              }),
+            ]);
+            if (holdCount > 0 || usageEventCount > 0) {
+              throw new ConflictException({ code: "PRODUCT_MODEL_IN_USE" });
+            }
             await tx.productFeature.updateMany({
               where: {
                 productId: input.productId,

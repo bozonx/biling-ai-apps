@@ -335,6 +335,7 @@
     "PLAN_PUBLISHED_IMMUTABLE_FIELDS": "Plan kind and products cannot be changed after a version is published.",
     "MODEL_IN_USE": "This model cannot be deleted because it has linked prices, products, features, or usage history. Set its status to Deprecated or Disabled instead.",
     "MODEL_NOT_FOUND": "AI model not found.",
+    "PRODUCT_MODEL_IN_USE": "This model cannot be removed from the product because it already has usage history. Disable it in access settings instead.",
     "pageNotFound": "Page not found",
     "pageNotFoundDescription": "The link may be outdated or the address mistyped."
   },
@@ -1226,6 +1227,7 @@
         "noMarkup": "No markup configured",
         "markupVersions": "Versions ({count})",
         "unassigned": "Unassigned",
+        "deleteDisabledHint": "Models with usage history cannot be removed. Disable it in access settings instead.",
         "emptyRoutes": "No AI models assigned to this product yet.",
         "allModelsAssigned": "All available catalog models are already assigned",
         "noPublishedPrice": "No price",
