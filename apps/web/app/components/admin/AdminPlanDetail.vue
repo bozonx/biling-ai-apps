@@ -758,8 +758,33 @@ async function onToggleOfferActive(offer: Record<string, any>) {
   });
 }
 
-async function onDeleteOffer(offerId: string) {
-  await admin.deleteEntity("offer", offerId);
+const pendingDeleteOffer = ref<{ id: string; code: string } | null>(null);
+const isDeleteOfferConfirmOpen = computed({
+  get: () => Boolean(pendingDeleteOffer.value),
+  set: (v) => {
+    if (!v) pendingDeleteOffer.value = null;
+  },
+});
+const isDeletingOffer = ref(false);
+
+function openDeleteOfferConfirm(offer: Record<string, any>) {
+  pendingDeleteOffer.value = {
+    id: String(offer.id),
+    code: String(offer.code ?? offer.id),
+  };
+}
+
+async function confirmDeleteOffer() {
+  if (!pendingDeleteOffer.value) return;
+  isDeletingOffer.value = true;
+  try {
+    const ok = await admin.deleteEntity("offer", pendingDeleteOffer.value.id);
+    if (ok) {
+      pendingDeleteOffer.value = null;
+    }
+  } finally {
+    isDeletingOffer.value = false;
+  }
 }
 
 function openCreateVersionModal() {
@@ -861,20 +886,68 @@ async function onEndVersionSubmit() {
   }
 }
 
-async function onPublishVersion(versionId: string) {
+const pendingPublishVersion = ref<{ id: string; version: number } | null>(null);
+const isPublishVersionConfirmOpen = computed({
+  get: () => Boolean(pendingPublishVersion.value),
+  set: (v) => {
+    if (!v) pendingPublishVersion.value = null;
+  },
+});
+
+function openPublishVersionConfirm(pv: Record<string, any>) {
+  pendingPublishVersion.value = {
+    id: String(pv.id),
+    version: Number(pv.version) || 1,
+  };
+}
+
+async function confirmPublishVersion() {
+  if (!pendingPublishVersion.value) return;
+  const versionId = pendingPublishVersion.value.id;
   isPublishingId.value = versionId;
   try {
-    await admin.executeAction("publish", ["target", "id"], {
+    const ok = await admin.executeAction("publish", ["target", "id"], {
       target: "version",
       id: versionId,
     });
+    if (ok) {
+      pendingPublishVersion.value = null;
+    }
   } finally {
     isPublishingId.value = null;
   }
 }
 
-async function onDeleteVersion(versionId: string) {
-  await admin.deleteEntity("version", versionId);
+const pendingDeleteVersion = ref<{ id: string; version: number } | null>(null);
+const isDeleteVersionConfirmOpen = computed({
+  get: () => Boolean(pendingDeleteVersion.value),
+  set: (v) => {
+    if (!v) pendingDeleteVersion.value = null;
+  },
+});
+const isDeletingVersion = ref(false);
+
+function openDeleteVersionConfirm(pv: Record<string, any>) {
+  pendingDeleteVersion.value = {
+    id: String(pv.id),
+    version: Number(pv.version) || 1,
+  };
+}
+
+async function confirmDeleteVersion() {
+  if (!pendingDeleteVersion.value) return;
+  isDeletingVersion.value = true;
+  try {
+    const ok = await admin.deleteEntity(
+      "version",
+      pendingDeleteVersion.value.id,
+    );
+    if (ok) {
+      pendingDeleteVersion.value = null;
+    }
+  } finally {
+    isDeletingVersion.value = false;
+  }
 }
 
 async function confirmDelete() {
@@ -1659,7 +1732,7 @@ async function confirmDelete() {
                       size="xs"
                       icon="i-lucide-check-circle"
                       :loading="isPublishingId === pv.id"
-                      @click="onPublishVersion(pv.id)"
+                      @click="openPublishVersionConfirm(pv)"
                     >
                       {{ t("admin.routes.publishNow") }}
                     </UButton>
@@ -1678,7 +1751,7 @@ async function confirmDelete() {
                       variant="ghost"
                       size="xs"
                       icon="i-lucide-trash-2"
-                      @click="onDeleteVersion(pv.id)"
+                      @click="openDeleteVersionConfirm(pv)"
                     />
                     <UButton
                       v-if="pv.publishedAt"
@@ -1893,7 +1966,7 @@ async function confirmDelete() {
                         variant="ghost"
                         size="xs"
                         icon="i-lucide-trash-2"
-                        @click="onDeleteOffer(offer.id)"
+                        @click="openDeleteOfferConfirm(offer)"
                       />
                     </UTooltip>
                   </div>
@@ -2462,10 +2535,55 @@ async function confirmDelete() {
         v-model:open="isDeleteConfirmOpen"
         :title="t('admin.planDetail.deleteTitle')"
         :description="t('admin.planDetail.deleteConfirm', { name: plan.name })"
-        :confirm-label="t('common.delete')"
-        confirm-color="error"
+        :confirm-text="t('common.delete')"
+        color="error"
         :loading="isDeleting"
         @confirm="confirmDelete"
+      />
+
+      <!-- Delete Offer Confirmation Modal -->
+      <AppConfirmModal
+        v-model:open="isDeleteOfferConfirmOpen"
+        :title="t('admin.planDetail.deleteOfferTitle')"
+        :description="
+          t('admin.planDetail.deleteOfferConfirm', {
+            code: pendingDeleteOffer?.code ?? '',
+          })
+        "
+        :confirm-text="t('common.delete')"
+        color="error"
+        :loading="isDeletingOffer"
+        @confirm="confirmDeleteOffer"
+      />
+
+      <!-- Delete Version Confirmation Modal -->
+      <AppConfirmModal
+        v-model:open="isDeleteVersionConfirmOpen"
+        :title="t('admin.planDetail.deleteVersionTitle')"
+        :description="
+          t('admin.planDetail.deleteVersionConfirm', {
+            version: pendingDeleteVersion?.version ?? '',
+          })
+        "
+        :confirm-text="t('common.delete')"
+        color="error"
+        :loading="isDeletingVersion"
+        @confirm="confirmDeleteVersion"
+      />
+
+      <!-- Publish Version Confirmation Modal -->
+      <AppConfirmModal
+        v-model:open="isPublishVersionConfirmOpen"
+        :title="t('admin.planDetail.publishVersionTitle')"
+        :description="
+          t('admin.planDetail.publishVersionConfirm', {
+            version: pendingPublishVersion?.version ?? '',
+          })
+        "
+        :confirm-text="t('admin.routes.publishNow')"
+        color="primary"
+        :loading="isPublishingId === pendingPublishVersion?.id"
+        @confirm="confirmPublishVersion"
       />
     </div>
   </div>

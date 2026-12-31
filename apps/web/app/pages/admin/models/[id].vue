@@ -218,23 +218,86 @@ async function onPublishPrice(versionId: string, effectiveFrom: string) {
   }
 }
 
-async function onRemoveProduct(productId: string) {
-  if (!aiModel.value?.id) return;
-  await admin.deleteEntity("productAiModel", undefined, {
-    productId,
-    modelId: aiModel.value.id,
-  });
+// Confirmations for destructive actions
+const pendingRemoveProduct = ref<{ productId: string; name: string } | null>(
+  null,
+);
+const isRemoveProductConfirmOpen = computed({
+  get: () => Boolean(pendingRemoveProduct.value),
+  set: (v) => {
+    if (!v) pendingRemoveProduct.value = null;
+  },
+});
+const isRemovingProduct = ref(false);
+
+const pendingDeletePriceVersion = ref<{ id: string; version: number } | null>(
+  null,
+);
+const isDeletePriceConfirmOpen = computed({
+  get: () => Boolean(pendingDeletePriceVersion.value),
+  set: (v) => {
+    if (!v) pendingDeletePriceVersion.value = null;
+  },
+});
+const isDeletingPrice = ref(false);
+
+const isDeleteModelConfirmOpen = ref(false);
+const isDeletingModel = ref(false);
+
+function openRemoveProductConfirm(ap: { productId: string; name: string }) {
+  pendingRemoveProduct.value = ap;
 }
 
-async function onDeletePriceVersion(versionId: string) {
-  await admin.deleteEntity("modelPrice", versionId);
+async function confirmRemoveProduct() {
+  if (!aiModel.value?.id || !pendingRemoveProduct.value) return;
+  isRemovingProduct.value = true;
+  try {
+    const ok = await admin.deleteEntity("productAiModel", undefined, {
+      productId: pendingRemoveProduct.value.productId,
+      modelId: aiModel.value.id,
+    });
+    if (ok) {
+      pendingRemoveProduct.value = null;
+    }
+  } finally {
+    isRemovingProduct.value = false;
+  }
 }
 
-async function onDeleteModel() {
+function openDeletePriceConfirm(pv: Record<string, any>) {
+  pendingDeletePriceVersion.value = {
+    id: String(pv.id),
+    version: Number(pv.version) || 1,
+  };
+}
+
+async function confirmDeletePriceVersion() {
+  if (!pendingDeletePriceVersion.value) return;
+  isDeletingPrice.value = true;
+  try {
+    const ok = await admin.deleteEntity(
+      "modelPrice",
+      pendingDeletePriceVersion.value.id,
+    );
+    if (ok) {
+      pendingDeletePriceVersion.value = null;
+    }
+  } finally {
+    isDeletingPrice.value = false;
+  }
+}
+
+async function confirmDeleteModel() {
   if (!aiModel.value?.id) return;
-  const ok = await admin.deleteEntity("aiModel", aiModel.value.id);
-  if (ok) {
-    void router.push("/admin/models");
+  isDeletingModel.value = true;
+  try {
+    const ok = await admin.deleteEntity("aiModel", aiModel.value.id);
+    if (ok) {
+      isDeleteModelConfirmOpen.value = false;
+      void router.push("/admin/models");
+    }
+  } finally {
+    isDeletingModel.value = false;
   }
 }
 </script>
@@ -447,7 +510,7 @@ async function onDeleteModel() {
               size="sm"
               icon="i-lucide-trash-2"
               :title="t('common.delete')"
-              @click="onDeleteModel"
+              @click="isDeleteModelConfirmOpen = true"
             />
           </div>
         </div>
@@ -746,7 +809,7 @@ async function onDeleteModel() {
                       variant="ghost"
                       size="xs"
                       icon="i-lucide-trash-2"
-                      @click="onDeletePriceVersion(pv.id)"
+                      @click="openDeletePriceConfirm(pv)"
                     />
                     <UButton
                       v-if="pv.publishedAt"
@@ -889,7 +952,7 @@ async function onDeleteModel() {
                       size="xs"
                       icon="i-lucide-trash-2"
                       :title="t('admin.routes.removeProduct')"
-                      @click="onRemoveProduct(ap.productId)"
+                      @click="openRemoveProductConfirm(ap)"
                     />
                   </div>
                 </td>
@@ -1136,6 +1199,51 @@ async function onDeleteModel() {
         :model-id="aiModel.id"
         :edit-product="editingProduct"
         @success="admin.load()"
+      />
+
+      <!-- Delete AI Model Confirmation -->
+      <AppConfirmModal
+        v-model:open="isDeleteModelConfirmOpen"
+        :title="t('admin.routes.deleteModelTitle')"
+        :description="
+          t('admin.routes.deleteModelConfirm', {
+            model: `${aiModel.provider} / ${aiModel.model}`,
+          })
+        "
+        :confirm-text="t('common.delete')"
+        color="error"
+        :loading="isDeletingModel"
+        @confirm="confirmDeleteModel"
+      />
+
+      <!-- Delete Price Version Confirmation -->
+      <AppConfirmModal
+        v-model:open="isDeletePriceConfirmOpen"
+        :title="t('admin.routes.deletePriceVersionTitle')"
+        :description="
+          t('admin.routes.deletePriceVersionConfirm', {
+            version: pendingDeletePriceVersion?.version ?? '',
+          })
+        "
+        :confirm-text="t('common.delete')"
+        color="error"
+        :loading="isDeletingPrice"
+        @confirm="confirmDeletePriceVersion"
+      />
+
+      <!-- Remove Product Confirmation -->
+      <AppConfirmModal
+        v-model:open="isRemoveProductConfirmOpen"
+        :title="t('admin.routes.removeProductTitle')"
+        :description="
+          t('admin.routes.removeProductConfirm', {
+            name: pendingRemoveProduct?.name ?? '',
+          })
+        "
+        :confirm-text="t('common.delete')"
+        color="error"
+        :loading="isRemovingProduct"
+        @confirm="confirmRemoveProduct"
       />
     </div>
   </div>

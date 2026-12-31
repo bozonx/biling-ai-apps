@@ -25,6 +25,7 @@ useHead({
       :default-values="{ productId: product.id }"
       :locked-fields="['productId']"
       :scope="productModalScope"
+      row-click-edit
     />
   </div>
 </template>

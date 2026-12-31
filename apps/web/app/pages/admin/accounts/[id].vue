@@ -167,9 +167,29 @@ async function submitPlanGrant() {
   }
 }
 
-async function revokeGrant(grantId: string) {
-  await admin.revokePlanGrant(accountId.value, grantId);
-  await loadAccount();
+const pendingRevokeGrantId = ref<string | null>(null);
+const isRevokeGrantConfirmOpen = computed({
+  get: () => Boolean(pendingRevokeGrantId.value),
+  set: (v) => {
+    if (!v) pendingRevokeGrantId.value = null;
+  },
+});
+const isRevokingGrant = ref(false);
+
+function revokeGrant(grantId: string) {
+  pendingRevokeGrantId.value = grantId;
+}
+
+async function confirmRevokeGrant() {
+  if (!pendingRevokeGrantId.value) return;
+  isRevokingGrant.value = true;
+  try {
+    await admin.revokePlanGrant(accountId.value, pendingRevokeGrantId.value);
+    pendingRevokeGrantId.value = null;
+    await loadAccount();
+  } finally {
+    isRevokingGrant.value = false;
+  }
 }
 
 function parseOverrideValue(raw: string): boolean | number | string {
@@ -204,9 +224,32 @@ async function submitEntitlementOverride() {
   }
 }
 
-async function revokeOverride(overrideId: string) {
-  await admin.revokeEntitlementOverride(accountId.value, overrideId);
-  await loadAccount();
+const pendingRevokeOverrideId = ref<string | null>(null);
+const isRevokeOverrideConfirmOpen = computed({
+  get: () => Boolean(pendingRevokeOverrideId.value),
+  set: (v) => {
+    if (!v) pendingRevokeOverrideId.value = null;
+  },
+});
+const isRevokingOverride = ref(false);
+
+function revokeOverride(overrideId: string) {
+  pendingRevokeOverrideId.value = overrideId;
+}
+
+async function confirmRevokeOverride() {
+  if (!pendingRevokeOverrideId.value) return;
+  isRevokingOverride.value = true;
+  try {
+    await admin.revokeEntitlementOverride(
+      accountId.value,
+      pendingRevokeOverrideId.value,
+    );
+    pendingRevokeOverrideId.value = null;
+    await loadAccount();
+  } finally {
+    isRevokingOverride.value = false;
+  }
 }
 </script>
 
@@ -835,10 +878,30 @@ async function revokeOverride(overrideId: string) {
         v-model:open="isDeleteConfirmOpen"
         :title="t('admin.accounts.anonymizeTitle')"
         :description="t('admin.accounts.anonymizeDescription')"
-        :confirm-label="t('admin.accounts.anonymize')"
-        confirm-color="error"
+        :confirm-text="t('admin.accounts.anonymize')"
+        color="error"
         :loading="deleteBusy"
         @confirm="confirmDelete"
+      />
+
+      <AppConfirmModal
+        v-model:open="isRevokeGrantConfirmOpen"
+        :title="t('admin.accounts.revokeGrantTitle')"
+        :description="t('admin.accounts.revokeGrantConfirm')"
+        :confirm-text="t('admin.accounts.revoke')"
+        color="error"
+        :loading="isRevokingGrant"
+        @confirm="confirmRevokeGrant"
+      />
+
+      <AppConfirmModal
+        v-model:open="isRevokeOverrideConfirmOpen"
+        :title="t('admin.accounts.revokeOverrideTitle')"
+        :description="t('admin.accounts.revokeOverrideConfirm')"
+        :confirm-text="t('admin.accounts.revoke')"
+        color="error"
+        :loading="isRevokingOverride"
+        @confirm="confirmRevokeOverride"
       />
     </div>
   </div>

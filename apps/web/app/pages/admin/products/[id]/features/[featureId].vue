@@ -57,10 +57,10 @@ function hasJsonContent(value: unknown): boolean {
   );
 }
 
-const backToProduct = computed(() =>
+const backToFeatures = computed(() =>
   product.value?.id
-    ? `/admin/products/${product.value.id}`
-    : `/admin/products/${productId.value}`,
+    ? `/admin/products/${product.value.id}/features`
+    : `/admin/products/${productId.value}/features`,
 );
 
 const featureSwitchItems = computed(() =>
@@ -144,7 +144,7 @@ async function confirmDelete() {
     const ok = await admin.deleteEntity("feature", feature.value.id);
     if (ok) {
       isDeleteConfirmOpen.value = false;
-      await router.push(backToProduct.value);
+      await router.push(backToFeatures.value);
     }
   } finally {
     isDeleting.value = false;
@@ -156,8 +156,8 @@ async function confirmDelete() {
   <div class="space-y-6">
     <!-- Breadcrumbs -->
     <AppBreadcrumb
-      :back-to="backToProduct"
-      :back-label="product?.name ?? t('admin.featureDetail.backToProduct')"
+      :back-to="backToFeatures"
+      :back-label="t('admin.featureDetail.backToProduct')"
       :current-label="feature?.key ?? featureId"
       :current-value="feature?.id ?? featureId"
       :switch-items="featureSwitchItems"
@@ -174,7 +174,7 @@ async function confirmDelete() {
       >
         <template #actions>
           <UButton
-            :to="backToProduct"
+            :to="backToFeatures"
             color="primary"
             icon="i-lucide-arrow-left"
           >

@@ -24,6 +24,7 @@ const props = withDefaults(
     canEdit?: boolean;
     canDelete?: boolean;
     rowClickable?: boolean;
+    rowClickEdit?: boolean;
   }>(),
   {
     rows: undefined,
@@ -38,6 +39,7 @@ const props = withDefaults(
     canEdit: undefined,
     canDelete: undefined,
     rowClickable: false,
+    rowClickEdit: false,
   },
 );
 
@@ -183,8 +185,7 @@ const hasBuiltInLifecycleActions = computed(() =>
 
 const hasRowActions = computed(
   () =>
-    hasEdit.value ||
-    hasDelete.value ||
+    (!props.rowClickEdit && (hasEdit.value || hasDelete.value)) ||
     hasBuiltInLifecycleActions.value ||
     Boolean(slots["row-actions"]),
 );
@@ -465,12 +466,30 @@ function getDetailLink(row: unknown): string | null {
   return null;
 }
 
-function handleRowClick(row: unknown) {
-  if (!props.rowClickable) return;
-  const link = getDetailLink(row);
-  if (link) {
-    navigateTo(link);
+function isRowInteractive(row: unknown): boolean {
+  if (props.rowClickable && Boolean(getDetailLink(row))) return true;
+  if (props.rowClickEdit && hasEdit.value && !isImmutablePublishedRow(row)) {
+    return true;
   }
+  return false;
+}
+
+function handleRowClick(row: unknown) {
+  if (props.rowClickable) {
+    const link = getDetailLink(row);
+    if (link) {
+      navigateTo(link);
+      return;
+    }
+  }
+  if (props.rowClickEdit && hasEdit.value && !isImmutablePublishedRow(row)) {
+    openEditModal(row);
+  }
+}
+
+function onDeleteFromEditModal() {
+  if (!selectedRow.value) return;
+  openDeleteConfirm(selectedRow.value);
 }
 
 function openEditModal(row: unknown) {
@@ -501,6 +520,7 @@ async function confirmDelete() {
 
   if (success) {
     isDeleteConfirmOpen.value = false;
+    isEntityModalOpen.value = false;
     rowToDelete.value = null;
   }
 }
@@ -570,10 +590,16 @@ async function confirmDelete() {
             :key="idx"
             :class="[
               'hover:bg-muted/20 transition-colors',
-              rowClickable && getDetailLink(row) ? 'cursor-pointer' : '',
+              isRowInteractive(row) ? 'cursor-pointer' : '',
             ]"
-            :tabindex="rowClickable && getDetailLink(row) ? 0 : undefined"
-            :role="rowClickable && getDetailLink(row) ? 'link' : undefined"
+            :tabindex="isRowInteractive(row) ? 0 : undefined"
+            :role="
+              rowClickable && getDetailLink(row)
+                ? 'link'
+                : isRowInteractive(row)
+                  ? 'button'
+                  : undefined
+            "
             @click="handleRowClick(row)"
             @keydown.enter="handleRowClick(row)"
           >
@@ -1064,7 +1090,9 @@ async function confirmDelete() {
                   :title="t('common.moreInfo')"
                 />
                 <UButton
-                  v-if="hasEdit && !isImmutablePublishedRow(row)"
+                  v-if="
+                    !rowClickEdit && hasEdit && !isImmutablePublishedRow(row)
+                  "
                   color="neutral"
                   variant="ghost"
                   size="xs"
@@ -1073,7 +1101,9 @@ async function confirmDelete() {
                   @click="openEditModal(row)"
                 />
                 <UButton
-                  v-if="hasDelete && !isImmutablePublishedRow(row)"
+                  v-if="
+                    !rowClickEdit && hasDelete && !isImmutablePublishedRow(row)
+                  "
                   color="error"
                   variant="ghost"
                   size="xs"
@@ -1098,6 +1128,10 @@ async function confirmDelete() {
     :initial-data="selectedRow"
     :locked-fields="lockedFields"
     :scope="scope"
+    :can-delete="
+      rowClickEdit && hasDelete && !isImmutablePublishedRow(selectedRow)
+    "
+    @delete="onDeleteFromEditModal"
   />
 
   <!-- Delete Confirmation Modal -->

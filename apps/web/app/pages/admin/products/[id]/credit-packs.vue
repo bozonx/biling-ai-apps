@@ -111,6 +111,27 @@ const formBadgeRu = ref("");
 const formBadgeEn = ref("");
 const formError = ref("");
 const isSaving = ref(false);
+const initialFormSnapshot = ref("");
+
+function currentFormSnapshot(): string {
+  return JSON.stringify({
+    code: formCode.value,
+    credits: formCredits.value,
+    validityDays: formValidityDays.value,
+    visibility: formVisibility.value,
+    titleRu: formTitleRu.value,
+    titleEn: formTitleEn.value,
+    descRu: formDescRu.value,
+    descEn: formDescEn.value,
+    badgeRu: formBadgeRu.value,
+    badgeEn: formBadgeEn.value,
+  });
+}
+
+const isDirty = computed(
+  () =>
+    isModalOpen.value && currentFormSnapshot() !== initialFormSnapshot.value,
+);
 
 function openCreateModal() {
   editingPack.value = null;
@@ -126,6 +147,7 @@ function openCreateModal() {
   formBadgeRu.value = "";
   formBadgeEn.value = "";
   formError.value = "";
+  initialFormSnapshot.value = currentFormSnapshot();
   isModalOpen.value = true;
 }
 
@@ -149,6 +171,7 @@ function openEditModal(pack: CreditPackRow) {
   formBadgeRu.value = badgeMap.ru ?? "";
   formBadgeEn.value = badgeMap["en-US"] ?? "";
   formError.value = "";
+  initialFormSnapshot.value = currentFormSnapshot();
   isModalOpen.value = true;
 }
 
@@ -285,7 +308,9 @@ async function confirmDelete() {
     const ok = await admin.deleteEntity("creditPack", deletingPack.value.id);
     if (ok) {
       isDeleteModalOpen.value = false;
+      isModalOpen.value = false;
       deletingPack.value = null;
+      editingPack.value = null;
     }
   } finally {
     isDeleting.value = false;
@@ -349,14 +374,17 @@ async function confirmDelete() {
               <th class="px-4 py-3 font-medium">
                 {{ t("admin.fields.visibility") }}
               </th>
-              <th class="px-4 py-3 text-right font-medium" />
             </tr>
           </thead>
           <tbody class="divide-y divide-default">
             <tr
               v-for="pack in packs"
               :key="pack.id"
-              class="hover:bg-elevated/30"
+              tabindex="0"
+              role="button"
+              class="cursor-pointer transition-colors hover:bg-elevated/40"
+              @click="openEditModal(pack)"
+              @keydown.enter="openEditModal(pack)"
             >
               <td class="px-4 py-3 font-mono text-xs text-highlighted">
                 {{ pack.code }}
@@ -404,26 +432,6 @@ async function confirmDelete() {
                   {{ visibilityLabel(pack.visibility) }}
                 </UBadge>
               </td>
-              <td class="px-4 py-3 text-right">
-                <div class="inline-flex items-center gap-1">
-                  <UButton
-                    color="neutral"
-                    variant="ghost"
-                    size="xs"
-                    icon="i-lucide-pencil"
-                    :aria-label="t('common.edit')"
-                    @click="openEditModal(pack)"
-                  />
-                  <UButton
-                    color="error"
-                    variant="ghost"
-                    size="xs"
-                    icon="i-lucide-trash-2"
-                    :aria-label="t('common.delete')"
-                    @click="openDeleteModal(pack)"
-                  />
-                </div>
-              </td>
             </tr>
           </tbody>
         </table>
@@ -433,6 +441,7 @@ async function confirmDelete() {
     <!-- Create / Edit Modal -->
     <UModal
       v-model:open="isModalOpen"
+      :dismissible="!isDirty"
       :title="
         editingPack
           ? t('admin.productDetail.creditPacks.editTitle', {
@@ -570,13 +579,31 @@ async function confirmDelete() {
       </template>
 
       <template #footer>
-        <div class="flex w-full justify-end gap-2">
-          <UButton color="neutral" variant="ghost" @click="isModalOpen = false">
-            {{ t("common.cancel") }}
+        <div
+          class="flex w-full items-center gap-2"
+          :class="editingPack ? 'justify-between' : 'justify-end'"
+        >
+          <UButton
+            v-if="editingPack"
+            color="error"
+            variant="ghost"
+            icon="i-lucide-trash-2"
+            @click="openDeleteModal(editingPack)"
+          >
+            {{ t("common.delete") }}
           </UButton>
-          <UButton type="submit" form="credit-pack-form" :loading="isSaving">
-            {{ t("common.save") }}
-          </UButton>
+          <div class="flex items-center gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              @click="isModalOpen = false"
+            >
+              {{ t("common.cancel") }}
+            </UButton>
+            <UButton type="submit" form="credit-pack-form" :loading="isSaving">
+              {{ t("common.save") }}
+            </UButton>
+          </div>
         </div>
       </template>
     </UModal>

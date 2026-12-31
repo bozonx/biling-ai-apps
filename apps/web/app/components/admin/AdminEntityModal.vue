@@ -18,6 +18,7 @@ const props = withDefaults(
     disabledFields?: string[];
     disabledFieldHint?: string;
     scope?: AdminFieldScope;
+    canDelete?: boolean;
   }>(),
   {
     mode: "create",
@@ -26,11 +27,13 @@ const props = withDefaults(
     disabledFields: () => [],
     disabledFieldHint: undefined,
     scope: undefined,
+    canDelete: false,
   },
 );
 
 const emit = defineEmits<{
   (e: "success"): void;
+  (e: "delete"): void;
 }>();
 
 const isOpen = defineModel<boolean>("open", { default: false });
@@ -41,6 +44,14 @@ const admin = useAdminStore();
 const createdSecret = ref("");
 const formError = ref("");
 const values = reactive<Record<string, any>>({});
+const initialSnapshot = ref("");
+
+const isDirty = computed(
+  () =>
+    isOpen.value &&
+    !createdSecret.value &&
+    JSON.stringify(values) !== initialSnapshot.value,
+);
 
 const fields = computed(() => {
   if (props.mode === "edit") {
@@ -140,6 +151,8 @@ function initValues() {
       values[field] = config.defaultValue ?? "";
     }
   }
+
+  initialSnapshot.value = JSON.stringify(values);
 }
 
 watch(
@@ -433,6 +446,7 @@ function handleClose() {
   <AppModal
     v-model:open="isOpen"
     :title="modalTitle"
+    :prevent-close="isDirty"
     :ui="{ content: 'sm:max-w-xl' }"
   >
     <div class="space-y-4">
@@ -638,13 +652,29 @@ function handleClose() {
           </template>
         </UFormField>
 
-        <div class="flex items-center justify-end gap-3 pt-4">
-          <UButton color="neutral" variant="ghost" @click="handleClose">
-            {{ t("common.cancel") }}
+        <div
+          class="flex items-center gap-3 pt-4"
+          :class="
+            mode === 'edit' && canDelete ? 'justify-between' : 'justify-end'
+          "
+        >
+          <UButton
+            v-if="mode === 'edit' && canDelete"
+            color="error"
+            variant="ghost"
+            icon="i-lucide-trash-2"
+            @click="emit('delete')"
+          >
+            {{ t("common.delete") }}
           </UButton>
-          <UButton type="submit" color="primary" :loading="admin.busy">
-            {{ mode === "create" ? t("common.create") : t("common.save") }}
-          </UButton>
+          <div class="flex items-center gap-3">
+            <UButton color="neutral" variant="ghost" @click="handleClose">
+              {{ t("common.cancel") }}
+            </UButton>
+            <UButton type="submit" color="primary" :loading="admin.busy">
+              {{ mode === "create" ? t("common.create") : t("common.save") }}
+            </UButton>
+          </div>
         </div>
       </form>
     </div>
