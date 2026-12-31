@@ -255,7 +255,8 @@ const userMenuItems = computed(() => {
             v-else-if="current"
             class="text-xs text-muted hidden sm:inline border-l border-default pl-3 ml-1 truncate"
           >
-            {{ current.group.labelKey ? `${t(current.group.labelKey)} · ` : "" }}{{ t(current.item.labelKey) }}
+            {{ current.group.labelKey ? `${t(current.group.labelKey)} · ` : ""
+            }}{{ t(current.item.labelKey) }}
           </span>
 
           <div class="ml-auto flex items-center gap-2 sm:gap-3">
@@ -481,11 +482,7 @@ const userMenuItems = computed(() => {
               v-if="group.labelKey"
               class="flex items-center gap-2 px-2 pb-1.5 text-xs font-semibold uppercase tracking-wider text-muted"
             >
-              <UIcon
-                v-if="group.icon"
-                :name="group.icon"
-                class="size-3.5"
-              />
+              <UIcon v-if="group.icon" :name="group.icon" class="size-3.5" />
               <span>{{ t(group.labelKey) }}</span>
             </div>
 
