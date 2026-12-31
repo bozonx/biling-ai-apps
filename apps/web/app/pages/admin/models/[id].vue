@@ -501,17 +501,25 @@ async function confirmDeleteModel() {
             >
               {{ t("common.edit") }}
             </UButton>
-            <UButton
-              v-if="
-                modelPriceVersions.length === 0 && assignedProducts.length === 0
+            <UTooltip
+              :text="
+                modelPriceVersions.length > 0 || assignedProducts.length > 0
+                  ? t('admin.routes.deleteModelDisabledHint')
+                  : t('common.delete')
               "
-              color="error"
-              variant="ghost"
-              size="sm"
-              icon="i-lucide-trash-2"
-              :title="t('common.delete')"
-              @click="isDeleteModelConfirmOpen = true"
-            />
+            >
+              <UButton
+                color="error"
+                variant="ghost"
+                size="sm"
+                icon="i-lucide-trash-2"
+                :disabled="
+                  modelPriceVersions.length > 0 || assignedProducts.length > 0
+                "
+                :aria-label="t('common.delete')"
+                @click="isDeleteModelConfirmOpen = true"
+              />
+            </UTooltip>
           </div>
         </div>
       </UCard>

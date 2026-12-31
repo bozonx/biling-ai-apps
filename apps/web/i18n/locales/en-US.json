@@ -333,6 +333,8 @@
     "PROVIDER_RATE_LIMITED": "Provider rate limit reached during check.",
     "PROVIDER_UNREACHABLE": "Could not reach the provider to validate the key.",
     "PLAN_PUBLISHED_IMMUTABLE_FIELDS": "Plan kind and products cannot be changed after a version is published.",
+    "MODEL_IN_USE": "This model cannot be deleted because it has linked prices, products, features, or usage history. Set its status to Deprecated or Disabled instead.",
+    "MODEL_NOT_FOUND": "AI model not found.",
     "pageNotFound": "Page not found",
     "pageNotFoundDescription": "The link may be outdated or the address mistyped."
   },
@@ -1018,6 +1020,7 @@
       "removeProductConfirm": "Remove this model from product \"{name}\"?",
       "deleteModelTitle": "Delete AI model?",
       "deleteModelConfirm": "Are you sure you want to delete model \"{model}\"? This action cannot be undone.",
+      "deleteModelDisabledHint": "Models with linked prices or products cannot be deleted. Set its status to Deprecated or Disabled instead.",
       "deletePriceVersionTitle": "Delete price draft?",
       "deletePriceVersionConfirm": "Delete draft price version v{version}? This action cannot be undone.",
       "createPriceVersionTitle": "New cost rate version",

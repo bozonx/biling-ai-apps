@@ -3161,11 +3161,43 @@ export class AdminController {
                   where: { id: targetId },
                 });
                 break;
-              case "aiModel":
+              case "aiModel": {
+                const existingModel = await tx.aiModel.findUnique({
+                  where: { id: targetId },
+                  select: { id: true },
+                });
+                if (!existingModel) {
+                  throw new NotFoundException({ code: "MODEL_NOT_FOUND" });
+                }
+                const [
+                  priceVersionCount,
+                  productLinkCount,
+                  featureDefaultCount,
+                  holdCount,
+                  usageEventCount,
+                ] = await Promise.all([
+                  tx.modelPriceVersion.count({ where: { modelId: targetId } }),
+                  tx.productAiModel.count({ where: { modelId: targetId } }),
+                  tx.productFeature.count({
+                    where: { defaultModelId: targetId },
+                  }),
+                  tx.creditHold.count({ where: { modelId: targetId } }),
+                  tx.usageEvent.count({ where: { modelId: targetId } }),
+                ]);
+                if (
+                  priceVersionCount > 0 ||
+                  productLinkCount > 0 ||
+                  featureDefaultCount > 0 ||
+                  holdCount > 0 ||
+                  usageEventCount > 0
+                ) {
+                  throw new ConflictException({ code: "MODEL_IN_USE" });
+                }
                 result = await tx.aiModel.delete({
                   where: { id: targetId },
                 });
                 break;
+              }
               case "key": {
                 const existingKey = await tx.productApiKey.findUnique({
                   where: { id: targetId },

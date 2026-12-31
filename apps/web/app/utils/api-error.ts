@@ -48,6 +48,8 @@ const errorKeys = defineLocaleKeys({
   WEBHOOKS_SERVICE_UNAVAILABLE: "errors.WEBHOOKS_SERVICE_UNAVAILABLE",
   PRICING_SYNC_FETCH_FAILED: "errors.PRICING_SYNC_FETCH_FAILED",
   PRICING_SYNC_SERVICE_UNAVAILABLE: "errors.PRICING_SYNC_SERVICE_UNAVAILABLE",
+  MODEL_IN_USE: "errors.MODEL_IN_USE",
+  MODEL_NOT_FOUND: "errors.MODEL_NOT_FOUND",
 });
 
 /** Normalizes any thrown value into an ApiError with a stable code. */
