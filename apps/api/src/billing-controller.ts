@@ -47,6 +47,9 @@ const grantSchema = z
     accountId: z.uuid(),
     amountMilli: amount,
     creditRateVersionId: z.uuid(),
+    kind: z.enum(["compensation", "promo"]).optional(),
+    reason: z.string().trim().min(1).max(500).nullable().optional(),
+    expiresAt: z.iso.datetime().nullable().optional(),
   })
   .strict();
 const reserveSchema = z

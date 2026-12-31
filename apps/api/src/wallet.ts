@@ -370,6 +370,9 @@ export class WalletService {
       accountId: string;
       amountMilli: string;
       creditRateVersionId: string;
+      kind?: "compensation" | "promo";
+      reason?: string | null;
+      expiresAt?: string | null;
     },
   ) {
     if (!meta || typeof meta !== "object") return false;
@@ -377,7 +380,10 @@ export class WalletService {
     return (
       value.accountId === input.accountId &&
       value.amountMilli === input.amountMilli &&
-      value.creditRateVersionId === input.creditRateVersionId
+      value.creditRateVersionId === input.creditRateVersionId &&
+      (value.kind ?? "compensation") === (input.kind ?? "compensation") &&
+      (value.reason ?? null) === (input.reason ?? null) &&
+      (value.expiresAt ?? null) === (input.expiresAt ?? null)
     );
   }
 
@@ -705,6 +711,9 @@ export class WalletService {
       accountId: string;
       amountMilli: string;
       creditRateVersionId: string;
+      kind?: "compensation" | "promo";
+      reason?: string | null;
+      expiresAt?: string | null;
     },
     actorIdentityId?: string,
   ) {
@@ -750,6 +759,11 @@ export class WalletService {
       );
       if (available > 9223372036854775807n - wallet.balanceMilli)
         fail("AMOUNT_OUT_OF_RANGE");
+      const bucketKind = input.kind ?? "compensation";
+      const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
+      if (expiresAt && expiresAt.getTime() <= Date.now()) {
+        fail("INVALID_REQUEST");
+      }
       const operation = await tx.creditOperation.create({
         data: {
           accountId: input.accountId,
@@ -766,9 +780,10 @@ export class WalletService {
         data: {
           accountId: input.accountId,
           productId,
-          kind: "compensation",
+          kind: bucketKind,
           grantedMilli: amount,
           remainingMilli: available,
+          expiresAt,
           creditRateVersionId: input.creditRateVersionId,
           sourceType: "manual",
           sourceId: operation.id,
@@ -782,7 +797,7 @@ export class WalletService {
           operationId: operation.id,
           bucketId: bucket.id,
           amountMilli: amount,
-          reason: "adjustment",
+          reason: bucketKind === "promo" ? "promo" : "adjustment",
         },
       });
       if (repayment > 0n) {
@@ -806,6 +821,10 @@ export class WalletService {
           ],
         });
       }
+      const nextExpiryAt =
+        expiresAt && (!wallet.nextExpiryAt || expiresAt < wallet.nextExpiryAt)
+          ? expiresAt
+          : wallet.nextExpiryAt;
       await tx.creditWallet.update({
         where: {
           accountId_productId: { accountId: input.accountId, productId },
@@ -815,6 +834,7 @@ export class WalletService {
           debtMilli: { decrement: repayment },
           lastOperationSeq: { increment: 1 },
           version: { increment: 1 },
+          nextExpiryAt,
         },
       });
       if (actorIdentityId)
@@ -828,6 +848,9 @@ export class WalletService {
               accountId: input.accountId,
               productId,
               amountMilli: input.amountMilli,
+              kind: bucketKind,
+              reason: input.reason ?? null,
+              expiresAt: input.expiresAt ?? null,
             },
           },
         });

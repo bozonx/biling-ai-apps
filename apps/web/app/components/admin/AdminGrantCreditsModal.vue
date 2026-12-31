@@ -18,7 +18,21 @@ const admin = useAdminStore();
 const productId = ref("");
 const creditRateVersionId = ref("");
 const amountMilli = ref(10000);
+const kind = ref<"compensation" | "promo">("compensation");
+const reason = ref("");
+const expiresAt = ref("");
 const formError = ref("");
+
+const kindOptions = computed(() => [
+  {
+    label: t("admin.accounts.grantKindCompensation"),
+    value: "compensation",
+  },
+  {
+    label: t("admin.accounts.grantKindPromo"),
+    value: "promo",
+  },
+]);
 
 const isProductLocked = computed(() => Boolean(props.lockedProductId));
 
@@ -72,6 +86,9 @@ watch(
     if (open) {
       formError.value = "";
       amountMilli.value = 10000;
+      kind.value = "compensation";
+      reason.value = "";
+      expiresAt.value = "";
       if (props.lockedProductId) {
         productId.value = props.lockedProductId;
       } else if (props.initialProductId) {
@@ -106,14 +123,28 @@ async function onSubmit() {
     formError.value = t("admin.failed");
     return;
   }
+  const parsedExpiresAt = expiresAt.value
+    ? new Date(expiresAt.value).toISOString()
+    : undefined;
   const ok = await admin.executeAction(
     "credits",
-    ["productId", "accountId", "amountMilli", "creditRateVersionId"],
+    [
+      "productId",
+      "accountId",
+      "amountMilli",
+      "creditRateVersionId",
+      "kind",
+      "reason",
+      "expiresAt",
+    ],
     {
       productId: productId.value,
       accountId: props.accountId,
       amountMilli: String(amountMilli.value),
       creditRateVersionId: creditRateVersionId.value,
+      kind: kind.value,
+      reason: reason.value.trim() || undefined,
+      expiresAt: parsedExpiresAt,
     },
   );
   if (ok) {
@@ -182,6 +213,25 @@ async function onSubmit() {
 
       <UFormField :label="t('admin.fields.amountMilli')" required>
         <AppNumberInput v-model="amountMilli" :min="1" :step="1" required />
+      </UFormField>
+
+      <UFormField :label="t('admin.accounts.grantKind')" required>
+        <USelect v-model="kind" :items="kindOptions" class="w-full" />
+      </UFormField>
+
+      <UFormField :label="t('admin.accounts.reason')">
+        <UInput
+          v-model="reason"
+          :placeholder="t('admin.accounts.grantReasonPlaceholder')"
+          class="w-full"
+        />
+      </UFormField>
+
+      <UFormField
+        :label="t('admin.accounts.expiresAt')"
+        :hint="t('admin.accounts.grantExpiresAtHint')"
+      >
+        <UInput v-model="expiresAt" type="datetime-local" class="w-full" />
       </UFormField>
 
       <div class="flex justify-end gap-2 pt-2">

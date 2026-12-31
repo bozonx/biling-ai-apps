@@ -909,6 +909,9 @@ export class AdminController {
         accountId: id,
         amountMilli: amount,
         creditRateVersionId: id,
+        kind: z.enum(["compensation", "promo"]).optional(),
+        reason: z.string().trim().min(1).max(500).nullable().optional(),
+        expiresAt: z.iso.datetime().nullable().optional(),
       })
       .safeParse(body);
     if (!input.success || !key || key.length > 200)

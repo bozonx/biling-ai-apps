@@ -188,6 +188,9 @@ export class BillingClient {
       accountId: string;
       amountMilli: string;
       creditRateVersionId: string;
+      kind?: "compensation" | "promo";
+      reason?: string | null;
+      expiresAt?: string | null;
     },
     apiKey: string,
     idempotencyKey: string,
