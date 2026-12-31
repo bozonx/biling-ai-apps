@@ -374,6 +374,7 @@ async function confirmDelete() {
               <th class="px-4 py-3 font-medium">
                 {{ t("admin.fields.visibility") }}
               </th>
+              <th class="w-px px-4 py-3 text-right whitespace-nowrap" />
             </tr>
           </thead>
           <tbody class="divide-y divide-default">
@@ -384,13 +385,9 @@ async function confirmDelete() {
             >
               <td class="px-4 py-3 font-mono text-xs text-highlighted">
                 <div class="inline-flex items-center gap-1">
-                  <button
-                    type="button"
-                    class="font-mono text-xs font-medium text-primary hover:underline text-left cursor-pointer"
-                    @click="openEditModal(pack)"
-                  >
+                  <span class="font-mono text-xs font-medium">
                     {{ pack.code }}
-                  </button>
+                  </span>
                   <AppCopyValue :value="pack.code" icon-only />
                 </div>
               </td>
@@ -436,6 +433,16 @@ async function confirmDelete() {
                 >
                   {{ visibilityLabel(pack.visibility) }}
                 </UBadge>
+              </td>
+              <td class="px-4 py-3 text-right whitespace-nowrap">
+                <UButton
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  icon="i-lucide-pencil"
+                  :title="t('common.edit')"
+                  @click="openEditModal(pack)"
+                />
               </td>
             </tr>
           </tbody>

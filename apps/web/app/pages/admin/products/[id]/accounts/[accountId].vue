@@ -423,9 +423,7 @@ async function confirmRevokeOverride() {
               <th class="px-4 py-3">{{ t("admin.accounts.plan") }}</th>
               <th class="px-4 py-3">{{ t("admin.accounts.source") }}</th>
               <th class="px-4 py-3">{{ t("admin.fields.status") }}</th>
-              <th class="px-4 py-3 text-right">
-                {{ t("admin.actionsColumn") }}
-              </th>
+              <th class="w-px px-4 py-3 text-right" />
             </tr>
           </thead>
           <tbody class="divide-y divide-default">
@@ -494,9 +492,7 @@ async function confirmRevokeOverride() {
               <th class="px-4 py-3">{{ t("admin.fields.key") }}</th>
               <th class="px-4 py-3">{{ t("admin.accounts.value") }}</th>
               <th class="px-4 py-3">{{ t("admin.accounts.reason") }}</th>
-              <th class="px-4 py-3 text-right">
-                {{ t("admin.actionsColumn") }}
-              </th>
+              <th class="w-px px-4 py-3 text-right" />
             </tr>
           </thead>
           <tbody class="divide-y divide-default">

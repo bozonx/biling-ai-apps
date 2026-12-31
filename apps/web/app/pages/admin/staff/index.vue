@@ -224,9 +224,7 @@ function roleColor(role: string) {
               <th class="px-4 py-3 whitespace-nowrap">
                 {{ t("admin.fields.createdAt") }}
               </th>
-              <th class="px-4 py-3 text-right whitespace-nowrap">
-                {{ t("common.actions") }}
-              </th>
+              <th class="w-px px-4 py-3 text-right whitespace-nowrap" />
             </tr>
           </thead>
           <tbody class="divide-y divide-default">
@@ -281,9 +279,8 @@ function roleColor(role: string) {
                   variant="ghost"
                   size="xs"
                   icon="i-lucide-arrow-right"
-                >
-                  {{ t("common.open") }}
-                </UButton>
+                  :title="t('common.moreInfo')"
+                />
               </td>
             </tr>
           </tbody>

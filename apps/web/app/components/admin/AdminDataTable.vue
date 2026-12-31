@@ -180,34 +180,15 @@ const hasBuiltInLifecycleActions = computed(() =>
 );
 
 const COPYABLE_COLUMNS = new Set(["code", "key", "url", "prefix", "meter"]);
-const ENUM_COLUMNS = new Set([
-  "pricing",
-  "kind",
-  "visibility",
-  "type",
-  "merge",
-  "window",
-]);
 
-function isEditTriggerColumn(col: string, row: unknown): boolean {
-  return (
-    !getDetailLink(row) &&
-    hasEdit.value &&
-    !isImmutablePublishedRow(row) &&
-    effectiveColumns.value[0] === col
-  );
-}
-
-function formatTriggerLabel(col: string, row: unknown): string {
-  if (ENUM_COLUMNS.has(col)) {
-    return formatEnum((row as any)[col]);
-  }
-  return formatAdminCell(row, col);
+function canEditRow(row: unknown): boolean {
+  return !getDetailLink(row) && hasEdit.value && !isImmutablePublishedRow(row);
 }
 
 const hasRowActions = computed(
   () =>
     ["products", "plans", "aiModels", "features"].includes(props.section) ||
+    hasEdit.value ||
     hasBuiltInLifecycleActions.value ||
     Boolean(slots["row-actions"]),
 );
@@ -570,10 +551,8 @@ async function confirmDelete() {
             </th>
             <th
               v-if="hasRowActions"
-              class="px-4 py-3 text-right whitespace-nowrap"
-            >
-              {{ t("admin.actionsColumn") }}
-            </th>
+              class="w-px px-4 py-3 text-right whitespace-nowrap"
+            />
           </tr>
         </thead>
         <tbody class="divide-y divide-default">
@@ -680,27 +659,6 @@ async function confirmDelete() {
                     :display="`${String((row as any).id).slice(0, 8)}...`"
                   />
                   <span v-else class="text-muted">—</span>
-                </template>
-                <template v-else-if="isEditTriggerColumn(col, row)">
-                  <div class="inline-flex items-center gap-1">
-                    <button
-                      type="button"
-                      class="inline-flex items-center gap-1 text-left text-primary hover:underline font-medium cursor-pointer"
-                      :class="
-                        ['key', 'url', 'code', 'prefix', 'meter'].includes(col)
-                          ? 'font-mono text-xs'
-                          : 'font-sans'
-                      "
-                      @click="openEditModal(row)"
-                    >
-                      {{ formatTriggerLabel(col, row) }}
-                    </button>
-                    <AppCopyValue
-                      v-if="COPYABLE_COLUMNS.has(col) && (row as any)[col]"
-                      :value="String((row as any)[col])"
-                      icon-only
-                    />
-                  </div>
                 </template>
                 <template
                   v-else-if="
@@ -1072,6 +1030,16 @@ async function confirmDelete() {
                     @click="resolveTask(row, 'dismissed')"
                   />
                 </template>
+
+                <UButton
+                  v-if="canEditRow(row)"
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  icon="i-lucide-pencil"
+                  :title="t('common.edit')"
+                  @click="openEditModal(row)"
+                />
 
                 <UButton
                   v-if="getDetailLink(row)"

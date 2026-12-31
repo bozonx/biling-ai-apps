@@ -180,9 +180,7 @@ function isModelGatewayExecutable(m: Record<string, any>): boolean {
               <th class="px-4 py-3 whitespace-nowrap">
                 {{ t("admin.routes.colProducts") }}
               </th>
-              <th class="px-4 py-3 text-right whitespace-nowrap">
-                {{ t("admin.actionsColumn") }}
-              </th>
+              <th class="w-px px-4 py-3 text-right whitespace-nowrap" />
             </tr>
           </thead>
           <tbody class="divide-y divide-default">
