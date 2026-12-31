@@ -128,6 +128,7 @@
     "billedYearly": "{amount} billed yearly",
     "currentPlan": "Current plan",
     "active": "Active",
+    "includedByDefault": "Included by default",
     "checkoutComingSoon": "Checkout soon",
     "free": "Free",
     "priceNotSet": "Price not set",

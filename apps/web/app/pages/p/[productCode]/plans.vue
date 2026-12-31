@@ -53,6 +53,11 @@ const creditPacks = computed(() => catalog.value?.creditPacks ?? []);
 const activePlanCodes = computed(
   () => new Set(catalog.value?.activePlanCodes ?? []),
 );
+const defaultPlanCode = computed(() => catalog.value?.defaultPlanCode ?? null);
+
+function isDefaultPlan(plan: CatalogPlan): boolean {
+  return defaultPlanCode.value !== null && plan.code === defaultPlanCode.value;
+}
 
 const isProductNotFound = computed(
   () => toApiError(wallet.catalogError).code === "PRODUCT_NOT_FOUND",
@@ -286,6 +291,9 @@ function formatOfferIntervalSuffix(offer: CatalogOffer): string {
           <UCard
             v-for="plan in productPlans"
             :key="plan.id"
+            :class="
+              activePlanCodes.has(plan.code) ? 'ring-2 ring-success/60' : ''
+            "
             :ui="{ body: 'flex h-full flex-col gap-4' }"
           >
             <div class="space-y-2">
@@ -388,6 +396,14 @@ function formatOfferIntervalSuffix(offer: CatalogOffer): string {
                   }}
                 </UBadge>
               </template>
+              <div
+                v-else-if="isDefaultPlan(plan)"
+                class="flex flex-wrap items-baseline gap-1.5"
+              >
+                <span class="text-2xl font-semibold text-highlighted">
+                  {{ t("storefront.free") }}
+                </span>
+              </div>
               <div v-else class="text-sm text-muted">
                 {{ t("storefront.priceNotSet") }}
               </div>
@@ -452,12 +468,24 @@ function formatOfferIntervalSuffix(offer: CatalogOffer): string {
               <UButton
                 block
                 disabled
-                :color="activePlanCodes.has(plan.code) ? 'success' : 'primary'"
-                :variant="activePlanCodes.has(plan.code) ? 'subtle' : 'solid'"
+                :color="
+                  activePlanCodes.has(plan.code)
+                    ? 'success'
+                    : isDefaultPlan(plan)
+                      ? 'neutral'
+                      : 'primary'
+                "
+                :variant="
+                  activePlanCodes.has(plan.code) || isDefaultPlan(plan)
+                    ? 'subtle'
+                    : 'solid'
+                "
                 :label="
                   activePlanCodes.has(plan.code)
                     ? t('storefront.active')
-                    : t('storefront.checkoutComingSoon')
+                    : isDefaultPlan(plan)
+                      ? t('storefront.includedByDefault')
+                      : t('storefront.checkoutComingSoon')
                 "
               />
             </div>
@@ -509,6 +537,9 @@ function formatOfferIntervalSuffix(offer: CatalogOffer): string {
           <UCard
             v-for="plan in bundlePlans"
             :key="plan.id"
+            :class="
+              activePlanCodes.has(plan.code) ? 'ring-2 ring-success/60' : ''
+            "
             :ui="{ body: 'flex h-full flex-col gap-4' }"
           >
             <div class="space-y-2">
@@ -626,6 +657,14 @@ function formatOfferIntervalSuffix(offer: CatalogOffer): string {
                   }}
                 </UBadge>
               </template>
+              <div
+                v-else-if="isDefaultPlan(plan)"
+                class="flex flex-wrap items-baseline gap-1.5"
+              >
+                <span class="text-2xl font-semibold text-highlighted">
+                  {{ t("storefront.free") }}
+                </span>
+              </div>
               <div v-else class="text-sm text-muted">
                 {{ t("storefront.priceNotSet") }}
               </div>
@@ -690,12 +729,24 @@ function formatOfferIntervalSuffix(offer: CatalogOffer): string {
               <UButton
                 block
                 disabled
-                :color="activePlanCodes.has(plan.code) ? 'success' : 'primary'"
-                :variant="activePlanCodes.has(plan.code) ? 'subtle' : 'solid'"
+                :color="
+                  activePlanCodes.has(plan.code)
+                    ? 'success'
+                    : isDefaultPlan(plan)
+                      ? 'neutral'
+                      : 'primary'
+                "
+                :variant="
+                  activePlanCodes.has(plan.code) || isDefaultPlan(plan)
+                    ? 'subtle'
+                    : 'solid'
+                "
                 :label="
                   activePlanCodes.has(plan.code)
                     ? t('storefront.active')
-                    : t('storefront.checkoutComingSoon')
+                    : isDefaultPlan(plan)
+                      ? t('storefront.includedByDefault')
+                      : t('storefront.checkoutComingSoon')
                 "
               />
             </div>

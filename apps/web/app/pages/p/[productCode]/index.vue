@@ -53,12 +53,28 @@ const activeSubscriptions = computed(
   () => wallet.entitlements?.subscriptions ?? [],
 );
 
+const visiblePlanGrants = computed(() => {
+  const grants = wallet.entitlements?.planGrants ?? [];
+  const hasHigherBasePlan =
+    activeSubscriptions.value.some(
+      (s) => s.planKind === "base" || s.planKind === "bundle",
+    ) ||
+    grants.some(
+      (g) =>
+        g.source !== "default" &&
+        (g.planKind === "base" || g.planKind === "bundle"),
+    );
+  return hasHigherBasePlan
+    ? grants.filter((g) => g.source !== "default")
+    : grants;
+});
+
 const productNames = computed(() => wallet.entitlements?.productNames ?? {});
 
 const hasPlanOrEntitlements = computed(
   () =>
     activeSubscriptions.value.length > 0 ||
-    (wallet.entitlements?.planGrants?.length ?? 0) > 0 ||
+    visiblePlanGrants.value.length > 0 ||
     entitlementEntries.value.length > 0,
 );
 
@@ -314,12 +330,9 @@ const columns = computed(() => [
           </div>
         </div>
 
-        <div
-          v-if="wallet.entitlements?.planGrants?.length"
-          class="flex flex-wrap gap-2 pb-3"
-        >
+        <div v-if="visiblePlanGrants.length" class="flex flex-wrap gap-2 pb-3">
           <UBadge
-            v-for="g in wallet.entitlements.planGrants"
+            v-for="g in visiblePlanGrants"
             :key="g.id"
             color="primary"
             variant="subtle"

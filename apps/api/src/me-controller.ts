@@ -664,6 +664,7 @@ export class MeController {
     const { accountId, productId } = await this.context(auth, productIdQuery, {
       productCodeQuery,
     });
+    await this.wallets.ensureDefaultPlanGrantForAccount?.(accountId, productId);
     return this.catalogService.getMeCatalog(accountId, productId, {
       source,
       region,

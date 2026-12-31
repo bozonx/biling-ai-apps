@@ -425,6 +425,7 @@ export const meCatalogSchema = z.object({
   plans: z.array(catalogPlanSchema),
   creditPacks: z.array(catalogCreditPackSchema),
   activePlanCodes: z.array(z.string()),
+  defaultPlanCode: z.string().nullable().optional(),
   productNames: z.record(z.string(), z.string()).optional(),
 });
 export type MeCatalog = z.infer<typeof meCatalogSchema>;

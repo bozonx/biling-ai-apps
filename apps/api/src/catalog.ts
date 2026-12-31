@@ -90,7 +90,7 @@ export class CatalogService {
   private async requireActiveProduct(productId: string) {
     const product = await this.db.product.findUnique({
       where: { id: productId },
-      select: { id: true, code: true, status: true },
+      select: { id: true, code: true, status: true, settings: true },
     });
     if (!product || product.status !== "active") {
       throw new NotFoundException({ code: "PRODUCT_NOT_FOUND" });
@@ -98,15 +98,29 @@ export class CatalogService {
     return product;
   }
 
+  private extractDefaultPlanId(settings: unknown): string | null {
+    if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
+      return null;
+    }
+    const raw = (settings as Record<string, unknown>).defaultPlanId;
+    return typeof raw === "string" && raw.length > 0 ? raw : null;
+  }
+
   private async queryPlans(
     productCode: string,
     offerFilters: ReturnType<typeof parseOfferFilters>,
     now: Date,
+    includePlanIds?: string[],
   ) {
+    const extraIds = includePlanIds?.filter((id) => id.length > 0) ?? [];
     const plans = await this.db.plan.findMany({
       where: {
-        visibility: "public",
         productScope: { has: productCode },
+        ...(extraIds.length > 0
+          ? {
+              OR: [{ visibility: "public" }, { id: { in: extraIds } }],
+            }
+          : { visibility: "public" }),
       },
       orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
       include: {
@@ -230,10 +244,16 @@ export class CatalogService {
   ): Promise<MeCatalog> {
     const offerFilters = parseOfferFilters(filters);
     const product = await this.requireActiveProduct(productId);
+    const defaultPlanId = this.extractDefaultPlanId(product.settings);
     const now = new Date();
 
     const [plans, creditPacks, subscriptions, grants] = await Promise.all([
-      this.queryPlans(product.code, offerFilters, now),
+      this.queryPlans(
+        product.code,
+        offerFilters,
+        now,
+        defaultPlanId ? [defaultPlanId] : undefined,
+      ),
       this.queryCreditPacks(productId, offerFilters),
       this.db.subscription.findMany({
         where: {
@@ -247,7 +267,7 @@ export class CatalogService {
         select: {
           planVersion: {
             select: {
-              plan: { select: { code: true } },
+              plan: { select: { code: true, kind: true } },
             },
           },
         },
@@ -261,24 +281,42 @@ export class CatalogService {
           OR: [{ endsAt: null }, { endsAt: { gt: now } }],
         },
         select: {
-          plan: { select: { code: true } },
+          source: true,
+          plan: { select: { code: true, kind: true } },
           planVersion: {
             select: {
-              plan: { select: { code: true } },
+              plan: { select: { code: true, kind: true } },
             },
           },
         },
       }),
     ]);
 
+    const hasHigherBasePlan =
+      subscriptions.some(
+        (sub) =>
+          sub.planVersion.plan.kind === "base" ||
+          sub.planVersion.plan.kind === "bundle",
+      ) ||
+      grants.some((grant) => {
+        if (grant.source === "default") return false;
+        const kind = grant.planVersion?.plan.kind ?? grant.plan?.kind;
+        return kind === "base" || kind === "bundle";
+      });
+
     const activePlanCodesSet = new Set<string>();
     for (const sub of subscriptions) {
       activePlanCodesSet.add(sub.planVersion.plan.code);
     }
     for (const grant of grants) {
+      if (grant.source === "default" && hasHigherBasePlan) continue;
       const code = grant.planVersion?.plan.code ?? grant.plan?.code;
       if (code) activePlanCodesSet.add(code);
     }
+
+    const defaultPlanCode = defaultPlanId
+      ? (plans.find((p) => p.id === defaultPlanId)?.code ?? null)
+      : null;
 
     const scopeCodes = new Set<string>([product.code]);
     for (const plan of plans) {
@@ -298,6 +336,7 @@ export class CatalogService {
         plans,
         creditPacks,
         activePlanCodes: Array.from(activePlanCodesSet),
+        defaultPlanCode,
         productNames,
       }),
     );
