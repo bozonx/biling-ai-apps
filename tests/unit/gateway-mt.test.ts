@@ -108,6 +108,9 @@ function createMockService(overrides: Partial<Record<string, unknown>> = {}) {
     hold: { id: "0193a000-0000-7000-8000-000000000999" },
   }));
   const authorizeByok = makeSpy(async () => ({ allowed: true }));
+  const entitlements = makeSpy(async () => ({
+    entitlements: { "ai.enabled": true },
+  }));
   const recordByokUsageDurable = makeSpy(async () => undefined);
   const resolveMtTargetFn = makeSpy(
     async (
@@ -142,6 +145,7 @@ function createMockService(overrides: Partial<Record<string, unknown>> = {}) {
     billing: {
       reserveMetered,
       authorizeByok,
+      entitlements,
     },
     recordByokUsageDurable,
     resolveMtTarget: resolveMtTargetFn,
@@ -161,6 +165,7 @@ function createMockService(overrides: Partial<Record<string, unknown>> = {}) {
       outboxFlush,
       reserveMetered,
       authorizeByok,
+      entitlements,
       recordByokUsageDurable,
       resolveMtTarget: resolveMtTargetFn,
       resolveExecutionContext,
@@ -236,9 +241,9 @@ describe("MT contracts and helpers", () => {
   test("decodeGoogleHtmlEntities decodes HTML entities and keeps &amp; last", () => {
     expect(
       decodeGoogleHtmlEntities(
-        "It&#39;s &quot;a&quot; &lt;b&gt; &amp; &amp;lt;",
+        "It&#39;s &apos;fine&#x27; &#8217; &quot;a&quot; &lt;b&gt; &amp; &amp;lt;",
       ),
-    ).toBe('It\'s "a" <b> & &lt;');
+    ).toBe("It's 'fine' \u2019 \"a\" <b> & &lt;");
   });
 
   test("listCatalogModels filters mt and all models", () => {
@@ -707,5 +712,54 @@ describe("handleTranslateHttp", () => {
       response: { code: "INVALID_REQUEST" },
     });
     expect(fetchNever.mock.calls.length).toBe(0);
+  });
+
+  test("checks ai.enabled entitlement for empty platform translations", async () => {
+    const deniedMock = createMockService({
+      billing: {
+        reserveMetered: makeSpy(async () => {
+          throw new Error("should not reserve");
+        }),
+        authorizeByok: makeSpy(async () => ({ allowed: true })),
+        entitlements: makeSpy(async () => ({
+          entitlements: { "ai.enabled": false },
+        })),
+      },
+    });
+    await expect(
+      handleTranslateHttp(deniedMock.service, {
+        authContext: AUTH_CTX,
+        idempotencyKey: "mt_empty_denied",
+        body: {
+          model: "deepl/quality_optimized",
+          texts: [""],
+          targetLanguage: "ru",
+          format: "text",
+        },
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      response: { code: "ENTITLEMENT_DENIED" },
+    });
+
+    const allowedMock = createMockService();
+    const res = await handleTranslateHttp(allowedMock.service, {
+      authContext: AUTH_CTX,
+      idempotencyKey: "mt_empty_ok",
+      body: {
+        model: "deepl/quality_optimized",
+        texts: ["", ""],
+        targetLanguage: "ru",
+        format: "text",
+      },
+    });
+    expect(res).toEqual({
+      translations: ["", ""],
+      provider: "deepl",
+      model: "quality_optimized",
+      usage: { characters: 0 },
+    });
+    expect(allowedMock.spies.entitlements.mock.calls.length).toBe(1);
+    expect(allowedMock.spies.reserveMetered.mock.calls.length).toBe(0);
   });
 });

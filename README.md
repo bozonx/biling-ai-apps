@@ -266,7 +266,7 @@ outbox; операции биллинга выполняет через HTTP SDK
 
 ### OpenAI-совместимый LLM-шлюз (подключение TyCo в dev-режиме)
 
-`apps/gateway` также предоставляет OpenAI-совместимые endpoints для подключения `../tyco` (через провайдер типа `openaiCompatible`) и любых стандартных SDK:
+`apps/gateway` также предоставляет OpenAI-совместимые endpoints для подключения `../tyco` (через встроенный провайдер `billing`) и любых стандартных SDK:
 
 - `GET /api/v1/models` — список активных моделей продукта (`<provider>/<model>`), поддерживает фильтр `?kind=llm|stt|mt|all` (по умолчанию `llm`).
 - `POST /api/v1/chat/completions` — текстовая и мультимодальная генерация (streaming SSE и JSON, `system`, `temperature`, `max_tokens`, изображения, `tools`/`tool_calls`, `response_format` JSON Schema, `thinking` для DeepSeek, `reasoning_effort` для OpenAI/OpenRouter).
@@ -278,4 +278,4 @@ outbox; операции биллинга выполняет через HTTP SDK
 
 1. Выполните `pnpm db:deploy && pnpm db:seed` — вне production seed автоматически создаёт dev-аккаунт (1000 кредитов), `ProductApiKey` (`tyco_dev_billing_key_local`), наценку v1, фичи `llm.chat`, `stt.live`, `mt.translate` и базовые модели ИИ с ценами (LLM, STT, а также MT: `deepl/quality_optimized`, `google_translate/nmt`).
 2. Пропишите в корневом `.env`: `DEV_ACCOUNT_ENABLED=true`, `DEV_ACCOUNT_ID`, `DEV_PRODUCT_ID` и нужные ключи провайдеров (например, `GEMINI_API_KEY` или `OPENROUTER_API_KEY`).
-3. Запустите `pnpm db:deploy && pnpm dev`. В `../tyco` добавьте провайдер `openaiCompatible` с `baseUrl: http://localhost:3011/api/v1`, продуктовым ключом биллинга (`tyco_dev_billing_key_local` или ключом, созданным для продукта в админке) и моделью из `GET /api/v1/models` (например, `google/gemini-2.5-flash`). Вне production при отсутствии заголовка `X-Billing-Account-Id` шлюз автоматически использует `DEV_ACCOUNT_ID` и фичу `llm.chat`.
+3. Запустите `pnpm db:deploy && pnpm dev`. В `../tyco` используйте встроенный провайдер `billing` с `baseUrl: http://localhost:3011/api/v1` (войдите в аккаунт или укажите продуктовый ключ биллинга `tyco_dev_billing_key_local` / ключ из админки) и выберите модель из `GET /api/v1/models` (например, `google/gemini-2.5-flash`). Вне production при отсутствии заголовка `X-Billing-Account-Id` шлюз автоматически использует `DEV_ACCOUNT_ID` и фичу `llm.chat`.

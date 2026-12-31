@@ -1,7 +1,9 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   HttpException,
+  Logger,
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { createHash } from "node:crypto";
@@ -13,6 +15,7 @@ import type {
 import type { GatewayAuthContext } from "./auth.js";
 import type { GatewayService } from "./gateway.service.js";
 
+const logger = new Logger("MtTranslate");
 const MAX_TRANSLATE_TOTAL_CHARS = 200_000;
 const TRANSLATE_TIMEOUT_MS = 30_000;
 const DEEPL_DEFAULT_PRO_ENDPOINT = "https://api.deepl.com/v2/translate";
@@ -83,9 +86,28 @@ export function resolveGoogleTranslateUrl(baseUrl?: string): string {
 export function decodeGoogleHtmlEntities(value: string): string {
   return value
     .replaceAll("&quot;", '"')
+    .replaceAll("&apos;", "'")
     .replaceAll("&#39;", "'")
+    .replaceAll("&#x27;", "'")
+    .replaceAll("&#X27;", "'")
     .replaceAll("&lt;", "<")
     .replaceAll("&gt;", ">")
+    .replace(/&#(\d+);/g, (_match, dec: string) => {
+      const codePoint = Number.parseInt(dec, 10);
+      return Number.isInteger(codePoint) &&
+        codePoint >= 0 &&
+        codePoint <= 0x10ffff
+        ? String.fromCodePoint(codePoint)
+        : _match;
+    })
+    .replace(/&#x([0-9a-fA-F]+);/g, (_match, hex: string) => {
+      const codePoint = Number.parseInt(hex, 16);
+      return Number.isInteger(codePoint) &&
+        codePoint >= 0 &&
+        codePoint <= 0x10ffff
+        ? String.fromCodePoint(codePoint)
+        : _match;
+    })
     .replaceAll("&amp;", "&");
 }
 
@@ -290,6 +312,13 @@ export async function handleTranslateHttp(
           ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
         })
         .catch((error) => service.rethrowBilling(error));
+    } else {
+      const { entitlements } = await service.billing
+        .entitlements(authContext.productId, accountId)
+        .catch((error) => service.rethrowBilling(error));
+      if (entitlements["ai.enabled"] !== true) {
+        throw new ForbiddenException({ code: "ENTITLEMENT_DENIED" });
+      }
     }
     return {
       translations: body.texts.map(() => ""),
@@ -454,7 +483,11 @@ export async function handleTranslateHttp(
       body: JSON.stringify(requestBody),
       signal: AbortSignal.timeout(TRANSLATE_TIMEOUT_MS),
     });
-  } catch {
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    logger.warn(
+      `MT upstream request failed (provider=${targetModel.provider}, model=${targetModel.model}, byok=${isByok}): ${reason}`,
+    );
     const mapped = { status: 503, code: "PROVIDER_FAILED" };
     await recordError(mapped);
     throw new HttpException({ code: mapped.code }, mapped.status);
@@ -462,6 +495,10 @@ export async function handleTranslateHttp(
 
   const rawText = await response.text().catch(() => "");
   if (!response.ok) {
+    const snippet = rawText.replace(/\s+/g, " ").trim().slice(0, 300);
+    logger.warn(
+      `MT upstream returned HTTP ${response.status} (provider=${targetModel.provider}, model=${targetModel.model}, byok=${isByok}): ${snippet}`,
+    );
     const mapped = mapProviderHttpError(isByok, response.status, rawText);
     await recordError(mapped);
     throw new HttpException({ code: mapped.code }, mapped.status);
@@ -473,6 +510,9 @@ export async function handleTranslateHttp(
       ? parseDeepLResponse(payload, body.texts, inputChars)
       : parseGoogleResponse(payload, body.texts, body.format, inputChars);
   if (!parsed) {
+    logger.warn(
+      `MT upstream returned invalid or empty payload (provider=${targetModel.provider}, model=${targetModel.model}, byok=${isByok})`,
+    );
     const mapped = { status: 503, code: "PROVIDER_FAILED" };
     await recordError(mapped);
     throw new HttpException({ code: mapped.code }, mapped.status);
