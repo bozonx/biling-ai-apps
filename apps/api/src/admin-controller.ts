@@ -2268,26 +2268,62 @@ export class AdminController {
             },
           });
           break;
-        case "entitlementKey":
+        case "entitlementKey": {
+          const validMerge =
+            input.type === "bool"
+              ? input.merge === "or"
+              : input.merge === "max";
+          if (!validMerge) {
+            throw new BadRequestException({
+              code: "INVALID_ENTITLEMENT_CONFIGURATION",
+            });
+          }
+          const enumValues = input.type === "enum" ? input.enumValues : [];
+          if (
+            input.type === "enum" &&
+            (enumValues.length === 0 ||
+              new Set(enumValues).size !== enumValues.length)
+          ) {
+            throw new BadRequestException({
+              code: "INVALID_ENTITLEMENT_CONFIGURATION",
+            });
+          }
           result = await tx.productEntitlementKey.create({
             data: {
               productId: input.productId,
               key: input.key,
               type: input.type,
               merge: input.merge,
-              enumValues: input.enumValues,
+              enumValues,
               keepOnReadOnly: input.keepOnReadOnly,
               description: input.description,
             },
           });
           break;
-        case "updateEntitlementKey":
+        }
+        case "updateEntitlementKey": {
+          const existing = await tx.productEntitlementKey.findUnique({
+            where: { id: input.id },
+          });
+          if (!existing) {
+            throw new NotFoundException({ code: "NOT_FOUND" });
+          }
+          let enumValues: string[] | undefined;
+          if (existing.type === "enum" && input.enumValues !== undefined) {
+            if (
+              input.enumValues.length === 0 ||
+              new Set(input.enumValues).size !== input.enumValues.length
+            ) {
+              throw new BadRequestException({
+                code: "INVALID_ENTITLEMENT_CONFIGURATION",
+              });
+            }
+            enumValues = input.enumValues;
+          }
           result = await tx.productEntitlementKey.update({
             where: { id: input.id },
             data: {
-              ...(input.enumValues !== undefined
-                ? { enumValues: input.enumValues }
-                : {}),
+              ...(enumValues !== undefined ? { enumValues } : {}),
               ...(input.keepOnReadOnly !== undefined
                 ? { keepOnReadOnly: input.keepOnReadOnly }
                 : {}),
@@ -2297,6 +2333,7 @@ export class AdminController {
             },
           });
           break;
+        }
         case "resolveTask":
           result = await tx.adminTask.update({
             where: { id: input.id },
@@ -3289,11 +3326,81 @@ export class AdminController {
                   where: { id: targetId },
                 });
                 break;
-              case "entitlementKey":
+              case "entitlementKey": {
+                const existing = await tx.productEntitlementKey.findUnique({
+                  where: { id: targetId },
+                  include: { product: { select: { code: true } } },
+                });
+                if (!existing) {
+                  throw new NotFoundException({ code: "NOT_FOUND" });
+                }
+                const [features, models, versions, overrideCount] =
+                  await Promise.all([
+                    tx.productFeature.findMany({
+                      where: { productId: existing.productId },
+                      select: { requires: true },
+                    }),
+                    tx.productAiModel.findMany({
+                      where: { productId: existing.productId },
+                      select: { requires: true },
+                    }),
+                    tx.planVersion.findMany({
+                      where: {
+                        plan: {
+                          productScope: { has: existing.product.code },
+                        },
+                      },
+                      select: { entitlements: true },
+                    }),
+                    tx.entitlementOverride.count({
+                      where: {
+                        productId: existing.productId,
+                        key: existing.key,
+                        revokedAt: null,
+                      },
+                    }),
+                  ]);
+                const hasKey = (obj: unknown, key: string) =>
+                  Boolean(
+                    obj &&
+                    typeof obj === "object" &&
+                    !Array.isArray(obj) &&
+                    Object.prototype.hasOwnProperty.call(obj, key),
+                  );
+                const usedInFeatures = features.some((f) =>
+                  hasKey(f.requires, existing.key),
+                );
+                const usedInModels = models.some((m) =>
+                  hasKey(m.requires, existing.key),
+                );
+                const usedInVersions = versions.some((v) => {
+                  if (
+                    !v.entitlements ||
+                    typeof v.entitlements !== "object" ||
+                    Array.isArray(v.entitlements)
+                  ) {
+                    return false;
+                  }
+                  const productEnts = (
+                    v.entitlements as Record<string, unknown>
+                  )[existing.product.code];
+                  return hasKey(productEnts, existing.key);
+                });
+                if (
+                  usedInFeatures ||
+                  usedInModels ||
+                  usedInVersions ||
+                  overrideCount > 0
+                ) {
+                  throw new ConflictException({
+                    code: "ENTITLEMENT_KEY_IN_USE",
+                  });
+                }
                 result = await tx.productEntitlementKey.delete({
                   where: { id: targetId },
                 });
                 break;
+              }
               case "creditPack":
                 result = await tx.creditPack.delete({
                   where: { id: targetId },

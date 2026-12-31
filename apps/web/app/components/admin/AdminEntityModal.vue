@@ -392,6 +392,13 @@ function getFieldHint(field: string): string | undefined {
 }
 
 function isOptionalField(field: string): boolean {
+  if (
+    field === "enumValues" &&
+    props.action === "entitlementKey" &&
+    entitlementType.value === "enum"
+  ) {
+    return false;
+  }
   return [
     "enumValues",
     "description",

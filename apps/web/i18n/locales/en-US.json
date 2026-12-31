@@ -322,6 +322,8 @@
     "INVALID_WEBHOOK_URL": "Invalid or unsafe webhook URL (HTTPS and a public host are required).",
     "WEBHOOK_DESTINATION_BLOCKED": "Webhook destination is blocked by security policy.",
     "WEBHOOK_ENDPOINT_HAS_DELIVERIES": "Cannot delete a webhook endpoint that has delivery history. Disable it instead.",
+    "INVALID_ENTITLEMENT_CONFIGURATION": "Invalid entitlement configuration. Check the type, merge rule, and enum values.",
+    "ENTITLEMENT_KEY_IN_USE": "Cannot delete an entitlement key while it is referenced by plans, features, models, or overrides.",
     "WEBHOOK_ENDPOINT_NOT_FOUND": "Webhook endpoint not found.",
     "WEBHOOK_ENDPOINT_DISABLED": "Cannot send a test webhook to a disabled endpoint.",
     "WEBHOOK_DELIVERY_NOT_FOUND": "Webhook delivery record not found.",

@@ -51,6 +51,8 @@ const errorKeys = defineLocaleKeys({
   MODEL_IN_USE: "errors.MODEL_IN_USE",
   MODEL_NOT_FOUND: "errors.MODEL_NOT_FOUND",
   PRODUCT_MODEL_IN_USE: "errors.PRODUCT_MODEL_IN_USE",
+  INVALID_ENTITLEMENT_CONFIGURATION: "errors.INVALID_ENTITLEMENT_CONFIGURATION",
+  ENTITLEMENT_KEY_IN_USE: "errors.ENTITLEMENT_KEY_IN_USE",
 });
 
 /** Normalizes any thrown value into an ApiError with a stable code. */
