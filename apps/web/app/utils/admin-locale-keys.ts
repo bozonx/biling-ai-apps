@@ -16,6 +16,7 @@ export const aiModelKinds = defineLocaleKeys({
   video: "admin.enums.aiModelKind.video",
   mt: "admin.enums.aiModelKind.mt",
   embed: "admin.enums.aiModelKind.embed",
+  search: "admin.enums.aiModelKind.search",
 }) satisfies Record<AiModelKind, string>;
 
 export const aiModelStatuses = defineLocaleKeys({
@@ -92,6 +93,8 @@ export const priceMeters = defineLocaleKeys({
   characters: "admin.routes.meters.characters",
   images: "admin.routes.meters.images",
   video_seconds: "admin.routes.meters.video_seconds",
+  tokens: "admin.routes.meters.tokens",
+  requests: "admin.routes.meters.requests",
 });
 
 export const shortPriceMeters = defineLocaleKeys({
@@ -105,6 +108,8 @@ export const shortPriceMeters = defineLocaleKeys({
   characters: "admin.routes.metersShort.characters",
   images: "admin.routes.metersShort.images",
   video_seconds: "admin.routes.metersShort.video_seconds",
+  tokens: "admin.routes.metersShort.tokens",
+  requests: "admin.routes.metersShort.requests",
 });
 
 export const deliveryStatuses = defineLocaleKeys({

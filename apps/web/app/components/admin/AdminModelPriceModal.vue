@@ -187,6 +187,19 @@ watch(
         customCostPerUnit.value = 0.05;
       } else if (props.modelKind === "mt") {
         charactersCostPer1M.value = props.modelProvider === "deepl" ? 25 : 20;
+      } else if (props.modelKind === "search") {
+        if (props.modelProvider === "jina") {
+          customMeter.value = "tokens";
+          customCostPerUnit.value = 0.00002;
+        } else {
+          customMeter.value = "requests";
+          customCostPerUnit.value =
+            props.modelProvider === "serper"
+              ? 0.001
+              : props.modelProvider === "brave"
+                ? 0.005
+                : 0.008;
+        }
       } else {
         inputCostPer1M.value = 1.5;
         outputCostPer1M.value = 6.0;

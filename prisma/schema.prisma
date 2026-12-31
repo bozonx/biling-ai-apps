@@ -171,6 +171,7 @@ enum AiModelKind {
   video
   mt
   embed
+  search
 }
 
 enum AiModelStatus {

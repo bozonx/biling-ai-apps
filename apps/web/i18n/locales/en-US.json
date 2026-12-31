@@ -542,7 +542,8 @@
         "image": "Image",
         "video": "Video",
         "mt": "Translation (MT)",
-        "embed": "Embeddings"
+        "embed": "Embeddings",
+        "search": "Web Search"
       },
       "aiModelStatus": {
         "active": "Active",
@@ -1117,7 +1118,9 @@
         "characters": "Characters",
         "images": "Images",
         "video_seconds": "Video",
-        "cache_write_tokens": "Cache write tokens"
+        "cache_write_tokens": "Cache write tokens",
+        "tokens": "Tokens",
+        "requests": "Requests"
       },
       "metersShort": {
         "input_tokens": "In",
@@ -1129,7 +1132,9 @@
         "characters": "Chars",
         "images": "Img",
         "video_seconds": "Video",
-        "cache_write_tokens": "Cache write"
+        "cache_write_tokens": "Cache write",
+        "tokens": "Tok",
+        "requests": "Req"
       },
       "errors": {
         "atLeastOnePriceRequired": "Specify at least one pricing position",

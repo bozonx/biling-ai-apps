@@ -10,6 +10,40 @@ const accountId = computed(() => String(route.params.accountId || ""));
 const account = ref<Record<string, any> | null>(null);
 const loading = ref(false);
 const canWriteCustomers = computed(() => admin.can("customers:write"));
+const canViewAnalytics = computed(() => admin.can("analytics:read"));
+
+const accountUsageRows = ref<Array<Record<string, any>>>([]);
+const accountUsageLoading = ref(false);
+const selectedUsageEvent = ref<Record<string, any> | null>(null);
+const isUsageDetailOpen = ref(false);
+
+function openUsageDetail(row: Record<string, any>) {
+  selectedUsageEvent.value = row;
+  isUsageDetailOpen.value = true;
+}
+
+async function loadAccountUsage() {
+  if (
+    !admin.isAuthenticated ||
+    !accountId.value ||
+    !product.value?.id ||
+    !canViewAnalytics.value
+  ) {
+    return;
+  }
+  accountUsageLoading.value = true;
+  try {
+    accountUsageRows.value = await admin.fetchUsage({
+      productId: String(product.value.id),
+      accountId: accountId.value,
+      limit: 50,
+    });
+  } catch {
+    accountUsageRows.value = [];
+  } finally {
+    accountUsageLoading.value = false;
+  }
+}
 
 const isGrantModalOpen = ref(false);
 
@@ -101,6 +135,7 @@ async function loadAccount() {
   loading.value = true;
   try {
     account.value = await admin.fetchAccountDetail(accountId.value);
+    void loadAccountUsage();
   } catch {
     account.value = null;
   } finally {
@@ -112,9 +147,12 @@ onMounted(() => {
   if (admin.isAuthenticated) void loadAccount();
 });
 
-watch([() => admin.isAuthenticated, () => accountId.value], ([auth]) => {
-  if (auth) void loadAccount();
-});
+watch(
+  [() => admin.isAuthenticated, () => accountId.value, () => product.value?.id],
+  ([auth]) => {
+    if (auth) void loadAccount();
+  },
+);
 
 async function submitPlanGrant() {
   if (!product.value?.id || !planGrantForm.planVersionId) return;
@@ -572,6 +610,46 @@ async function confirmRevokeOverride() {
           </tbody>
         </table>
       </UCard>
+
+      <!-- Request Usage History -->
+      <AdminDataTable
+        v-if="canViewAnalytics"
+        section="usage"
+        :title="t('admin.accounts.usageHistory')"
+        :rows="accountUsageRows"
+        :hide-columns="['productId', 'accountId']"
+        :can-create="false"
+        :can-edit="false"
+        :can-delete="false"
+      >
+        <template #actions>
+          <UButton
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            icon="i-lucide-refresh-cw"
+            :loading="accountUsageLoading"
+            @click="loadAccountUsage"
+          >
+            {{ t("common.refresh") }}
+          </UButton>
+        </template>
+        <template #row-actions="{ row }">
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-eye"
+            :label="t('admin.usageDetail.open')"
+            @click="openUsageDetail(row as Record<string, any>)"
+          />
+        </template>
+      </AdminDataTable>
+
+      <AdminUsageDetailModal
+        v-model:open="isUsageDetailOpen"
+        :event="selectedUsageEvent"
+      />
 
       <AdminGrantCreditsModal
         v-model:open="isGrantModalOpen"

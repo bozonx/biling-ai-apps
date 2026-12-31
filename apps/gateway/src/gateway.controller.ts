@@ -19,6 +19,8 @@ import { z } from "zod";
 import {
   byokModeSchema,
   translateRequestSchema,
+  webFetchRequestSchema,
+  webSearchRequestSchema,
   wsTicketChannelSchema,
   type ByokMode,
 } from "@billing/contracts";
@@ -30,6 +32,7 @@ import {
   extractDeepgramApiKey,
   handleDeepgramBatchHttp,
 } from "./stt-deepgram.js";
+import { handleWebFetchHttp, handleWebSearchHttp } from "./web-search.js";
 
 const wsTicketRequestSchema = z
   .object({
@@ -112,10 +115,10 @@ export class GatewayController {
     @Query("kind") kindRaw: string | undefined,
   ) {
     const authContext = await this.authenticate(auth);
-    let kindFilter: "llm" | "stt" | "mt" | "all" = "llm";
+    let kindFilter: "llm" | "stt" | "mt" | "search" | "all" = "llm";
     if (kindRaw !== undefined && kindRaw.trim() !== "") {
       const parsed = z
-        .enum(["llm", "stt", "mt", "all"])
+        .enum(["llm", "stt", "mt", "search", "all"])
         .safeParse(kindRaw.trim().toLowerCase());
       if (!parsed.success) {
         throw new BadRequestException({ code: "INVALID_REQUEST" });
@@ -193,6 +196,100 @@ export class GatewayController {
       byokMode,
       byokApiKey,
     });
+  }
+
+  @Post("web/search")
+  @HttpCode(200)
+  async webSearch(
+    @Headers("authorization") auth: string | undefined,
+    @Headers("idempotency-key") idempotencyKey: string | undefined,
+    @Headers("x-billing-account-id") accountId: string | undefined,
+    @Headers("x-billing-feature-id") featureId: string | undefined,
+    @Headers("x-billing-byok-mode") byokModeRaw: string | undefined,
+    @Headers("x-byok-api-key") byokApiKey: string | undefined,
+    @Body() body: unknown,
+    @Req() req: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const authContext = await this.authenticate(auth);
+    const parsed = webSearchRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    if (
+      idempotencyKey !== undefined &&
+      !/^[a-zA-Z0-9_-]{1,120}$/.test(idempotencyKey)
+    ) {
+      throw new BadRequestException({ code: "INVALID_IDEMPOTENCY_KEY" });
+    }
+    const byokMode = this.parseByokMode(byokModeRaw);
+    const key = idempotencyKey ?? `web_s_${randomUUID().replace(/-/g, "")}`;
+    const controller = new AbortController();
+    const onClose = () => {
+      if (!reply.raw.writableEnded) controller.abort();
+    };
+    req.raw.on("close", onClose);
+    try {
+      return await handleWebSearchHttp(this.service, {
+        authContext,
+        idempotencyKey: key,
+        body: parsed.data,
+        accountId,
+        featureId,
+        byokMode,
+        byokApiKey,
+        signal: controller.signal,
+      });
+    } finally {
+      req.raw.off("close", onClose);
+    }
+  }
+
+  @Post("web/fetch")
+  @HttpCode(200)
+  async webFetch(
+    @Headers("authorization") auth: string | undefined,
+    @Headers("idempotency-key") idempotencyKey: string | undefined,
+    @Headers("x-billing-account-id") accountId: string | undefined,
+    @Headers("x-billing-feature-id") featureId: string | undefined,
+    @Headers("x-billing-byok-mode") byokModeRaw: string | undefined,
+    @Headers("x-byok-api-key") byokApiKey: string | undefined,
+    @Body() body: unknown,
+    @Req() req: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const authContext = await this.authenticate(auth);
+    const parsed = webFetchRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    if (
+      idempotencyKey !== undefined &&
+      !/^[a-zA-Z0-9_-]{1,120}$/.test(idempotencyKey)
+    ) {
+      throw new BadRequestException({ code: "INVALID_IDEMPOTENCY_KEY" });
+    }
+    const byokMode = this.parseByokMode(byokModeRaw);
+    const key = idempotencyKey ?? `web_f_${randomUUID().replace(/-/g, "")}`;
+    const controller = new AbortController();
+    const onClose = () => {
+      if (!reply.raw.writableEnded) controller.abort();
+    };
+    req.raw.on("close", onClose);
+    try {
+      return await handleWebFetchHttp(this.service, {
+        authContext,
+        idempotencyKey: key,
+        body: parsed.data,
+        accountId,
+        featureId,
+        byokMode,
+        byokApiKey,
+        signal: controller.signal,
+      });
+    } finally {
+      req.raw.off("close", onClose);
+    }
   }
 
   @Post("chat/completions")

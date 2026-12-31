@@ -11,6 +11,8 @@ const TYCO_LLM_FEATURE_ID = "0193a000-0000-7000-8000-000000000005";
 const TYCO_MARKUP_ID = "0193a000-0000-7000-8000-000000000006";
 const TYCO_STT_FEATURE_ID = "0193a000-0000-7000-8000-000000000007";
 const TYCO_MT_FEATURE_ID = "0193a000-0000-7000-8000-000000000008";
+const TYCO_WEB_SEARCH_FEATURE_ID = "0193a000-0000-7000-8000-000000000009";
+const TYCO_WEB_FETCH_FEATURE_ID = "0193a000-0000-7000-8000-00000000000a";
 const TYCO_PLAN_FREE_ID = "0193a000-0000-7000-8000-000000000031";
 const TYCO_PLAN_PRO_ID = "0193a000-0000-7000-8000-000000000032";
 const TYCO_OFFER_PRO_MONTHLY_ID = "0193a000-0000-7000-8000-000000000033";
@@ -88,7 +90,7 @@ const PER_MILLION = 1_000_000n;
 interface SeedRoute {
   provider: string;
   model: string;
-  kind?: "llm" | "stt" | "mt";
+  kind?: "llm" | "stt" | "mt" | "search";
   displayName: string;
   contextWindowTokens: number;
   maxOutputTokens: number;
@@ -269,6 +271,81 @@ const MT_ROUTES: SeedRoute[] = [
   },
 ];
 
+const SEARCH_ROUTES: SeedRoute[] = [
+  {
+    provider: "jina",
+    model: "search",
+    kind: "search",
+    displayName: "Jina Search",
+    contextWindowTokens: 0,
+    maxOutputTokens: 0,
+    canUseImages: false,
+    canUseTools: false,
+    supportsReasoning: false,
+    items: [{ meter: "tokens", unitNanos: 20_000_000n, per: PER_MILLION }],
+  },
+  {
+    provider: "jina",
+    model: "reader",
+    kind: "search",
+    displayName: "Jina Reader",
+    contextWindowTokens: 0,
+    maxOutputTokens: 0,
+    canUseImages: false,
+    canUseTools: false,
+    supportsReasoning: false,
+    items: [{ meter: "tokens", unitNanos: 20_000_000n, per: PER_MILLION }],
+  },
+  {
+    provider: "tavily",
+    model: "search",
+    kind: "search",
+    displayName: "Tavily Search",
+    contextWindowTokens: 0,
+    maxOutputTokens: 0,
+    canUseImages: false,
+    canUseTools: false,
+    supportsReasoning: false,
+    items: [{ meter: "requests", unitNanos: 8_000_000n, per: 1n }],
+  },
+  {
+    provider: "tavily",
+    model: "extract",
+    kind: "search",
+    displayName: "Tavily Extract",
+    contextWindowTokens: 0,
+    maxOutputTokens: 0,
+    canUseImages: false,
+    canUseTools: false,
+    supportsReasoning: false,
+    items: [{ meter: "requests", unitNanos: 8_000_000n, per: 1n }],
+  },
+  {
+    provider: "brave",
+    model: "search",
+    kind: "search",
+    displayName: "Brave Web Search",
+    contextWindowTokens: 0,
+    maxOutputTokens: 0,
+    canUseImages: false,
+    canUseTools: false,
+    supportsReasoning: false,
+    items: [{ meter: "requests", unitNanos: 5_000_000n, per: 1n }],
+  },
+  {
+    provider: "serper",
+    model: "search",
+    kind: "search",
+    displayName: "Serper Google Search",
+    contextWindowTokens: 0,
+    maxOutputTokens: 0,
+    canUseImages: false,
+    canUseTools: false,
+    supportsReasoning: false,
+    items: [{ meter: "requests", unitNanos: 1_000_000n, per: 1n }],
+  },
+];
+
 const db = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
 });
@@ -282,6 +359,8 @@ async function main() {
     console.log(`TYCO_LLM_FEATURE_ID=${TYCO_LLM_FEATURE_ID}`);
     console.log(`TYCO_STT_FEATURE_ID=${TYCO_STT_FEATURE_ID}`);
     console.log(`TYCO_MT_FEATURE_ID=${TYCO_MT_FEATURE_ID}`);
+    console.log(`TYCO_WEB_SEARCH_FEATURE_ID=${TYCO_WEB_SEARCH_FEATURE_ID}`);
+    console.log(`TYCO_WEB_FETCH_FEATURE_ID=${TYCO_WEB_FETCH_FEATURE_ID}`);
 
     if (process.env.NODE_ENV !== "production") {
       await seedDevApiKey(
@@ -313,9 +392,14 @@ async function seedModelRoutes() {
     id: string;
     provider: string;
     model: string;
-    kind: "llm" | "stt" | "mt";
+    kind: "llm" | "stt" | "mt" | "search";
   }> = [];
-  for (const spec of [...LLM_ROUTES, ...STT_ROUTES, ...MT_ROUTES]) {
+  for (const spec of [
+    ...LLM_ROUTES,
+    ...STT_ROUTES,
+    ...MT_ROUTES,
+    ...SEARCH_ROUTES,
+  ]) {
     const kind = spec.kind ?? "llm";
     const route = await db.aiModel.upsert({
       where: {
@@ -391,7 +475,7 @@ async function seedTycoProduct(
     id: string;
     provider: string;
     model: string;
-    kind: "llm" | "stt" | "mt";
+    kind: "llm" | "stt" | "mt" | "search";
   }>,
 ) {
   const product = await db.product.upsert({
@@ -445,6 +529,12 @@ async function seedTycoProduct(
   const defaultMtRoute = seededRoutes.find(
     (r) => r.kind === "mt" && r.provider === "deepl",
   );
+  const defaultSearchRoute = seededRoutes.find(
+    (r) => r.kind === "search" && r.provider === "jina" && r.model === "search",
+  );
+  const defaultFetchRoute = seededRoutes.find(
+    (r) => r.kind === "search" && r.provider === "jina" && r.model === "reader",
+  );
 
   await db.productFeature.upsert({
     where: { productId_key: { productId, key: "llm.chat" } },
@@ -488,6 +578,38 @@ async function seedTycoProduct(
       pricing: "metered",
       status: "active",
       defaultModelId: defaultMtRoute?.id,
+    },
+    update: {
+      requires: { "ai.enabled": true },
+    },
+  });
+
+  await db.productFeature.upsert({
+    where: { productId_key: { productId, key: "web.search" } },
+    create: {
+      id: TYCO_WEB_SEARCH_FEATURE_ID,
+      productId,
+      key: "web.search",
+      requires: { "ai.enabled": true },
+      pricing: "metered",
+      status: "active",
+      defaultModelId: defaultSearchRoute?.id,
+    },
+    update: {
+      requires: { "ai.enabled": true },
+    },
+  });
+
+  await db.productFeature.upsert({
+    where: { productId_key: { productId, key: "web.fetch" } },
+    create: {
+      id: TYCO_WEB_FETCH_FEATURE_ID,
+      productId,
+      key: "web.fetch",
+      requires: { "ai.enabled": true },
+      pricing: "metered",
+      status: "active",
+      defaultModelId: defaultFetchRoute?.id,
     },
     update: {
       requires: { "ai.enabled": true },

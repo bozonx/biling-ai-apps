@@ -201,6 +201,26 @@ export function parseModelPriceItems(items: ModelPriceItem[]): {
         unitNanos: unitNanosStr,
         per: perStr,
       });
+    } else if (item.meter === "tokens") {
+      const rate = +(usdPerUnit * 1_000_000).toFixed(4);
+      details.push({
+        meter: "tokens",
+        formatted: `$${rate.toFixed(rate >= 1 ? 2 : 4)} / 1M`,
+        tierLabel,
+        minBillableUnits,
+        unitNanos: unitNanosStr,
+        per: perStr,
+      });
+    } else if (item.meter === "requests") {
+      const rate = +usdPerUnit.toFixed(6);
+      details.push({
+        meter: "requests",
+        formatted: `$${rate.toFixed(rate >= 0.01 ? 3 : 4)} / req`,
+        tierLabel,
+        minBillableUnits,
+        unitNanos: unitNanosStr,
+        per: perStr,
+      });
     } else {
       const perLabel =
         per >= 1_000_000 ? `${per / 1_000_000}M` : per > 1 ? `${per}` : "";

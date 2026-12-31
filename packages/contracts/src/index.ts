@@ -185,6 +185,7 @@ export const AI_MODEL_KINDS = [
   "video",
   "mt",
   "embed",
+  "search",
 ] as const;
 export const aiModelKindSchema = z.enum(AI_MODEL_KINDS);
 export type AiModelKind = z.infer<typeof aiModelKindSchema>;
@@ -213,6 +214,7 @@ export const AI_MODEL_VARIANTS_BY_KIND: Record<
   image: ["standard"],
   video: ["standard"],
   mt: ["standard"],
+  search: ["standard"],
 };
 
 export function getAiModelVariants(
@@ -312,6 +314,38 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
     kinds: ["mt"],
     variants: ["standard"],
     gatewayKinds: ["mt"],
+    gatewayVariants: ["standard"],
+  },
+  jina: {
+    id: "jina",
+    costMode: "price_table",
+    kinds: ["search"],
+    variants: ["standard"],
+    gatewayKinds: ["search"],
+    gatewayVariants: ["standard"],
+  },
+  tavily: {
+    id: "tavily",
+    costMode: "price_table",
+    kinds: ["search"],
+    variants: ["standard"],
+    gatewayKinds: ["search"],
+    gatewayVariants: ["standard"],
+  },
+  brave: {
+    id: "brave",
+    costMode: "price_table",
+    kinds: ["search"],
+    variants: ["standard"],
+    gatewayKinds: ["search"],
+    gatewayVariants: ["standard"],
+  },
+  serper: {
+    id: "serper",
+    costMode: "price_table",
+    kinds: ["search"],
+    variants: ["standard"],
+    gatewayKinds: ["search"],
     gatewayVariants: ["standard"],
   },
   elevenlabs: {
@@ -861,6 +895,82 @@ export const translateResponseSchema = z.object({
   }),
 });
 export type TranslateResponse = z.infer<typeof translateResponseSchema>;
+
+export const webSearchUsageSchema = z.object({
+  tokens: z.number().int().nonnegative().optional(),
+  requests: z.number().int().nonnegative().optional(),
+});
+export type WebSearchUsage = z.infer<typeof webSearchUsageSchema>;
+
+export const webSearchRequestSchema = z
+  .object({
+    model: z.string().trim().min(1).max(200).optional(),
+    query: z.string().trim().min(1).max(1000),
+    count: z.number().int().min(1).max(20).optional(),
+    country: z
+      .string()
+      .trim()
+      .regex(/^[a-zA-Z]{2}$/)
+      .optional(),
+    language: z
+      .string()
+      .trim()
+      .min(1)
+      .max(16)
+      .regex(/^[a-zA-Z0-9_-]+$/)
+      .optional(),
+    location: z.string().trim().min(1).max(200).optional(),
+    page: z.number().int().min(1).max(100).optional(),
+    site: z.string().trim().min(1).max(255).optional(),
+  })
+  .strict();
+export type WebSearchRequest = z.infer<typeof webSearchRequestSchema>;
+
+export const webSearchResultItemSchema = z.object({
+  title: z.string(),
+  url: z.string(),
+  description: z.string(),
+  content: z.string().optional(),
+});
+export type WebSearchResultItem = z.infer<typeof webSearchResultItemSchema>;
+
+export const webSearchResponseSchema = z.object({
+  results: z.array(webSearchResultItemSchema),
+  provider: z.string(),
+  model: z.string(),
+  usage: webSearchUsageSchema,
+});
+export type WebSearchResponse = z.infer<typeof webSearchResponseSchema>;
+
+export const webFetchRequestSchema = z
+  .object({
+    model: z.string().trim().min(1).max(200).optional(),
+    url: z.url().refine((raw) => {
+      try {
+        const parsed = new URL(raw);
+        return (
+          (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+          !parsed.username &&
+          !parsed.password
+        );
+      } catch {
+        return false;
+      }
+    }, "URL must use http or https without credentials"),
+    locale: z.string().trim().min(1).max(35).optional(),
+  })
+  .strict();
+export type WebFetchRequest = z.infer<typeof webFetchRequestSchema>;
+
+export const webFetchResponseSchema = z.object({
+  url: z.string(),
+  title: z.string().optional(),
+  content: z.string(),
+  provider: z.string(),
+  model: z.string(),
+  usage: webSearchUsageSchema,
+});
+export type WebFetchResponse = z.infer<typeof webFetchResponseSchema>;
 
 export {
   API_KEYS_INVALIDATION_CHANNEL,

@@ -32,6 +32,7 @@ import {
   resolveChatTarget as resolveChatTargetFromCatalog,
   resolveMtTarget as resolveMtTargetFromCatalog,
   resolveSttTarget as resolveSttTargetFromCatalog,
+  resolveWebTarget as resolveWebTargetFromCatalog,
 } from "./model-resolver.js";
 import {
   executeLlm,
@@ -138,6 +139,10 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       groq: this.cfg.GROQ_API_KEY,
       deepl: this.cfg.DEEPL_API_KEY,
       google_translate: this.cfg.GOOGLE_TRANSLATE_API_KEY,
+      jina: this.cfg.JINA_API_KEY,
+      tavily: this.cfg.TAVILY_API_KEY,
+      brave: this.cfg.BRAVE_API_KEY,
+      serper: this.cfg.SERPER_API_KEY,
     };
   }
 
@@ -264,7 +269,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
 
   async listModels(
     authContext: GatewayAuthContext,
-    kindFilter: "llm" | "stt" | "mt" | "all" = "llm",
+    kindFilter: "llm" | "stt" | "mt" | "search" | "all" = "llm",
   ) {
     const catalog = await this.getCatalog(authContext.productId);
     const { keys } = await this.credentialCache.getPlatformCredentials(
@@ -292,6 +297,24 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     return resolveMtTargetFromCatalog(
       catalog,
       accountId,
+      requestedModel,
+      headerFeatureId,
+    );
+  }
+
+  async resolveWebTarget(
+    authContext: GatewayAuthContext,
+    operation: "search" | "fetch",
+    requestedModel?: string,
+    headerAccountId?: string,
+    headerFeatureId?: string,
+  ) {
+    const accountId = this.resolveAccountId(authContext, headerAccountId);
+    const catalog = await this.getCatalog(authContext.productId);
+    return resolveWebTargetFromCatalog(
+      catalog,
+      accountId,
+      operation,
       requestedModel,
       headerFeatureId,
     );

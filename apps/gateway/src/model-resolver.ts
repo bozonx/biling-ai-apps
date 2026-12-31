@@ -12,7 +12,7 @@ import type { GatewayAuthContext } from "./auth.js";
 export function listCatalogModels(
   catalog: GatewayCatalog,
   keys: Record<string, string | undefined>,
-  kindFilter: "llm" | "stt" | "mt" | "all" = "llm",
+  kindFilter: "llm" | "stt" | "mt" | "search" | "all" = "llm",
 ) {
   const created = Math.floor(Date.now() / 1000);
   return {
@@ -276,6 +276,91 @@ export function resolveMtTarget(
   } else {
     const feature =
       catalog.features.find((f) => f.key === "mt.translate") ??
+      catalog.features.find((f) => f.defaultModelId === model.id) ??
+      (catalog.features.length === 1 ? catalog.features[0] : undefined);
+    if (!feature)
+      throw new ServiceUnavailableException({
+        code: "FEATURE_NOT_CONFIGURED",
+      });
+    featureId = feature.id;
+  }
+
+  return { accountId, featureId, modelId: model.id, model };
+}
+
+export function resolveWebTarget(
+  catalog: GatewayCatalog,
+  accountId: string,
+  operation: "search" | "fetch",
+  requestedModel?: string,
+  headerFeatureId?: string,
+) {
+  const normalizedRequested = requestedModel?.trim();
+  const searchModels = catalog.models.filter(
+    (m) =>
+      m.hasActivePrice && isGatewayModelExecutable(m) && m.kind === "search",
+  );
+
+  const preferredKey = operation === "search" ? "web.search" : "web.fetch";
+  const fallbackKey = operation === "search" ? "web.fetch" : "web.search";
+
+  const model = normalizedRequested
+    ? (searchModels.find((m) => m.id === normalizedRequested) ??
+      searchModels.find(
+        (m) => `${m.provider}/${m.model}:${m.variant}` === normalizedRequested,
+      ) ??
+      searchModels.find(
+        (m) =>
+          `${m.provider}/${m.model}` === normalizedRequested &&
+          m.variant === "standard",
+      ) ??
+      (() => {
+        const byProviderModel = searchModels.filter(
+          (m) => `${m.provider}/${m.model}` === normalizedRequested,
+        );
+        if (byProviderModel.length === 1) return byProviderModel[0];
+        const byStandardModel = searchModels.filter(
+          (m) => m.model === normalizedRequested && m.variant === "standard",
+        );
+        if (byStandardModel.length === 1) return byStandardModel[0];
+        const byModel = searchModels.filter(
+          (m) => m.model === normalizedRequested,
+        );
+        return byModel.length === 1 ? byModel[0] : undefined;
+      })())
+    : (() => {
+        const preferredFeature = catalog.features.find(
+          (f) => f.key === preferredKey,
+        );
+        if (preferredFeature?.defaultModelId) {
+          const def = searchModels.find(
+            (m) => m.id === preferredFeature.defaultModelId,
+          );
+          if (def) return def;
+        }
+        if (operation === "fetch") {
+          return (
+            searchModels.find((m) => /reader|extract|fetch/i.test(m.model)) ??
+            searchModels[0]
+          );
+        }
+        return (
+          searchModels.find((m) => /search/i.test(m.model)) ?? searchModels[0]
+        );
+      })();
+
+  if (!model) throw new BadRequestException({ code: "MODEL_NOT_FOUND" });
+
+  let featureId: string | undefined;
+  if (headerFeatureId) {
+    const parsed = z.uuid().safeParse(headerFeatureId);
+    if (!parsed.success)
+      throw new BadRequestException({ code: "INVALID_FEATURE_ID" });
+    featureId = parsed.data;
+  } else {
+    const feature =
+      catalog.features.find((f) => f.key === preferredKey) ??
+      catalog.features.find((f) => f.key === fallbackKey) ??
       catalog.features.find((f) => f.defaultModelId === model.id) ??
       (catalog.features.length === 1 ? catalog.features[0] : undefined);
     if (!feature)

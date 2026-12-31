@@ -1,0 +1,1 @@
+ALTER TYPE "AiModelKind" ADD VALUE IF NOT EXISTS 'search';

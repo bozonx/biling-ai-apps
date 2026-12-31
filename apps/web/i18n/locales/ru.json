@@ -542,7 +542,8 @@
         "image": "Изображения",
         "video": "Видео",
         "mt": "Перевод (MT)",
-        "embed": "Эмбеддинги"
+        "embed": "Эмбеддинги",
+        "search": "Веб-поиск"
       },
       "aiModelStatus": {
         "active": "Активна",
@@ -1117,7 +1118,9 @@
         "characters": "Символы",
         "images": "Изображения",
         "video_seconds": "Видео",
-        "cache_write_tokens": "Токены записи в кеш"
+        "cache_write_tokens": "Токены записи в кеш",
+        "tokens": "Токены",
+        "requests": "Запросы"
       },
       "metersShort": {
         "input_tokens": "Вход",
@@ -1129,7 +1132,9 @@
         "characters": "Симв.",
         "images": "Изобр.",
         "video_seconds": "Видео",
-        "cache_write_tokens": "Запись в кеш"
+        "cache_write_tokens": "Запись в кеш",
+        "tokens": "Ток.",
+        "requests": "Запр."
       },
       "errors": {
         "atLeastOnePriceRequired": "Укажите хотя бы одну позицию тарификации",
