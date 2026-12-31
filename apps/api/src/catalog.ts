@@ -280,6 +280,17 @@ export class CatalogService {
       if (code) activePlanCodesSet.add(code);
     }
 
+    const scopeCodes = new Set<string>([product.code]);
+    for (const plan of plans) {
+      for (const code of plan.productScope) scopeCodes.add(code);
+    }
+    const scopeProducts = await this.db.product.findMany({
+      where: { code: { in: Array.from(scopeCodes) } },
+      select: { code: true, name: true },
+    });
+    const productNames: Record<string, string> = {};
+    for (const item of scopeProducts) productNames[item.code] = item.name;
+
     return meCatalogSchema.parse(
       json({
         productId: product.id,
@@ -287,6 +298,7 @@ export class CatalogService {
         plans,
         creditPacks,
         activePlanCodes: Array.from(activePlanCodesSet),
+        productNames,
       }),
     );
   }

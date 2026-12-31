@@ -559,6 +559,8 @@ describe("MeController (/api/v1/me) with Bearer JWT", () => {
             wallets: [],
           }),
         },
+        subscription: { findMany: async () => [] },
+        planGrant: { findMany: async () => [] },
       } as unknown as Database;
 
       const resolver = {
@@ -1024,6 +1026,8 @@ describe("OIDC discovery caching and email verification enforcement", () => {
             wallets: [],
           }),
         },
+        subscription: { findMany: async () => [] },
+        planGrant: { findMany: async () => [] },
       } as unknown as Database;
 
       const resolver = {

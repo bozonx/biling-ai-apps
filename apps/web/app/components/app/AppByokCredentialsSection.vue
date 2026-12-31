@@ -17,7 +17,40 @@ const deleteByokResponseSchema = z.object({
 
 const { t } = useI18n();
 const auth = useAuthStore();
+const wallet = useWalletStore();
 const api = useApi();
+
+const selectedProductId = ref<string>("");
+const productOptions = computed(() =>
+  (auth.account?.products ?? []).map((p) => ({
+    label: p.productName,
+    value: p.productId,
+  })),
+);
+const activeProductId = computed(
+  () =>
+    selectedProductId.value ||
+    wallet.activeProductId ||
+    auth.account?.productId ||
+    "",
+);
+
+watch(
+  () => auth.account?.products,
+  (list) => {
+    if (!list?.length) return;
+    if (
+      !selectedProductId.value ||
+      !list.some((p) => p.productId === selectedProductId.value)
+    ) {
+      const preferred = wallet.activeProductId || auth.account?.productId;
+      selectedProductId.value =
+        list.find((p) => p.productId === preferred)?.productId ??
+        list[0]!.productId;
+    }
+  },
+  { immediate: true },
+);
 
 const loading = ref(false);
 const allowed = ref(false);
@@ -45,11 +78,11 @@ const providerOptions = computed(() =>
 );
 
 async function load() {
-  if (!auth.account?.productId) return;
+  if (!activeProductId.value) return;
   loading.value = true;
   loadError.value = null;
   try {
-    const productId = auth.account.productId;
+    const productId = activeProductId.value;
     const [entitlements, credentials] = await Promise.all([
       api.get("/me/entitlements", meEntitlementsSchema, { productId }),
       api.get(
@@ -68,7 +101,7 @@ async function load() {
 }
 
 watch(
-  () => auth.account?.productId,
+  activeProductId,
   () => {
     void load();
   },
@@ -85,7 +118,7 @@ function openAdd(provider?: string) {
 }
 
 async function submit() {
-  if (!auth.account?.productId || !allowed.value) return;
+  if (!activeProductId.value || !allowed.value) return;
   saving.value = true;
   formError.value = null;
   try {
@@ -94,7 +127,7 @@ async function submit() {
       accountProviderCredentialSummarySchema,
       {
         method: "POST",
-        query: { productId: auth.account.productId },
+        query: { productId: activeProductId.value },
         body: {
           provider: form.provider,
           apiKey: form.apiKey.trim(),
@@ -112,7 +145,7 @@ async function submit() {
 }
 
 async function testKey(provider: string) {
-  if (!auth.account?.productId) return;
+  if (!activeProductId.value) return;
   testingProvider.value = provider;
   feedback.value = null;
   try {
@@ -121,7 +154,7 @@ async function testKey(provider: string) {
       providerCredentialTestResultSchema,
       {
         method: "POST",
-        query: { productId: auth.account.productId },
+        query: { productId: activeProductId.value },
       },
     );
     feedback.value = {
@@ -145,7 +178,7 @@ async function testKey(provider: string) {
 }
 
 async function confirmDelete() {
-  if (!auth.account?.productId || !deletingRow.value) return;
+  if (!activeProductId.value || !deletingRow.value) return;
   const provider = deletingRow.value.provider;
   deleting.value = true;
   try {
@@ -154,7 +187,7 @@ async function confirmDelete() {
       deleteByokResponseSchema,
       {
         method: "POST",
-        query: { productId: auth.account.productId },
+        query: { productId: activeProductId.value },
       },
     );
     deletingRow.value = null;
@@ -177,16 +210,27 @@ async function confirmDelete() {
     :description="t('settings.byok.description')"
   >
     <template #actions>
-      <UButton
-        v-if="allowed"
-        color="primary"
-        variant="soft"
-        size="xs"
-        icon="i-lucide-plus"
-        @click="openAdd()"
-      >
-        {{ t("settings.byok.add") }}
-      </UButton>
+      <div class="flex items-center gap-2">
+        <USelect
+          v-if="productOptions.length > 1"
+          v-model="selectedProductId"
+          :items="productOptions"
+          value-key="value"
+          size="xs"
+          class="w-40"
+          :aria-label="t('settings.byok.selectProduct')"
+        />
+        <UButton
+          v-if="allowed"
+          color="primary"
+          variant="soft"
+          size="xs"
+          icon="i-lucide-plus"
+          @click="openAdd()"
+        >
+          {{ t("settings.byok.add") }}
+        </UButton>
+      </div>
     </template>
 
     <UAlert

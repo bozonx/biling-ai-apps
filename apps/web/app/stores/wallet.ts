@@ -12,10 +12,17 @@ import {
   type Wallet,
 } from "@billing/contracts";
 
+interface ProductTarget {
+  productId?: string;
+  productCode?: string;
+}
+
 /** Wallet balance, entitlements, and operation history of the signed-in account. */
 export const useWalletStore = defineStore("wallet", {
   state: () => ({
     selectedProductId: "" as string,
+    selectedProductCode: "" as string,
+    requestSeq: 0,
     wallet: null as Wallet | null,
     walletLoading: false,
     walletError: null as unknown,
@@ -43,81 +50,125 @@ export const useWalletStore = defineStore("wallet", {
     recentOperations: (state) => state.operations.slice(0, 5),
     activeProductId(state): string | undefined {
       if (state.selectedProductId) return state.selectedProductId;
+      if (state.selectedProductCode) {
+        const match = useAuthStore().account?.products?.find(
+          (p) => p.productCode === state.selectedProductCode,
+        );
+        return match?.productId;
+      }
       return useAuthStore().account?.productId;
+    },
+    productQuery(state): Record<string, string> | undefined {
+      if (state.selectedProductId)
+        return { productId: state.selectedProductId };
+      if (state.selectedProductCode) {
+        const match = useAuthStore().account?.products?.find(
+          (p) => p.productCode === state.selectedProductCode,
+        );
+        return match
+          ? { productId: match.productId }
+          : { productCode: state.selectedProductCode };
+      }
+      const fallback = useAuthStore().account?.productId;
+      return fallback ? { productId: fallback } : undefined;
     },
   },
   actions: {
-    selectProduct(productId: string) {
-      if (this.selectedProductId === productId) return;
-      this.selectedProductId = productId;
-      this.operations = [];
-      this.operationsHasMore = false;
+    setActiveProduct(target: ProductTarget) {
+      const nextId = target.productId ?? "";
+      const nextCode = target.productCode ?? "";
+      const sameId = nextId === this.selectedProductId;
+      const sameCode = nextCode === this.selectedProductCode;
+      if (sameId && sameCode) return;
+
+      this.selectedProductId = nextId;
+      this.selectedProductCode = nextCode;
+      this.requestSeq++;
+      this.wallet = null;
+      this.walletError = null;
+      this.entitlements = null;
       this.catalog = null;
       this.catalogError = null;
+      this.dailyUsage = null;
+      this.dailyUsageError = null;
+      this.operations = [];
+      this.operationsHasMore = false;
+      this.operationsError = null;
+      this.operationsLoaded = false;
+    },
+    selectProduct(productId: string) {
+      if (this.selectedProductId === productId) return;
+      this.setActiveProduct({ productId });
       void this.refresh();
     },
     async fetchWallet() {
       const auth = useAuthStore();
       const version = auth.generation;
+      const seq = this.requestSeq;
       this.walletLoading = true;
       this.walletError = null;
       try {
-        const productId = this.activeProductId;
         const result = await useApi().get(
           "/me/wallet",
           walletSchema,
-          productId ? { productId } : undefined,
+          this.productQuery,
         );
-        if (version !== auth.generation) return;
+        if (version !== auth.generation || seq !== this.requestSeq) return;
         this.wallet = result;
       } catch (error) {
-        if (version !== auth.generation) return;
+        if (version !== auth.generation || seq !== this.requestSeq) return;
         this.walletError = error;
       } finally {
-        if (version === auth.generation) this.walletLoading = false;
+        if (version === auth.generation && seq === this.requestSeq) {
+          this.walletLoading = false;
+        }
       }
     },
     async fetchEntitlements() {
       const auth = useAuthStore();
       const version = auth.generation;
+      const seq = this.requestSeq;
       this.entitlementsLoading = true;
       try {
-        const productId = this.activeProductId;
         const result = await useApi().get(
           "/me/entitlements",
           meEntitlementsSchema,
-          productId ? { productId } : undefined,
+          this.productQuery,
         );
-        if (version !== auth.generation) return;
+        if (version !== auth.generation || seq !== this.requestSeq) return;
         this.entitlements = result;
       } catch {
-        if (version !== auth.generation) return;
+        if (version !== auth.generation || seq !== this.requestSeq) return;
         this.entitlements = null;
       } finally {
-        if (version === auth.generation) this.entitlementsLoading = false;
+        if (version === auth.generation && seq === this.requestSeq) {
+          this.entitlementsLoading = false;
+        }
       }
     },
     async fetchOperations() {
       const auth = useAuthStore();
       const version = auth.generation;
+      const seq = this.requestSeq;
       this.operationsLoading = true;
       this.operationsError = null;
       try {
-        const productId = this.activeProductId;
         const result = await useApi().get(
           "/me/operations",
           operationsSchema,
-          productId ? { productId } : undefined,
+          this.productQuery,
         );
-        if (version !== auth.generation) return;
+        if (version !== auth.generation || seq !== this.requestSeq) return;
         this.operations = result;
         this.operationsHasMore = result.length >= 50;
         this.operationsLoaded = true;
       } catch (error) {
-        if (version !== auth.generation) return;
+        if (version !== auth.generation || seq !== this.requestSeq) return;
         this.operationsError = error;
       } finally {
-        if (version === auth.generation) this.operationsLoading = false;
+        if (version === auth.generation && seq === this.requestSeq) {
+          this.operationsLoading = false;
+        }
       }
     },
     async loadMoreOperations() {
@@ -125,18 +176,20 @@ export const useWalletStore = defineStore("wallet", {
       if (!last || this.operationsLoadingMore) return;
       const auth = useAuthStore();
       const version = auth.generation;
+      const seq = this.requestSeq;
       this.operationsLoadingMore = true;
       try {
-        const productId = this.activeProductId;
         const result = await useApi().get("/me/operations", operationsSchema, {
-          ...(productId ? { productId } : {}),
+          ...(this.productQuery ?? {}),
           before: last.walletSeq,
         });
-        if (version !== auth.generation) return;
+        if (version !== auth.generation || seq !== this.requestSeq) return;
         this.operations = [...this.operations, ...result];
         this.operationsHasMore = result.length >= 50;
       } finally {
-        if (version === auth.generation) this.operationsLoadingMore = false;
+        if (version === auth.generation && seq === this.requestSeq) {
+          this.operationsLoadingMore = false;
+        }
       }
     },
     async fetchDailyUsage(days?: number) {
@@ -144,42 +197,46 @@ export const useWalletStore = defineStore("wallet", {
       this.dailyUsageDays = targetDays;
       const auth = useAuthStore();
       const version = auth.generation;
+      const seq = this.requestSeq;
       this.dailyUsageLoading = true;
       this.dailyUsageError = null;
       try {
-        const productId = this.activeProductId;
         const result = await useApi().get("/me/usage/daily", dailyUsageSchema, {
-          ...(productId ? { productId } : {}),
+          ...(this.productQuery ?? {}),
           days: String(targetDays),
         });
-        if (version !== auth.generation) return;
+        if (version !== auth.generation || seq !== this.requestSeq) return;
         this.dailyUsage = result;
       } catch (error) {
-        if (version !== auth.generation) return;
+        if (version !== auth.generation || seq !== this.requestSeq) return;
         this.dailyUsageError = error;
       } finally {
-        if (version === auth.generation) this.dailyUsageLoading = false;
+        if (version === auth.generation && seq === this.requestSeq) {
+          this.dailyUsageLoading = false;
+        }
       }
     },
     async fetchCatalog() {
       const auth = useAuthStore();
       const version = auth.generation;
+      const seq = this.requestSeq;
       this.catalogLoading = true;
       this.catalogError = null;
       try {
-        const productId = this.activeProductId;
         const result = await useApi().get(
           "/me/catalog",
           meCatalogSchema,
-          productId ? { productId } : undefined,
+          this.productQuery,
         );
-        if (version !== auth.generation) return;
+        if (version !== auth.generation || seq !== this.requestSeq) return;
         this.catalog = result;
       } catch (error) {
-        if (version !== auth.generation) return;
+        if (version !== auth.generation || seq !== this.requestSeq) return;
         this.catalogError = error;
       } finally {
-        if (version === auth.generation) this.catalogLoading = false;
+        if (version === auth.generation && seq === this.requestSeq) {
+          this.catalogLoading = false;
+        }
       }
     },
     refresh() {

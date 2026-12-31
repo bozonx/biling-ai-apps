@@ -3,7 +3,9 @@ const props = defineProps<{ item: NavItem; compact?: boolean }>();
 const emit = defineEmits<{ navigate: [] }>();
 const route = useRoute();
 const { t } = useI18n();
-const active = computed(() => isNavActive(route.path, props.item.to));
+const active = computed(() =>
+  isNavActive(route.path, props.item.to, props.item.exact),
+);
 </script>
 
 <template>

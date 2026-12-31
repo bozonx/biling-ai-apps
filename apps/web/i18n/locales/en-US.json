@@ -29,7 +29,24 @@
     "dashboard": "Overview",
     "storefront": "Plans & credits",
     "operations": "Operations",
-    "settings": "Settings"
+    "settings": "Settings",
+    "products": "My products",
+    "billing": "Subscriptions & billing",
+    "openProduct": "Open {product}",
+    "switchProduct": "Switch product"
+  },
+  "products": {
+    "title": "My products",
+    "description": "Select a product to view its balance, plan, and operation history",
+    "openCabinet": "Open portal",
+    "availableCredits": "Available credits",
+    "noPlan": "No subscription",
+    "emptyTitle": "No products yet",
+    "emptyDescription": "This account does not have any connected products yet.",
+    "notFoundTitle": "Product not found",
+    "notFoundDescription": "Check the link or go back to your list of products.",
+    "backToProducts": "Back to products",
+    "viewBilling": "Subscriptions & billing"
   },
   "theme": {
     "title": "Theme",
@@ -55,13 +72,19 @@
     "signOut": "Sign out"
   },
   "dashboard": {
-    "title": "Overview",
+    "titleForProduct": "Overview — {product}",
+    "pageTitle": "Overview — {product}",
     "description": "Credit wallet status",
     "recentOperations": "Recent operations",
     "activeBuckets": "Active credit buckets",
     "expiresAt": "expires",
     "permanentBucket": "no expiry",
     "planAndEntitlements": "Plan & entitlements",
+    "manageSubscription": "Manage subscription",
+    "bundleBadge": "Bundle",
+    "includesProducts": "Includes:",
+    "renewsAt": "Renews",
+    "cancelsAt": "Cancels",
     "spentInPeriod": "Spent in {count}d",
     "nextExpiry": "Next expiration",
     "noExpiringBuckets": "No expiring credits",
@@ -90,11 +113,15 @@
     }
   },
   "storefront": {
-    "title": "Plans & credits",
-    "description": "Available subscriptions and extra credit packs for the selected product",
+    "titleForProduct": "Plans & credits — {product}",
+    "pageTitle": "Plans & credits — {product}",
+    "description": "Available subscriptions and extra credit packs for this product",
     "checkoutNoticeTitle": "Online checkout coming soon",
     "checkoutNoticeDescription": "You can already browse the catalog. Payment provider checkout will be enabled in the next step.",
     "plansTitle": "Plans",
+    "bundlesTitle": "Save with bundles",
+    "bundlesDescription": "Shared subscriptions that unlock access to multiple products at once",
+    "includedProducts": "Includes:",
     "creditPacksTitle": "Credit packs",
     "savePercent": "−{percent}%",
     "saveUpToPercent": "up to −{percent}%",
@@ -149,7 +176,8 @@
     }
   },
   "operations": {
-    "title": "Operations",
+    "titleForProduct": "Operations — {product}",
+    "pageTitle": "Operations — {product}",
     "description": "Balance change history",
     "kind": "Type",
     "amount": "Amount",
@@ -169,6 +197,47 @@
       "adjustment": "Adjustment"
     }
   },
+  "billing": {
+    "title": "Subscriptions & billing",
+    "description": "Shared subscriptions, bundles, and payment history for your account",
+    "subscriptionsTitle": "Account subscriptions",
+    "subscriptionsEmpty": "No subscriptions yet",
+    "subscriptionsEmptyDescription": "Your active subscriptions and multi-product bundles will appear here.",
+    "paymentsTitle": "Payment history",
+    "paymentsEmpty": "No payments yet",
+    "paymentsEmptyDescription": "Subscription and credit pack payments will appear here.",
+    "bundleMultiProductNotice": "This subscription covers multiple products ({products}). Changing or canceling it affects access across all of them.",
+    "periodEnd": "Period ends",
+    "cancelScheduled": "Scheduled to cancel at period end",
+    "columns": {
+      "date": "Date",
+      "item": "Item",
+      "source": "Source",
+      "amount": "Amount",
+      "status": "Status"
+    },
+    "subscriptionStatuses": {
+      "trialing": "Trialing",
+      "active": "Active",
+      "past_due": "Past due",
+      "read_only": "Read only",
+      "expired": "Expired"
+    },
+    "paymentStatuses": {
+      "pending": "Pending",
+      "succeeded": "Succeeded",
+      "failed": "Failed",
+      "refunded": "Refunded",
+      "partially_refunded": "Partially refunded",
+      "chargeback": "Chargeback"
+    },
+    "paymentKinds": {
+      "subscription_initial": "Initial subscription",
+      "subscription_renewal": "Subscription renewal",
+      "subscription_change": "Plan change",
+      "one_time": "One-time purchase"
+    }
+  },
   "settings": {
     "title": "Settings",
     "description": "Appearance and account details",
@@ -180,7 +249,6 @@
       "signInMethod": "Sign-in method",
       "status": "Status",
       "accountId": "Account ID",
-      "productId": "Product ID",
       "signOutDescription": "End the session in this browser."
     },
     "profile": {
@@ -194,6 +262,7 @@
     "byok": {
       "title": "My API keys (BYOK)",
       "description": "Use your own AI provider keys instead of platform credits.",
+      "selectProduct": "Select product",
       "add": "Add key",
       "empty": "No provider keys saved yet.",
       "notAllowed": "Your current plan does not include Bring Your Own Key (BYOK).",

@@ -29,7 +29,24 @@
     "dashboard": "Обзор",
     "storefront": "Тарифы и кредиты",
     "operations": "Операции",
-    "settings": "Настройки"
+    "settings": "Настройки",
+    "products": "Мои продукты",
+    "billing": "Подписки и платежи",
+    "openProduct": "В {product}",
+    "switchProduct": "Переключить продукт"
+  },
+  "products": {
+    "title": "Мои продукты",
+    "description": "Выберите продукт, чтобы посмотреть баланс, тариф и историю операций",
+    "openCabinet": "Открыть кабинет",
+    "availableCredits": "Доступно кредитов",
+    "noPlan": "Без подписки",
+    "emptyTitle": "Продуктов пока нет",
+    "emptyDescription": "У этого аккаунта ещё нет подключённых продуктов.",
+    "notFoundTitle": "Продукт не найден",
+    "notFoundDescription": "Проверьте ссылку или вернитесь к списку ваших продуктов.",
+    "backToProducts": "К списку продуктов",
+    "viewBilling": "Подписки и платежи"
   },
   "theme": {
     "title": "Тема",
@@ -55,13 +72,19 @@
     "signOut": "Выйти"
   },
   "dashboard": {
-    "title": "Обзор",
+    "titleForProduct": "Обзор — {product}",
+    "pageTitle": "Обзор — {product}",
     "description": "Состояние кошелька кредитов",
     "recentOperations": "Последние операции",
     "activeBuckets": "Активные партии кредитов",
     "expiresAt": "истекает",
     "permanentBucket": "бессрочно",
     "planAndEntitlements": "Тариф и права",
+    "manageSubscription": "Управление подпиской",
+    "bundleBadge": "Бандл",
+    "includesProducts": "Включает:",
+    "renewsAt": "Продлится",
+    "cancelsAt": "Отменится",
     "spentInPeriod": "Расход за {count} дн.",
     "nextExpiry": "Ближайшее сгорание",
     "noExpiringBuckets": "Нет сгорающих",
@@ -90,11 +113,15 @@
     }
   },
   "storefront": {
-    "title": "Тарифы и кредиты",
-    "description": "Доступные подписки и пакеты дополнительных кредитов для выбранного продукта",
+    "titleForProduct": "Тарифы и кредиты — {product}",
+    "pageTitle": "Тарифы и кредиты — {product}",
+    "description": "Доступные подписки и пакеты дополнительных кредитов для этого продукта",
     "checkoutNoticeTitle": "Онлайн-оплата скоро появится",
     "checkoutNoticeDescription": "Каталог уже доступен для просмотра. Переход к оплате через платёжного провайдера будет подключён на следующем этапе.",
     "plansTitle": "Тарифные планы",
+    "bundlesTitle": "Выгоднее в комплекте",
+    "bundlesDescription": "Общие подписки, которые сразу открывают доступ к нескольким продуктам",
+    "includedProducts": "Включает:",
     "creditPacksTitle": "Пакеты кредитов",
     "savePercent": "−{percent}%",
     "saveUpToPercent": "до −{percent}%",
@@ -149,7 +176,8 @@
     }
   },
   "operations": {
-    "title": "Операции",
+    "titleForProduct": "Операции — {product}",
+    "pageTitle": "Операции — {product}",
     "description": "История изменений баланса",
     "kind": "Тип",
     "amount": "Сумма",
@@ -169,6 +197,47 @@
       "adjustment": "Корректировка"
     }
   },
+  "billing": {
+    "title": "Подписки и платежи",
+    "description": "Общие подписки, комплекты и история платежей аккаунта",
+    "subscriptionsTitle": "Подписки аккаунта",
+    "subscriptionsEmpty": "Активных подписок нет",
+    "subscriptionsEmptyDescription": "Здесь появятся оформленные подписки и бандлы по всем продуктам.",
+    "paymentsTitle": "История платежей",
+    "paymentsEmpty": "Платежей пока нет",
+    "paymentsEmptyDescription": "Здесь отобразятся оплаты подписок и пакетов кредитов.",
+    "bundleMultiProductNotice": "Эта подписка охватывает несколько продуктов ({products}). Её изменение или отмена затронет доступ во всех них.",
+    "periodEnd": "Период до",
+    "cancelScheduled": "Запланирована отмена в конце периода",
+    "columns": {
+      "date": "Дата",
+      "item": "Позиция",
+      "source": "Источник",
+      "amount": "Сумма",
+      "status": "Статус"
+    },
+    "subscriptionStatuses": {
+      "trialing": "Пробный период",
+      "active": "Активна",
+      "past_due": "Просрочена оплата",
+      "read_only": "Только чтение",
+      "expired": "Истекла"
+    },
+    "paymentStatuses": {
+      "pending": "В обработке",
+      "succeeded": "Оплачен",
+      "failed": "Ошибка",
+      "refunded": "Возврат",
+      "partially_refunded": "Частичный возврат",
+      "chargeback": "Чарджбэк"
+    },
+    "paymentKinds": {
+      "subscription_initial": "Первая оплата подписки",
+      "subscription_renewal": "Продление подписки",
+      "subscription_change": "Смена тарифа",
+      "one_time": "Разовая покупка"
+    }
+  },
   "settings": {
     "title": "Настройки",
     "description": "Внешний вид и данные аккаунта",
@@ -180,7 +249,6 @@
       "signInMethod": "Способ входа",
       "status": "Статус",
       "accountId": "ID аккаунта",
-      "productId": "ID продукта",
       "signOutDescription": "Завершить сеанс в этом браузере."
     },
     "profile": {
@@ -194,6 +262,7 @@
     "byok": {
       "title": "Мои API-ключи (BYOK)",
       "description": "Используйте собственные ключи AI-провайдеров вместо кредитов платформы.",
+      "selectProduct": "Выберите продукт",
       "add": "Добавить ключ",
       "empty": "Сохранённых ключей провайдеров пока нет.",
       "notAllowed": "Ваш текущий тариф не включает использование собственных ключей (BYOK).",

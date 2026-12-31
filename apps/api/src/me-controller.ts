@@ -20,6 +20,7 @@ import {
   accountContextSchema,
   accountProviderCredentialSummarySchema,
   dailyUsageSchema,
+  meBillingSchema,
   meEntitlementsSchema,
   operationsSchema,
   providerCredentialConfigSchema,
@@ -75,8 +76,49 @@ export class MeController {
     return this.credentials;
   }
 
+  private extractProductAppUrl(display: unknown): string | null {
+    if (!display || typeof display !== "object" || Array.isArray(display)) {
+      return null;
+    }
+    const record = display as Record<string, unknown>;
+    const raw = record.appUrl ?? record.url;
+    if (typeof raw !== "string") return null;
+    const trimmed = raw.trim();
+    return /^https?:\/\//i.test(trimmed) ? trimmed : null;
+  }
+
+  private async loadProductNames(
+    codes: Iterable<string>,
+  ): Promise<Record<string, string>> {
+    const unique = Array.from(new Set(codes)).filter((c) => c.length > 0);
+    if (unique.length === 0) return {};
+    const rows = await this.db.product.findMany({
+      where: { code: { in: unique } },
+      select: { code: true, name: true },
+    });
+    const map: Record<string, string> = {};
+    for (const row of rows) map[row.code] = row.name;
+    return map;
+  }
+
+  private async resolveProductIdByCode(productCode: string): Promise<string> {
+    const normalized = productCode.trim();
+    if (!normalized) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    const product = await this.db.product.findUnique({
+      where: { code: normalized },
+      select: { id: true, status: true },
+    });
+    if (!product || product.status !== "active") {
+      throw new NotFoundException({ code: "PRODUCT_NOT_FOUND" });
+    }
+    return product.id;
+  }
+
   private async resolveDefaultProductId(
     productIdQuery: string | undefined,
+    productCodeQuery: string | undefined,
     clientId: string | undefined,
   ): Promise<string> {
     if (productIdQuery) {
@@ -85,6 +127,10 @@ export class MeController {
         throw new BadRequestException({ code: "INVALID_REQUEST" });
       }
       return parsed.data;
+    }
+
+    if (productCodeQuery) {
+      return this.resolveProductIdByCode(productCodeQuery);
     }
 
     if (clientId) {
@@ -123,9 +169,14 @@ export class MeController {
   private async context(
     authorization?: string,
     productIdQuery?: string,
-    options?: { allowSuspended?: boolean; idToken?: string },
+    options?: {
+      allowSuspended?: boolean;
+      idToken?: string;
+      productCodeQuery?: string;
+    },
   ): Promise<{ accountId: string; productId: string }> {
     const allowSuspended = options?.allowSuspended === true;
+    const productCodeQuery = options?.productCodeQuery;
     if (authorization !== undefined) {
       if (!authorization.startsWith("Bearer ")) {
         throw new UnauthorizedException({ code: "AUTH_REQUIRED" });
@@ -164,6 +215,7 @@ export class MeController {
       }
       const productId = await this.resolveDefaultProductId(
         productIdQuery,
+        productCodeQuery,
         claims.clientId,
       );
       const resolved = await this.identityResolver.resolveOrCreate({
@@ -188,9 +240,14 @@ export class MeController {
       process.env.DEV_ACCOUNT_ENABLED === "true"
     ) {
       const defaultProductId = z.uuid().parse(process.env.DEV_PRODUCT_ID);
+      const productId = productIdQuery
+        ? this.resolveProductId(productIdQuery, defaultProductId)
+        : productCodeQuery
+          ? await this.resolveProductIdByCode(productCodeQuery)
+          : defaultProductId;
       return {
         accountId: z.uuid().parse(process.env.DEV_ACCOUNT_ID),
-        productId: this.resolveProductId(productIdQuery, defaultProductId),
+        productId,
       };
     }
 
@@ -210,23 +267,58 @@ export class MeController {
     @Headers("authorization") auth?: string,
     @Query("productId") productIdQuery?: string,
     @Headers("x-oidc-id-token") idToken?: string,
+    @Query("productCode") productCodeQuery?: string,
   ) {
     const { accountId, productId } = await this.context(auth, productIdQuery, {
       allowSuspended: true,
       idToken,
+      productCodeQuery,
     });
-    const acc = await this.db.billingAccount.findUnique({
-      where: { id: accountId },
-      include: {
-        owner: { select: { displayName: true } },
-        wallets: {
-          include: {
-            product: { select: { id: true, code: true, name: true } },
+    const now = new Date();
+    const [acc, activeSubscriptions, activeGrants] = await Promise.all([
+      this.db.billingAccount.findUnique({
+        where: { id: accountId },
+        include: {
+          owner: { select: { displayName: true } },
+          wallets: {
+            include: {
+              product: {
+                select: { id: true, code: true, name: true, display: true },
+              },
+            },
+            orderBy: { product: { code: "asc" } },
           },
-          orderBy: { product: { code: "asc" } },
         },
-      },
-    });
+      }),
+      this.db.subscription.findMany({
+        where: {
+          accountId,
+          status: { in: ["active", "trialing", "past_due", "read_only"] },
+          endedAt: null,
+        },
+        include: {
+          planVersion: {
+            include: {
+              plan: { select: { name: true, productScope: true } },
+            },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+      this.db.planGrant.findMany({
+        where: {
+          accountId,
+          status: "active",
+          startsAt: { lte: now },
+          OR: [{ endsAt: null }, { endsAt: { gt: now } }],
+        },
+        include: {
+          plan: { select: { name: true } },
+          planVersion: { select: { plan: { select: { name: true } } } },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+    ]);
     if (!acc) throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND" });
     return accountContextSchema.parse(
       json({
@@ -238,14 +330,27 @@ export class MeController {
         country: acc.country,
         locale: acc.locale,
         status: acc.status,
-        products: acc.wallets.map((w) => ({
-          productId: w.product.id,
-          productCode: w.product.code,
-          productName: w.product.name,
-          balanceMilli: w.balanceMilli,
-          heldMilli: w.heldMilli,
-          debtMilli: w.debtMilli,
-        })),
+        products: acc.wallets.map((w) => {
+          const sub = activeSubscriptions.find((s) =>
+            s.planVersion.plan.productScope.includes(w.product.code),
+          );
+          const grant = activeGrants.find((g) => g.productId === w.product.id);
+          const activePlanName =
+            sub?.planVersion.plan.name ??
+            grant?.planVersion?.plan.name ??
+            grant?.plan?.name ??
+            null;
+          return {
+            productId: w.product.id,
+            productCode: w.product.code,
+            productName: w.product.name,
+            balanceMilli: w.balanceMilli,
+            heldMilli: w.heldMilli,
+            debtMilli: w.debtMilli,
+            appUrl: this.extractProductAppUrl(w.product.display),
+            activePlanName,
+          };
+        }),
       }),
     );
   }
@@ -306,9 +411,12 @@ export class MeController {
   @Get("wallet")
   async wallet(
     @Query("productId") productIdQuery?: string,
+    @Query("productCode") productCodeQuery?: string,
     @Headers("authorization") auth?: string,
   ) {
-    const { accountId, productId } = await this.context(auth, productIdQuery);
+    const { accountId, productId } = await this.context(auth, productIdQuery, {
+      productCodeQuery,
+    });
     const balance = await this.wallets.balance(accountId, productId);
     const buckets = await this.db.creditBucket.findMany({
       where: {
@@ -338,10 +446,13 @@ export class MeController {
   @Get("operations")
   async operations(
     @Query("productId") productIdQuery?: string,
+    @Query("productCode") productCodeQuery?: string,
     @Query("before") before?: string,
     @Headers("authorization") auth?: string,
   ) {
-    const { accountId, productId } = await this.context(auth, productIdQuery);
+    const { accountId, productId } = await this.context(auth, productIdQuery, {
+      productCodeQuery,
+    });
     let cursor: string | undefined;
     if (before !== undefined) {
       const parsed = z
@@ -360,11 +471,18 @@ export class MeController {
   @Get("entitlements")
   async entitlements(
     @Query("productId") productIdQuery?: string,
+    @Query("productCode") productCodeQuery?: string,
     @Headers("authorization") auth?: string,
   ) {
-    const { accountId, productId } = await this.context(auth, productIdQuery);
+    const { accountId, productId } = await this.context(auth, productIdQuery, {
+      productCodeQuery,
+    });
     const now = new Date();
-    const [entitlements, grants] = await Promise.all([
+    const product = await this.db.product.findUnique({
+      where: { id: productId },
+      select: { code: true },
+    });
+    const [entitlements, grants, subscriptions] = await Promise.all([
       this.wallets.entitlements(accountId, productId),
       this.db.planGrant.findMany({
         where: {
@@ -375,14 +493,61 @@ export class MeController {
           OR: [{ endsAt: null }, { endsAt: { gt: now } }],
         },
         include: {
-          plan: { select: { code: true, name: true } },
+          plan: {
+            select: { code: true, name: true, kind: true, productScope: true },
+          },
           planVersion: {
-            select: { plan: { select: { code: true, name: true } } },
+            select: {
+              plan: {
+                select: {
+                  code: true,
+                  name: true,
+                  kind: true,
+                  productScope: true,
+                },
+              },
+            },
           },
         },
         orderBy: { createdAt: "desc" },
       }),
+      product
+        ? this.db.subscription.findMany({
+            where: {
+              accountId,
+              status: { in: ["active", "trialing", "past_due", "read_only"] },
+              endedAt: null,
+              planVersion: {
+                plan: { productScope: { has: product.code } },
+              },
+            },
+            include: {
+              planVersion: {
+                include: {
+                  plan: {
+                    select: {
+                      code: true,
+                      name: true,
+                      kind: true,
+                      productScope: true,
+                    },
+                  },
+                },
+              },
+            },
+            orderBy: { createdAt: "desc" },
+          })
+        : Promise.resolve([]),
     ]);
+    const scopeCodes: string[] = [];
+    for (const s of subscriptions) {
+      scopeCodes.push(...s.planVersion.plan.productScope);
+    }
+    for (const g of grants) {
+      const scope = g.planVersion?.plan.productScope ?? g.plan?.productScope;
+      if (scope) scopeCodes.push(...scope);
+    }
+    const productNames = await this.loadProductNames(scopeCodes);
     return meEntitlementsSchema.parse(
       json({
         entitlements,
@@ -392,9 +557,97 @@ export class MeController {
           status: g.status,
           planCode: g.planVersion?.plan.code ?? g.plan?.code ?? null,
           planName: g.planVersion?.plan.name ?? g.plan?.name ?? null,
+          planKind: g.planVersion?.plan.kind ?? g.plan?.kind ?? null,
+          productScope:
+            g.planVersion?.plan.productScope ?? g.plan?.productScope ?? [],
           startsAt: g.startsAt,
           endsAt: g.endsAt,
         })),
+        subscriptions: subscriptions.map((s) => ({
+          id: s.id,
+          status: s.status,
+          planCode: s.planVersion.plan.code,
+          planName: s.planVersion.plan.name,
+          planKind: s.planVersion.plan.kind,
+          productScope: s.planVersion.plan.productScope,
+          currentPeriodEnd: s.currentPeriodEnd,
+          cancelAtPeriodEnd: s.cancelAtPeriodEnd,
+        })),
+        productNames,
+      }),
+    );
+  }
+
+  @Get("billing")
+  async billing(@Headers("authorization") auth?: string) {
+    const { accountId } = await this.context(auth, undefined, {
+      allowSuspended: true,
+    });
+    const [subscriptions, payments] = await Promise.all([
+      this.db.subscription.findMany({
+        where: { accountId },
+        include: {
+          planVersion: {
+            include: {
+              plan: {
+                select: {
+                  code: true,
+                  name: true,
+                  kind: true,
+                  productScope: true,
+                },
+              },
+            },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+      this.db.payment.findMany({
+        where: { accountId },
+        include: {
+          planVersion: {
+            include: {
+              plan: { select: { name: true } },
+            },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 50,
+      }),
+    ]);
+    const scopeCodes: string[] = [];
+    for (const s of subscriptions) {
+      scopeCodes.push(...s.planVersion.plan.productScope);
+    }
+    const productNames = await this.loadProductNames(scopeCodes);
+    return meBillingSchema.parse(
+      json({
+        subscriptions: subscriptions.map((s) => ({
+          id: s.id,
+          source: s.source,
+          status: s.status,
+          planCode: s.planVersion.plan.code,
+          planName: s.planVersion.plan.name,
+          planKind: s.planVersion.plan.kind,
+          productScope: s.planVersion.plan.productScope,
+          currentPeriodStart: s.currentPeriodStart,
+          currentPeriodEnd: s.currentPeriodEnd,
+          trialEndsAt: s.trialEndsAt,
+          cancelAtPeriodEnd: s.cancelAtPeriodEnd,
+          endedAt: s.endedAt,
+        })),
+        payments: payments.map((p) => ({
+          id: p.id,
+          kind: p.kind,
+          status: p.status,
+          source: p.source,
+          amountMicros: p.grossMicros,
+          currency: p.currency,
+          paidAt: p.occurredAt,
+          createdAt: p.createdAt,
+          planName: p.planVersion?.plan.name ?? null,
+        })),
+        productNames,
       }),
     );
   }
@@ -402,12 +655,15 @@ export class MeController {
   @Get("catalog")
   async catalog(
     @Query("productId") productIdQuery?: string,
+    @Query("productCode") productCodeQuery?: string,
     @Query("source") source?: string,
     @Query("region") region?: string,
     @Query("currency") currency?: string,
     @Headers("authorization") auth?: string,
   ) {
-    const { accountId, productId } = await this.context(auth, productIdQuery);
+    const { accountId, productId } = await this.context(auth, productIdQuery, {
+      productCodeQuery,
+    });
     return this.catalogService.getMeCatalog(accountId, productId, {
       source,
       region,
@@ -437,10 +693,13 @@ export class MeController {
   @Get("usage/daily")
   async dailyUsage(
     @Query("productId") productIdQuery?: string,
+    @Query("productCode") productCodeQuery?: string,
     @Query("days") daysQuery?: string,
     @Headers("authorization") auth?: string,
   ) {
-    const { accountId, productId } = await this.context(auth, productIdQuery);
+    const { accountId, productId } = await this.context(auth, productIdQuery, {
+      productCodeQuery,
+    });
     let days = 30;
     if (daysQuery !== undefined) {
       const parsed = z.coerce

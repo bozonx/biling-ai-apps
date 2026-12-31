@@ -17,6 +17,8 @@ test("development account is disabled by default and always disabled in producti
           wallets: [],
         }),
       },
+      subscription: { findMany: async () => [] },
+      planGrant: { findMany: async () => [] },
     } as unknown as Database;
     const controller = new MeController(db, {} as WalletService);
     delete process.env.DEV_ACCOUNT_ENABLED;
@@ -62,6 +64,8 @@ test("updateProfile resets emailVerifiedAt when email changes", async () => {
           return args.data;
         },
       },
+      subscription: { findMany: async () => [] },
+      planGrant: { findMany: async () => [] },
       $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(db),
     } as unknown as Database;
 
@@ -100,6 +104,7 @@ test("catalog returns plans, creditPacks, and deduplicated activePlanCodes", asy
           code: "app_a",
           status: "active",
         }),
+        findMany: async () => [{ code: "app_a", name: "App A" }],
       },
       plan: {
         findMany: async () => [

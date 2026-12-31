@@ -67,6 +67,8 @@ export const accountProductWalletSchema = z.object({
   balanceMilli: unsignedInteger,
   heldMilli: unsignedInteger,
   debtMilli: unsignedInteger,
+  appUrl: z.string().nullable().optional(),
+  activePlanName: z.string().nullable().optional(),
 });
 export type AccountProductWallet = z.infer<typeof accountProductWalletSchema>;
 
@@ -91,10 +93,24 @@ export const mePlanGrantSchema = z.object({
   status: z.string(),
   planCode: z.string().nullable(),
   planName: z.string().nullable(),
+  planKind: z.enum(["base", "addon", "bundle"]).nullable().optional(),
+  productScope: z.array(z.string()).optional(),
   startsAt: z.iso.datetime(),
   endsAt: z.iso.datetime().nullable(),
 });
 export type MePlanGrant = z.infer<typeof mePlanGrantSchema>;
+
+export const meActiveSubscriptionSchema = z.object({
+  id: z.uuid(),
+  status: z.string(),
+  planCode: z.string(),
+  planName: z.string(),
+  planKind: z.enum(["base", "addon", "bundle"]),
+  productScope: z.array(z.string()),
+  currentPeriodEnd: z.iso.datetime(),
+  cancelAtPeriodEnd: z.boolean(),
+});
+export type MeActiveSubscription = z.infer<typeof meActiveSubscriptionSchema>;
 
 export const meEntitlementsSchema = z.object({
   entitlements: z.record(
@@ -102,6 +118,8 @@ export const meEntitlementsSchema = z.object({
     z.union([z.boolean(), z.number(), z.string()]),
   ),
   planGrants: z.array(mePlanGrantSchema),
+  subscriptions: z.array(meActiveSubscriptionSchema).optional(),
+  productNames: z.record(z.string(), z.string()).optional(),
 });
 export type MeEntitlements = z.infer<typeof meEntitlementsSchema>;
 
@@ -407,8 +425,45 @@ export const meCatalogSchema = z.object({
   plans: z.array(catalogPlanSchema),
   creditPacks: z.array(catalogCreditPackSchema),
   activePlanCodes: z.array(z.string()),
+  productNames: z.record(z.string(), z.string()).optional(),
 });
 export type MeCatalog = z.infer<typeof meCatalogSchema>;
+
+export const meBillingSubscriptionSchema = z.object({
+  id: z.uuid(),
+  source: z.string(),
+  status: z.string(),
+  planCode: z.string(),
+  planName: z.string(),
+  planKind: z.enum(["base", "addon", "bundle"]),
+  productScope: z.array(z.string()),
+  currentPeriodStart: z.iso.datetime(),
+  currentPeriodEnd: z.iso.datetime(),
+  trialEndsAt: z.iso.datetime().nullable(),
+  cancelAtPeriodEnd: z.boolean(),
+  endedAt: z.iso.datetime().nullable(),
+});
+export type MeBillingSubscription = z.infer<typeof meBillingSubscriptionSchema>;
+
+export const meBillingPaymentSchema = z.object({
+  id: z.uuid(),
+  kind: z.string(),
+  status: z.string(),
+  source: z.string(),
+  amountMicros: unsignedInteger,
+  currency: z.string(),
+  paidAt: z.iso.datetime().nullable(),
+  createdAt: z.iso.datetime(),
+  planName: z.string().nullable(),
+});
+export type MeBillingPayment = z.infer<typeof meBillingPaymentSchema>;
+
+export const meBillingSchema = z.object({
+  subscriptions: z.array(meBillingSubscriptionSchema),
+  payments: z.array(meBillingPaymentSchema),
+  productNames: z.record(z.string(), z.string()),
+});
+export type MeBilling = z.infer<typeof meBillingSchema>;
 
 export const s2sSubscriptionSchema = z.object({
   id: z.uuid(),

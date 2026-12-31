@@ -6,7 +6,19 @@ import {
   formatUsdFromNanos,
 } from "../app/utils/credits";
 import { ApiError, errorMessageKey, toApiError } from "../app/utils/api-error";
-import { isNavActive } from "../app/utils/navigation";
+import {
+  defaultProductCode,
+  isNavActive,
+  productNavItems,
+  switchUserProductPath,
+} from "../app/utils/navigation";
+import {
+  paymentKindKey,
+  paymentStatusKey,
+  productDisplayName,
+  productInitial,
+  subscriptionStatusKey,
+} from "../app/utils/billing";
 import {
   ADMIN_NAVIGATION,
   findAdminNavItem,
@@ -65,6 +77,82 @@ describe("api errors", () => {
 test("navigation matches nested routes but not the root prefix", () => {
   expect(isNavActive("/settings/account", "/settings")).toBe(true);
   expect(isNavActive("/operations", "/")).toBe(false);
+  expect(isNavActive("/p/tyco", "/p/tyco", true)).toBe(true);
+  expect(isNavActive("/p/tyco/plans", "/p/tyco", true)).toBe(false);
+  expect(isNavActive("/p/tyco/plans", "/p/tyco/plans")).toBe(true);
+});
+
+describe("product navigation helpers", () => {
+  test("builds product-scoped nav items with exact overview", () => {
+    const items = productNavItems("tyco");
+    expect(items.map((item) => item.to)).toEqual([
+      "/p/tyco",
+      "/p/tyco/plans",
+      "/p/tyco/operations",
+    ]);
+    expect(items[0]?.exact).toBe(true);
+  });
+
+  test("preserves subpage when switching product", () => {
+    expect(switchUserProductPath("/p/tyco", "fastcat")).toBe("/p/fastcat");
+    expect(switchUserProductPath("/p/tyco/plans", "fastcat")).toBe(
+      "/p/fastcat/plans",
+    );
+    expect(switchUserProductPath("/p/tyco/operations", "fastcat")).toBe(
+      "/p/fastcat/operations",
+    );
+    expect(switchUserProductPath("/account/billing", "fastcat")).toBe(
+      "/p/fastcat",
+    );
+  });
+
+  test("picks default product code from account context", () => {
+    expect(defaultProductCode(null)).toBeNull();
+    expect(
+      defaultProductCode({
+        accountId: "11111111-1111-4111-8111-111111111111",
+        productId: "22222222-2222-4222-8222-222222222222",
+        products: [
+          {
+            productId: "33333333-3333-4333-8333-333333333333",
+            productCode: "fastcat",
+            productName: "FastCat",
+            balanceMilli: "0",
+            heldMilli: "0",
+            debtMilli: "0",
+          },
+          {
+            productId: "22222222-2222-4222-8222-222222222222",
+            productCode: "tyco",
+            productName: "TyCo",
+            balanceMilli: "1000",
+            heldMilli: "0",
+            debtMilli: "0",
+          },
+        ],
+      }),
+    ).toBe("tyco");
+  });
+});
+
+describe("billing helpers", () => {
+  test("maps statuses and kinds to locale keys", () => {
+    expect(subscriptionStatusKey("active")).toBe(
+      "billing.subscriptionStatuses.active",
+    );
+    expect(subscriptionStatusKey("unknown-status")).toBe("common.unknown");
+    expect(paymentStatusKey("succeeded")).toBe(
+      "billing.paymentStatuses.succeeded",
+    );
+    expect(paymentKindKey("one_time")).toBe("billing.paymentKinds.one_time");
+  });
+
+  test("formats product display names and initials", () => {
+    expect(productDisplayName("tyco", { tyco: "TyCo" })).toBe("TyCo");
+    expect(productDisplayName("other", { tyco: "TyCo" })).toBe("other");
+    expect(productInitial("tyco")).toBe("T");
+    expect(productInitial("  ")).toBe("?");
+  });
 });
 
 describe("admin navigation", () => {
