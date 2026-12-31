@@ -43,6 +43,13 @@ export const limitMeters = defineLocaleKeys({
   cost_nanos: "admin.enums.limitMeter.cost_nanos",
 });
 
+export const quotaUnits = defineLocaleKeys({
+  count: "admin.enums.quotaUnit.count",
+  bytes: "admin.enums.quotaUnit.bytes",
+  seconds: "admin.enums.quotaUnit.seconds",
+  minutes: "admin.enums.quotaUnit.minutes",
+});
+
 export const staffRoles = defineLocaleKeys({
   owner: "admin.staff.roleNames.owner",
   admin: "admin.staff.roleNames.admin",

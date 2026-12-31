@@ -568,6 +568,12 @@
         "credits": "Кредиты",
         "cost_nanos": "Себестоимость"
       },
+      "quotaUnit": {
+        "count": "Штуки (count)",
+        "bytes": "Байты (bytes)",
+        "seconds": "Секунды (seconds)",
+        "minutes": "Минуты (minutes)"
+      },
       "webhookEvents": {
         "entitlementsChanged": "Права доступа изменились",
         "balanceLow": "Низкий баланс",
@@ -649,6 +655,7 @@
       "createdAt": "Создан",
       "lastUsedAt": "Последнее использование",
       "overPolicy": "Политика превышения",
+      "quotaKey": "Ключ квоты",
       "validityDays": "Срок действия (дней)",
       "visibility": "Видимость",
       "display": "Отображение (JSON)",
@@ -942,6 +949,16 @@
       "tabs": {
         "quotas": "Квоты",
         "policies": "Политики лимитов"
+      }
+    },
+    "quotaOverPolicy": {
+      "mode": "Режим при превышении",
+      "graceDays": "Грейс-период (дней)",
+      "retentionEvent": "Событие после грейса (опционально)",
+      "retentionEventHint": "Например: quota.retention_due",
+      "modes": {
+        "deny": "Запретить (deny)",
+        "read_only": "Только чтение (read_only)"
       }
     },
     "margins": {

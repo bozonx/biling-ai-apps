@@ -45,6 +45,7 @@ const tabItems = computed(() => [
         :default-values="{ productId: product.id }"
         :locked-fields="['productId']"
         :scope="productModalScope"
+        :can-delete="false"
       />
 
       <AdminDataTable

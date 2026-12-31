@@ -210,7 +210,7 @@ export const adminEditFieldDefinitions: Record<string, string[]> = {
   plan: ["name", "kind", "productScope", "visibility", "sortOrder"],
   feature: ["pricing", "requires", "defaultModelId", "defaultHoldTtlSec"],
   creditPack: ["creditsMilli", "validityDays", "visibility", "display"],
-  quotaKey: ["unit", "overPolicy"],
+  quotaKey: ["overPolicy"],
   webhookEndpoint: ["url", "events", "status"],
   aiModel: [
     "kind",

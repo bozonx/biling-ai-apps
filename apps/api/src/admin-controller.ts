@@ -84,6 +84,11 @@ const modelPriceItemSchema = z.object({
     .object({ fromContextTokens: z.number().int().nonnegative() })
     .optional(),
 });
+const quotaOverPolicySchema = z.object({
+  mode: z.enum(["deny", "read_only"]),
+  graceDays: z.number().int().min(0).max(3650).default(0),
+  retentionEvent: z.string().trim().min(1).max(120).optional(),
+});
 const actionSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("aiModel"),
@@ -233,7 +238,7 @@ const actionSchema = z.discriminatedUnion("action", [
     productId: id,
     key: name,
     unit: name,
-    overPolicy: z.record(z.string(), z.unknown()).default({ mode: "deny" }),
+    overPolicy: quotaOverPolicySchema.default({ mode: "deny", graceDays: 0 }),
   }),
   z.object({
     action: z.literal("webhookEndpoint"),
@@ -419,8 +424,7 @@ const actionSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("updateQuotaKey"),
     id,
-    unit: name.optional(),
-    overPolicy: z.record(z.string(), z.unknown()).optional(),
+    overPolicy: quotaOverPolicySchema.optional(),
   }),
   z.object({
     action: z.literal("updateWebhookEndpoint"),
@@ -489,7 +493,6 @@ const actionSchema = z.discriminatedUnion("action", [
       "limitPolicy",
       "entitlementKey",
       "creditPack",
-      "quotaKey",
       "webhookEndpoint",
     ]),
     id: id.optional(),
@@ -2925,7 +2928,6 @@ export class AdminController {
           result = await tx.productQuotaKey.update({
             where: { id: input.id },
             data: {
-              ...(input.unit !== undefined ? { unit: input.unit } : {}),
               ...(input.overPolicy !== undefined
                 ? { overPolicy: input.overPolicy as Prisma.InputJsonValue }
                 : {}),
@@ -3292,11 +3294,6 @@ export class AdminController {
                 break;
               case "creditPack":
                 result = await tx.creditPack.delete({
-                  where: { id: targetId },
-                });
-                break;
-              case "quotaKey":
-                result = await tx.productQuotaKey.delete({
                   where: { id: targetId },
                 });
                 break;

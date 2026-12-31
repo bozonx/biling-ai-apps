@@ -6,6 +6,7 @@ import {
   keyScopes,
   limitMeters,
   publishTargets,
+  quotaUnits,
   visibility,
   webhookEvents,
 } from "./admin-locale-keys";
@@ -63,6 +64,7 @@ export const ADMIN_ENUM_OPTIONS: Record<string, string[]> = {
   paymentSource: ["manual", "polar", "paddle", "revenuecat"],
   limitWindow: ["minute", "hour", "day", "month"],
   limitMeter: ["requests", "credits", "cost_nanos"],
+  quotaUnit: ["count", "bytes", "seconds", "minutes"],
   entitlementType: ["bool", "int", "enum"],
   entitlementMerge: ["max", "or"],
   grantInterval: ["day", "week", "month", "year"],
@@ -128,6 +130,7 @@ export const JSON_TEMPLATES: Record<string, object> = {
   requires: {},
   overPolicy: {
     mode: "deny",
+    graceDays: 0,
   },
 };
 
@@ -208,6 +211,14 @@ export function getFieldConfig(
   }
   if (action === "price" && field === "unit") {
     return { control: "text", placeholder: "action", defaultValue: "action" };
+  }
+  if (action === "quotaKey" && field === "unit") {
+    return {
+      control: "select",
+      optionLabels: quotaUnits,
+      options: ADMIN_ENUM_OPTIONS.quotaUnit,
+      defaultValue: "count",
+    };
   }
   if (field === "visibility") {
     return {

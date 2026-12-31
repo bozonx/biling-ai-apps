@@ -568,6 +568,12 @@
         "credits": "Credits",
         "cost_nanos": "Cost"
       },
+      "quotaUnit": {
+        "count": "Count (count)",
+        "bytes": "Bytes (bytes)",
+        "seconds": "Seconds (seconds)",
+        "minutes": "Minutes (minutes)"
+      },
       "webhookEvents": {
         "entitlementsChanged": "Entitlements changed",
         "balanceLow": "Low balance",
@@ -649,6 +655,7 @@
       "createdAt": "Created",
       "lastUsedAt": "Last used",
       "overPolicy": "Over-limit policy",
+      "quotaKey": "Quota key",
       "validityDays": "Validity (days)",
       "visibility": "Visibility",
       "display": "Display (JSON)",
@@ -942,6 +949,16 @@
       "tabs": {
         "quotas": "Quotas",
         "policies": "Limit policies"
+      }
+    },
+    "quotaOverPolicy": {
+      "mode": "Over-limit mode",
+      "graceDays": "Grace period (days)",
+      "retentionEvent": "Post-grace event (optional)",
+      "retentionEventHint": "For example: quota.retention_due",
+      "modes": {
+        "deny": "Deny (deny)",
+        "read_only": "Read only (read_only)"
       }
     },
     "margins": {

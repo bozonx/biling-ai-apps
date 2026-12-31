@@ -512,7 +512,11 @@ function handleClose() {
         >
           <template #label>
             <span class="inline-flex items-center gap-1.5">
-              <span>{{ t(localeKeyFor(fieldLabels, field)) }}</span>
+              <span>{{
+                action === "quotaKey" && field === "key"
+                  ? t("admin.fields.quotaKey")
+                  : t(localeKeyFor(fieldLabels, field))
+              }}</span>
               <CommonInfoTooltip
                 v-if="lookupLocaleKey(fieldHints, field)"
                 :text="t(localeKeyFor(fieldHints, field))"
@@ -633,6 +637,11 @@ function handleClose() {
               v-model="values[field]"
               :product-id="resolvedProductId"
             />
+          </template>
+
+          <!-- 5b. Quota Over-Limit Policy Control -->
+          <template v-else-if="field === 'overPolicy'">
+            <AdminOverPolicyEditor v-model="values[field]" />
           </template>
 
           <!-- 6. JSON Control -->
