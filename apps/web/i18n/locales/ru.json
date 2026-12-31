@@ -1053,6 +1053,7 @@
         "output_tokens": "Выходные токены",
         "reasoning_tokens": "Токены рассуждений",
         "audio_seconds": "Аудио",
+        "characters": "Символы",
         "images": "Изображения",
         "video_seconds": "Видео",
         "cache_write_tokens": "Токены записи в кеш"
@@ -1064,6 +1065,7 @@
         "output_tokens": "Выход",
         "reasoning_tokens": "Рассужд.",
         "audio_seconds": "Аудио",
+        "characters": "Симв.",
         "images": "Изобр.",
         "video_seconds": "Видео",
         "cache_write_tokens": "Запись в кеш"

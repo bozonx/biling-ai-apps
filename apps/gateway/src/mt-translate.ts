@@ -46,6 +46,12 @@ export function countTranslationCharacters(texts: readonly string[]): number {
   return total;
 }
 
+/** DeepL v2 accepts only base language codes in `source_lang` (e.g. `EN`, `PT`, `ZH`). */
+export function normalizeDeepLSourceLanguage(language: string): string {
+  const base = language.trim().split(/[-_]/)[0] ?? language.trim();
+  return base.toUpperCase();
+}
+
 export function resolveDeepLTranslateUrl(
   apiKey: string,
   baseUrl?: string,
@@ -133,22 +139,26 @@ interface ParsedProviderTranslation {
 
 function parseDeepLResponse(
   payload: Record<string, unknown> | null,
-  expectedLength: number,
+  sourceTexts: readonly string[],
   fallbackChars: number,
 ): ParsedProviderTranslation | null {
   const list = payload?.translations;
-  if (!Array.isArray(list) || list.length !== expectedLength) {
+  if (!Array.isArray(list) || list.length !== sourceTexts.length) {
     return null;
   }
   const translations: string[] = [];
   let hasAllBilled = list.length > 0;
   let billedSum = 0;
-  for (const item of list) {
+  for (let i = 0; i < list.length; i += 1) {
+    const item = list[i];
     if (!item || typeof item !== "object" || Array.isArray(item)) {
       return null;
     }
     const record = item as Record<string, unknown>;
     if (typeof record.text !== "string") {
+      return null;
+    }
+    if (sourceTexts[i]!.trim() !== "" && record.text.trim() === "") {
       return null;
     }
     translations.push(record.text);
@@ -174,7 +184,7 @@ function parseDeepLResponse(
 
 function parseGoogleResponse(
   payload: Record<string, unknown> | null,
-  expectedLength: number,
+  sourceTexts: readonly string[],
   format: "text" | "html",
   fallbackChars: number,
 ): ParsedProviderTranslation | null {
@@ -183,11 +193,12 @@ function parseGoogleResponse(
     return null;
   }
   const list = (data as Record<string, unknown>).translations;
-  if (!Array.isArray(list) || list.length !== expectedLength) {
+  if (!Array.isArray(list) || list.length !== sourceTexts.length) {
     return null;
   }
   const translations: string[] = [];
-  for (const item of list) {
+  for (let i = 0; i < list.length; i += 1) {
+    const item = list[i];
     if (!item || typeof item !== "object" || Array.isArray(item)) {
       return null;
     }
@@ -195,11 +206,14 @@ function parseGoogleResponse(
     if (typeof record.translatedText !== "string") {
       return null;
     }
-    translations.push(
+    const text =
       format === "text"
         ? decodeGoogleHtmlEntities(record.translatedText)
-        : record.translatedText,
-    );
+        : record.translatedText;
+    if (sourceTexts[i]!.trim() !== "" && text.trim() === "") {
+      return null;
+    }
+    translations.push(text);
   }
   const first = list[0] as Record<string, unknown> | undefined;
   const detectedSourceLanguage =
@@ -346,6 +360,16 @@ export async function handleTranslateHttp(
       authContext.productId,
     );
     if (!prior.created) {
+      if (prior.response) {
+        if (
+          typeof prior.response === "object" &&
+          "error" in prior.response &&
+          prior.response.error
+        ) {
+          throwCachedError(prior.response.error);
+        }
+        return prior.response as unknown as TranslateResponse;
+      }
       throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
     }
   }
@@ -392,7 +416,9 @@ export async function handleTranslateHttp(
     requestBody = {
       text: body.texts,
       target_lang: body.targetLanguage.toUpperCase(),
-      ...(hasSourceLang ? { source_lang: sourceLang!.toUpperCase() } : {}),
+      ...(hasSourceLang
+        ? { source_lang: normalizeDeepLSourceLanguage(sourceLang!) }
+        : {}),
       ...(body.format === "html" ? { tag_handling: "html" } : {}),
       ...(DEEPL_MODEL_TYPES.has(targetModel.model)
         ? { model_type: targetModel.model }
@@ -444,13 +470,8 @@ export async function handleTranslateHttp(
   const payload = parseJson(rawText);
   const parsed =
     targetModel.provider === "deepl"
-      ? parseDeepLResponse(payload, body.texts.length, inputChars)
-      : parseGoogleResponse(
-          payload,
-          body.texts.length,
-          body.format,
-          inputChars,
-        );
+      ? parseDeepLResponse(payload, body.texts, inputChars)
+      : parseGoogleResponse(payload, body.texts, body.format, inputChars);
   if (!parsed) {
     const mapped = { status: 503, code: "PROVIDER_FAILED" };
     await recordError(mapped);

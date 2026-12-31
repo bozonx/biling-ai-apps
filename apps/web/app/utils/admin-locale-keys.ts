@@ -82,6 +82,7 @@ export const priceMeters = defineLocaleKeys({
   output_tokens: "admin.routes.meters.output_tokens",
   reasoning_tokens: "admin.routes.meters.reasoning_tokens",
   audio_seconds: "admin.routes.meters.audio_seconds",
+  characters: "admin.routes.meters.characters",
   images: "admin.routes.meters.images",
   video_seconds: "admin.routes.meters.video_seconds",
 });
@@ -94,6 +95,7 @@ export const shortPriceMeters = defineLocaleKeys({
   output_tokens: "admin.routes.metersShort.output_tokens",
   reasoning_tokens: "admin.routes.metersShort.reasoning_tokens",
   audio_seconds: "admin.routes.metersShort.audio_seconds",
+  characters: "admin.routes.metersShort.characters",
   images: "admin.routes.metersShort.images",
   video_seconds: "admin.routes.metersShort.video_seconds",
 });

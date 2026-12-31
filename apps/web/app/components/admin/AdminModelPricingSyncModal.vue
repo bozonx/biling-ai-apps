@@ -255,6 +255,10 @@ function formatPriceLine(items: PricingSyncPriceItem[]): string {
     );
     handledMeters.add("audio_seconds");
   }
+  if (parsed.charactersPer1M !== undefined) {
+    parts.push(`$${formatUsd(parsed.charactersPer1M)}/1M chars`);
+    handledMeters.add("characters");
+  }
   for (const detail of parsed.details) {
     if (handledMeters.has(detail.meter)) continue;
     parts.push(`${detail.meter}: ${detail.formatted}`);

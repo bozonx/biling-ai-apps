@@ -12,6 +12,7 @@ import {
   countTranslationCharacters,
   decodeGoogleHtmlEntities,
   handleTranslateHttp,
+  normalizeDeepLSourceLanguage,
   resolveDeepLTranslateUrl,
   resolveGoogleTranslateUrl,
 } from "../../apps/gateway/src/mt-translate.js";
@@ -540,5 +541,171 @@ describe("handleTranslateHttp", () => {
     expect(spies.outboxEnqueue.mock.calls[0]?.[2]).toEqual({
       error: { status: 400, code: "INVALID_REQUEST" },
     });
+  });
+
+  test("normalizes DeepL source_lang to base code while preserving regional target_lang", async () => {
+    expect(normalizeDeepLSourceLanguage("en-US")).toBe("EN");
+    expect(normalizeDeepLSourceLanguage("pt_BR")).toBe("PT");
+    expect(normalizeDeepLSourceLanguage("zh-Hans")).toBe("ZH");
+
+    const { service } = createMockService();
+    let capturedBody: Record<string, unknown> | undefined;
+    await handleTranslateHttp(service, {
+      authContext: AUTH_CTX,
+      idempotencyKey: "mt_deepl_lang_norm",
+      body: {
+        model: "deepl/quality_optimized",
+        texts: ["Hello"],
+        sourceLanguage: "en-US",
+        targetLanguage: "pt-BR",
+        format: "text",
+      },
+      fetchImpl: (async (_url: string, init?: RequestInit) => {
+        capturedBody = JSON.parse(String(init?.body)) as Record<
+          string,
+          unknown
+        >;
+        return new Response(
+          JSON.stringify({
+            translations: [
+              {
+                text: "Olá",
+                detected_source_language: "EN",
+                billed_characters: 5,
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }) as unknown as typeof fetch,
+    });
+
+    expect(capturedBody?.source_lang).toBe("EN");
+    expect(capturedBody?.target_lang).toBe("PT-BR");
+  });
+
+  test("rejects empty translation for non-empty input without charging", async () => {
+    const deeplMock = createMockService();
+    await expect(
+      handleTranslateHttp(deeplMock.service, {
+        authContext: AUTH_CTX,
+        idempotencyKey: "mt_deepl_empty",
+        body: {
+          model: "deepl/quality_optimized",
+          texts: ["Hello"],
+          targetLanguage: "ru",
+          format: "text",
+        },
+        fetchImpl: (async () =>
+          new Response(
+            JSON.stringify({
+              translations: [{ text: "   ", billed_characters: 5 }],
+            }),
+            { status: 200 },
+          )) as unknown as typeof fetch,
+      }),
+    ).rejects.toMatchObject({
+      status: 503,
+      response: { code: "PROVIDER_FAILED" },
+    });
+    expect(deeplMock.spies.outboxEnqueue.mock.calls[0]?.[1]).toMatchObject({
+      action: "commit",
+      usage: { meters: {}, status: "error" },
+    });
+
+    const googleMock = createMockService();
+    await expect(
+      handleTranslateHttp(googleMock.service, {
+        authContext: AUTH_CTX,
+        idempotencyKey: "mt_google_empty",
+        body: {
+          model: "google_translate/nmt",
+          texts: ["Hello"],
+          targetLanguage: "ru",
+          format: "text",
+        },
+        fetchImpl: (async () =>
+          new Response(
+            JSON.stringify({
+              data: { translations: [{ translatedText: "" }] },
+            }),
+            { status: 200 },
+          )) as unknown as typeof fetch,
+      }),
+    ).rejects.toMatchObject({
+      status: 503,
+      response: { code: "PROVIDER_FAILED" },
+    });
+    expect(googleMock.spies.outboxEnqueue.mock.calls[0]?.[1]).toMatchObject({
+      action: "commit",
+      usage: { meters: {}, status: "error" },
+    });
+  });
+
+  test("returns cached success or error when outbox.begin loses a race", async () => {
+    const cachedSuccess = {
+      translations: ["Привет"],
+      detectedSourceLanguage: "en",
+      provider: "deepl",
+      model: "quality_optimized",
+      usage: { characters: 5 },
+    };
+    const fetchNever = makeSpy(async () => {
+      throw new Error("should not call provider");
+    });
+    const successMock = createMockService({
+      outbox: {
+        findExisting: makeSpy(async () => null),
+        begin: makeSpy(async () => ({
+          created: false,
+          response: cachedSuccess,
+        })),
+        enqueue: makeSpy(async () => undefined),
+        flush: makeSpy(async () => undefined),
+      },
+    });
+    await expect(
+      handleTranslateHttp(successMock.service, {
+        authContext: AUTH_CTX,
+        idempotencyKey: "mt_race_ok",
+        body: {
+          model: "deepl/quality_optimized",
+          texts: ["Hello"],
+          targetLanguage: "ru",
+          format: "text",
+        },
+        fetchImpl: fetchNever as unknown as typeof fetch,
+      }),
+    ).resolves.toEqual(cachedSuccess);
+    expect(fetchNever.mock.calls.length).toBe(0);
+
+    const errorMock = createMockService({
+      outbox: {
+        findExisting: makeSpy(async () => null),
+        begin: makeSpy(async () => ({
+          created: false,
+          response: { error: { status: 400, code: "INVALID_REQUEST" } },
+        })),
+        enqueue: makeSpy(async () => undefined),
+        flush: makeSpy(async () => undefined),
+      },
+    });
+    await expect(
+      handleTranslateHttp(errorMock.service, {
+        authContext: AUTH_CTX,
+        idempotencyKey: "mt_race_err",
+        body: {
+          model: "deepl/quality_optimized",
+          texts: ["Hello"],
+          targetLanguage: "ru",
+          format: "text",
+        },
+        fetchImpl: fetchNever as unknown as typeof fetch,
+      }),
+    ).rejects.toMatchObject({
+      status: 400,
+      response: { code: "INVALID_REQUEST" },
+    });
+    expect(fetchNever.mock.calls.length).toBe(0);
   });
 });

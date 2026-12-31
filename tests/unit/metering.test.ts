@@ -33,6 +33,34 @@ test("prices tiers, minimum units and nano rounding", () => {
       audio_seconds: "1",
     }),
   ).toBe(15n);
+  expect(
+    modelCost(
+      [
+        {
+          meter: "characters",
+          unitNanos: 25_000_000_000n,
+          per: 1_000_000n,
+          minBillableUnits: null,
+          tier: null,
+        },
+      ],
+      { characters: "100" },
+    ),
+  ).toBe(2_500_000n);
+  expect(
+    modelCost(
+      [
+        {
+          meter: "characters",
+          unitNanos: 25_000_000_000n,
+          per: 1_000_000n,
+          minBillableUnits: null,
+          tier: null,
+        },
+      ],
+      { characters: "1" },
+    ),
+  ).toBe(25_000n);
   expect(() => modelCost([item], { images: "1" })).toThrow();
 });
 test("normalizes cache and thinking without charging tokens twice", () => {
