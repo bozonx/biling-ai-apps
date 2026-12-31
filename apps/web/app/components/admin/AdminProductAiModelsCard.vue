@@ -363,15 +363,22 @@ function hasPositiveMinCharge(value: unknown): boolean {
 // ProductAiModel modal state (edit existing) + dedicated assign modal (create/batch)
 const isModelModalOpen = ref(false);
 const selectedProductModel = ref<Record<string, any>>({});
+const selectedProductModelCanDelete = ref(true);
 const isAssignModelsModalOpen = ref(false);
 
 function openAssignModelModal() {
   isAssignModelsModalOpen.value = true;
 }
 
-function openEditModelModal(pm: Record<string, any>) {
+function openEditModelModal(pm: Record<string, any>, canDelete = true) {
   selectedProductModel.value = { ...pm };
+  selectedProductModelCanDelete.value = canDelete;
   isModelModalOpen.value = true;
+}
+
+function onDeleteFromModelModal() {
+  isModelModalOpen.value = false;
+  openDeleteModelConfirm(selectedProductModel.value);
 }
 
 // Delete productAiModel confirmation
@@ -652,14 +659,6 @@ async function confirmDeleteMarkup() {
                 :aria-label="t('common.edit')"
                 @click="openEditMarkupModal(mk)"
               />
-              <UButton
-                color="error"
-                variant="ghost"
-                size="xs"
-                icon="i-lucide-trash-2"
-                :aria-label="t('common.delete')"
-                @click="openDeleteMarkupConfirm(mk)"
-              />
             </template>
             <!-- Published actions: Clone into a new draft version -->
             <template v-else>
@@ -855,25 +854,10 @@ async function confirmDeleteMarkup() {
                   size="xs"
                   icon="i-lucide-pencil"
                   :aria-label="t('common.edit')"
-                  @click="openEditModelModal(row.productModel)"
-                />
-                <UTooltip
-                  :text="
-                    row.requests > 0
-                      ? t('admin.productDetail.aiEconomy.deleteDisabledHint')
-                      : t('common.delete')
+                  @click="
+                    openEditModelModal(row.productModel, row.requests === 0)
                   "
-                >
-                  <UButton
-                    color="error"
-                    variant="ghost"
-                    size="xs"
-                    icon="i-lucide-trash-2"
-                    :disabled="row.requests > 0"
-                    :aria-label="t('common.delete')"
-                    @click="openDeleteModelConfirm(row.productModel)"
-                  />
-                </UTooltip>
+                />
               </div>
             </td>
           </tr>
@@ -937,6 +921,8 @@ async function confirmDeleteMarkup() {
     :initial-data="selectedProductModel"
     :locked-fields="['productId']"
     :scope="scope"
+    :can-delete="selectedProductModelCanDelete"
+    @delete="onDeleteFromModelModal"
   />
 
   <!-- Dedicated Create / Edit / Clone Markup Modal -->

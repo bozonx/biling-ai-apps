@@ -200,12 +200,9 @@ function isModelGatewayExecutable(m: Record<string, any>): boolean {
               <td class="px-4 py-3">
                 <div>
                   <div class="flex items-center gap-1.5">
-                    <NuxtLink
-                      :to="`/admin/models/${aiModel.id}`"
-                      class="font-semibold text-primary hover:underline font-mono text-xs"
-                    >
+                    <span class="font-semibold font-mono text-xs">
                       {{ aiModel.provider }}/{{ aiModel.model }}
-                    </NuxtLink>
+                    </span>
                     <AppCopyValue
                       :value="`${aiModel.provider}/${aiModel.model}`"
                       icon-only

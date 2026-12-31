@@ -315,13 +315,6 @@ async function confirmDelete() {
             >
               {{ t("settings.byok.replace") }}
             </UButton>
-            <UButton
-              color="error"
-              variant="ghost"
-              size="xs"
-              icon="i-lucide-trash-2"
-              @click="deletingRow = row"
-            />
           </div>
         </div>
       </div>
@@ -358,19 +351,45 @@ async function confirmDelete() {
         </form>
       </template>
       <template #footer>
-        <div class="flex justify-end gap-2">
-          <UButton color="neutral" variant="ghost" @click="isModalOpen = false">
-            {{ t("common.cancel") }}
-          </UButton>
+        <div
+          class="flex w-full items-center gap-2"
+          :class="
+            rows.some((r) => r.provider === form.provider)
+              ? 'justify-between'
+              : 'justify-end'
+          "
+        >
           <UButton
-            type="submit"
-            form="byok-key-form"
-            color="primary"
-            :loading="saving"
-            :disabled="!form.apiKey.trim()"
+            v-if="rows.some((r) => r.provider === form.provider)"
+            color="error"
+            variant="ghost"
+            icon="i-lucide-trash-2"
+            @click="
+              deletingRow =
+                rows.find((r) => r.provider === form.provider) ?? null;
+              isModalOpen = false;
+            "
           >
-            {{ t("common.save") }}
+            {{ t("common.delete") }}
           </UButton>
+          <div class="flex items-center gap-2">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              @click="isModalOpen = false"
+            >
+              {{ t("common.cancel") }}
+            </UButton>
+            <UButton
+              type="submit"
+              form="byok-key-form"
+              color="primary"
+              :loading="saving"
+              :disabled="!form.apiKey.trim()"
+            >
+              {{ t("common.save") }}
+            </UButton>
+          </div>
         </div>
       </template>
     </UModal>

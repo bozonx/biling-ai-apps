@@ -663,16 +663,9 @@ async function confirmDelete() {
                 </template>
                 <template v-else-if="section === 'features' && col === 'key'">
                   <div class="inline-flex items-center gap-1">
-                    <NuxtLink
-                      :to="getDetailLink(row)!"
-                      class="inline-flex items-center gap-1 text-primary hover:underline font-medium font-mono text-xs"
-                    >
-                      <span>{{ formatAdminCell(row, col) }}</span>
-                      <UIcon
-                        name="i-lucide-arrow-right"
-                        class="size-3 text-muted shrink-0"
-                      />
-                    </NuxtLink>
+                    <span class="font-medium font-mono text-xs">
+                      {{ formatAdminCell(row, col) }}
+                    </span>
                     <AppCopyValue
                       v-if="(row as any).key"
                       :value="String((row as any).key)"
@@ -784,16 +777,9 @@ async function confirmDelete() {
                   </div>
                 </template>
                 <template v-else-if="section === 'products' && col === 'name'">
-                  <NuxtLink
-                    :to="`/admin/products/${(row as any).id}`"
-                    class="inline-flex items-center gap-1 text-primary hover:underline font-medium font-sans"
-                  >
-                    <span>{{ formatAdminCell(row, col) }}</span>
-                    <UIcon
-                      name="i-lucide-arrow-right"
-                      class="size-3 text-muted shrink-0"
-                    />
-                  </NuxtLink>
+                  <span class="font-medium font-sans">
+                    {{ formatAdminCell(row, col) }}
+                  </span>
                 </template>
                 <template
                   v-else-if="
@@ -837,22 +823,12 @@ async function confirmDelete() {
                   <span v-else class="text-muted">—</span>
                 </template>
                 <template v-else-if="section === 'plans' && col === 'name'">
-                  <NuxtLink
-                    :to="getPlanDetailLink(row as any)"
-                    class="inline-flex items-center gap-1 text-primary hover:underline font-medium font-sans"
-                  >
-                    <span>{{ formatAdminCell(row, col) }}</span>
-                    <UIcon
-                      name="i-lucide-arrow-right"
-                      class="size-3 text-muted shrink-0"
-                    />
-                  </NuxtLink>
+                  <span class="font-medium font-sans">
+                    {{ formatAdminCell(row, col) }}
+                  </span>
                 </template>
                 <template v-else-if="section === 'plans' && col === 'versions'">
-                  <NuxtLink
-                    :to="getPlanDetailLink(row as any)"
-                    class="inline-flex items-center gap-1.5 font-sans hover:opacity-80 transition-opacity"
-                  >
+                  <div class="inline-flex items-center gap-1.5 font-sans">
                     <template
                       v-if="getPlanVersionsSummary((row as any).id).count > 0"
                     >
@@ -873,20 +849,13 @@ async function confirmDelete() {
                     <UBadge v-else color="neutral" variant="subtle" size="sm">
                       {{ t("admin.plans.noVersions") }}
                     </UBadge>
-                  </NuxtLink>
+                  </div>
                 </template>
                 <template v-else-if="section === 'aiModels' && col === 'model'">
                   <div class="inline-flex items-center gap-1">
-                    <NuxtLink
-                      :to="`/admin/models/${(row as any).id}`"
-                      class="inline-flex items-center gap-1 text-primary hover:underline font-medium font-sans"
-                    >
-                      <span>{{ formatAdminCell(row, col) }}</span>
-                      <UIcon
-                        name="i-lucide-arrow-right"
-                        class="size-3 text-muted shrink-0"
-                      />
-                    </NuxtLink>
+                    <span class="font-medium font-sans">
+                      {{ formatAdminCell(row, col) }}
+                    </span>
                     <AppCopyValue
                       v-if="(row as any).provider && (row as any).model"
                       :value="`${(row as any).provider}/${(row as any).model}`"

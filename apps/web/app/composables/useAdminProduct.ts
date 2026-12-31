@@ -46,7 +46,11 @@ export function useAdminProduct() {
   const productRates = computed(() => {
     if (!product.value?.id) return [];
     const list = admin.catalog.rates as CatalogRow[] | undefined;
-    return list?.filter((r) => r.productId === product.value?.id) ?? [];
+    return (
+      list
+        ?.filter((r) => r.productId === product.value?.id)
+        .sort((a, b) => Number(b.version ?? 0) - Number(a.version ?? 0)) ?? []
+    );
   });
 
   const productCreditPacks = computed(() => {

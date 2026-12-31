@@ -24,6 +24,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: "success"): void;
+  (e: "delete"): void;
 }>();
 
 const isOpen = defineModel<boolean>("open", { default: false });
@@ -571,24 +572,41 @@ async function onSubmit() {
       </div>
 
       <div
-        class="flex items-center justify-end gap-2 pt-2 border-t border-default"
+        class="flex items-center gap-2 pt-2 border-t border-default"
+        :class="isEditMode ? 'justify-between' : 'justify-end'"
       >
         <UButton
-          color="neutral"
-          variant="outline"
+          v-if="isEditMode"
+          type="button"
+          color="error"
+          variant="ghost"
           size="sm"
-          @click="isOpen = false"
+          icon="i-lucide-trash-2"
+          @click="
+            isOpen = false;
+            emit('delete');
+          "
         >
-          {{ t("common.cancel") }}
+          {{ t("common.delete") }}
         </UButton>
-        <UButton
-          type="submit"
-          color="primary"
-          size="sm"
-          :loading="isSubmitting"
-        >
-          {{ t("common.save") }}
-        </UButton>
+        <div class="flex items-center gap-2">
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            @click="isOpen = false"
+          >
+            {{ t("common.cancel") }}
+          </UButton>
+          <UButton
+            type="submit"
+            color="primary"
+            size="sm"
+            :loading="isSubmitting"
+          >
+            {{ t("common.save") }}
+          </UButton>
+        </div>
       </div>
     </form>
   </AppModal>

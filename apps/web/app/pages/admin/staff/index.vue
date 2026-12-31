@@ -241,16 +241,13 @@ function roleColor(role: string) {
               class="hover:bg-muted/30 transition-colors"
             >
               <td class="px-4 py-3">
-                <NuxtLink
-                  :to="`/admin/staff/${member.id}`"
-                  class="font-medium text-primary hover:underline block"
-                >
+                <div class="font-medium">
                   {{
                     member.displayName ||
                     primaryBinding(member) ||
                     t("admin.staff.unnamed")
                   }}
-                </NuxtLink>
+                </div>
                 <div class="mt-0.5">
                   <AppCopyValue :value="member.id" />
                 </div>

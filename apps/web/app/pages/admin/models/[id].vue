@@ -812,14 +812,6 @@ async function confirmDeleteModel() {
                       {{ t("admin.routes.publishNow") }}
                     </UButton>
                     <UButton
-                      v-if="!pv.publishedAt"
-                      color="error"
-                      variant="ghost"
-                      size="xs"
-                      icon="i-lucide-trash-2"
-                      @click="openDeletePriceConfirm(pv)"
-                    />
-                    <UButton
                       v-if="pv.publishedAt"
                       color="neutral"
                       variant="ghost"
@@ -953,14 +945,6 @@ async function confirmDeleteModel() {
                       icon="i-lucide-pencil"
                       :title="t('common.edit')"
                       @click="openEditProductModal(ap)"
-                    />
-                    <UButton
-                      color="error"
-                      variant="ghost"
-                      size="xs"
-                      icon="i-lucide-trash-2"
-                      :title="t('admin.routes.removeProduct')"
-                      @click="openRemoveProductConfirm(ap)"
                     />
                   </div>
                 </td>
@@ -1199,6 +1183,9 @@ async function confirmDeleteModel() {
         :initial-items="clonePriceItems"
         :edit-version="editingPriceVersion"
         @success="admin.load()"
+        @delete="
+          editingPriceVersion && openDeletePriceConfirm(editingPriceVersion)
+        "
       />
 
       <!-- Assign / Edit Product Modal -->
@@ -1207,6 +1194,7 @@ async function confirmDeleteModel() {
         :model-id="aiModel.id"
         :edit-product="editingProduct"
         @success="admin.load()"
+        @delete="editingProduct && openRemoveProductConfirm(editingProduct)"
       />
 
       <!-- Delete AI Model Confirmation -->

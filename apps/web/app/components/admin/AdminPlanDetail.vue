@@ -1746,14 +1746,6 @@ async function confirmDelete() {
                       @click="openSchedulePublishModal(pv)"
                     />
                     <UButton
-                      v-if="!pv.publishedAt"
-                      color="error"
-                      variant="ghost"
-                      size="xs"
-                      icon="i-lucide-trash-2"
-                      @click="openDeleteVersionConfirm(pv)"
-                    />
-                    <UButton
                       v-if="pv.publishedAt"
                       color="neutral"
                       variant="ghost"
@@ -1957,18 +1949,6 @@ async function confirmDelete() {
                         @click="openEditOfferModal(offer)"
                       />
                     </UTooltip>
-                    <UTooltip
-                      v-if="isOfferDraft(offer)"
-                      :text="t('admin.planDetail.offerDeleteTooltip')"
-                    >
-                      <UButton
-                        color="error"
-                        variant="ghost"
-                        size="xs"
-                        icon="i-lucide-trash-2"
-                        @click="openDeleteOfferConfirm(offer)"
-                      />
-                    </UTooltip>
                   </div>
                 </td>
               </tr>
@@ -2084,19 +2064,42 @@ async function confirmDelete() {
             icon="i-lucide-alert-circle"
           />
 
-          <div class="flex items-center justify-end gap-2 pt-2">
+          <div
+            class="flex items-center gap-2 pt-2"
+            :class="editingOfferId ? 'justify-between' : 'justify-end'"
+          >
             <UButton
+              v-if="editingOfferId"
               type="button"
-              color="neutral"
-              variant="outline"
+              color="error"
+              variant="ghost"
+              icon="i-lucide-trash-2"
               :disabled="isOfferSubmitting"
-              @click="isOfferModalOpen = false"
+              @click="
+                isOfferModalOpen = false;
+                openDeleteOfferConfirm({ id: editingOfferId });
+              "
             >
-              {{ t("common.cancel") }}
+              {{ t("common.delete") }}
             </UButton>
-            <UButton type="submit" color="primary" :loading="isOfferSubmitting">
-              {{ editingOfferId ? t("common.save") : t("common.create") }}
-            </UButton>
+            <div class="flex items-center gap-2">
+              <UButton
+                type="button"
+                color="neutral"
+                variant="outline"
+                :disabled="isOfferSubmitting"
+                @click="isOfferModalOpen = false"
+              >
+                {{ t("common.cancel") }}
+              </UButton>
+              <UButton
+                type="submit"
+                color="primary"
+                :loading="isOfferSubmitting"
+              >
+                {{ editingOfferId ? t("common.save") : t("common.create") }}
+              </UButton>
+            </div>
           </div>
         </form>
       </AppModal>

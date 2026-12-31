@@ -306,16 +306,9 @@ async function submitCreateAccount() {
             >
               <td class="px-4 py-2.5 font-mono text-xs whitespace-nowrap">
                 <div class="inline-flex items-center gap-1">
-                  <NuxtLink
-                    :to="`/admin/accounts/${acc.id}`"
-                    class="inline-flex items-center gap-1 text-primary hover:underline font-medium"
-                  >
-                    <span>{{ String(acc.id).slice(0, 8) }}...</span>
-                    <UIcon
-                      name="i-lucide-arrow-right"
-                      class="size-3 text-muted"
-                    />
-                  </NuxtLink>
+                  <span class="font-medium">
+                    {{ String(acc.id).slice(0, 8) }}...
+                  </span>
                   <AppCopyValue :value="String(acc.id)" icon-only />
                 </div>
               </td>
