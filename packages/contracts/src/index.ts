@@ -206,7 +206,7 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   google: {
     id: "google",
     costMode: "price_table",
-    kinds: ["llm", "stt", "image", "video", "mt", "embed"],
+    kinds: ["llm", "stt", "image", "video", "embed"],
     variants: ["standard", "reasoning", "batch"],
     gatewayKinds: ["llm", "stt"],
     gatewayVariants: ["standard", "reasoning"],
@@ -248,8 +248,16 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
     costMode: "price_table",
     kinds: ["mt"],
     variants: ["standard"],
-    gatewayKinds: [],
-    gatewayVariants: [],
+    gatewayKinds: ["mt"],
+    gatewayVariants: ["standard"],
+  },
+  google_translate: {
+    id: "google_translate",
+    costMode: "price_table",
+    kinds: ["mt"],
+    variants: ["standard"],
+    gatewayKinds: ["mt"],
+    gatewayVariants: ["standard"],
   },
   elevenlabs: {
     id: "elevenlabs",
@@ -720,6 +728,28 @@ export const pricingSyncApplyResponseSchema = z.object({
 export type PricingSyncApplyResponse = z.infer<
   typeof pricingSyncApplyResponseSchema
 >;
+
+export const translateRequestSchema = z
+  .object({
+    model: z.string().trim().min(1).max(200),
+    texts: z.array(z.string().max(100_000)).min(1).max(128),
+    targetLanguage: z.string().trim().min(2).max(32),
+    sourceLanguage: z.string().trim().min(2).max(32).optional(),
+    format: z.enum(["text", "html"]).default("text"),
+  })
+  .strict();
+export type TranslateRequest = z.infer<typeof translateRequestSchema>;
+
+export const translateResponseSchema = z.object({
+  translations: z.array(z.string()),
+  detectedSourceLanguage: z.string().optional(),
+  provider: z.string(),
+  model: z.string(),
+  usage: z.object({
+    characters: z.number().int().nonnegative(),
+  }),
+});
+export type TranslateResponse = z.infer<typeof translateResponseSchema>;
 
 export {
   API_KEYS_INVALIDATION_CHANNEL,

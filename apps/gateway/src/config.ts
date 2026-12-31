@@ -21,6 +21,8 @@ export const gatewayConfigSchema = z.object({
   DEEPSEEK_API_KEY: optionalApiKey,
   DEEPGRAM_API_KEY: optionalApiKey,
   GROQ_API_KEY: optionalApiKey,
+  DEEPL_API_KEY: optionalApiKey,
+  GOOGLE_TRANSLATE_API_KEY: optionalApiKey,
   GATEWAY_CORS_ORIGIN: optionalApiKey,
   GATEWAY_SERVICE_API_KEYS: optionalApiKey,
   USER_OIDC_ISSUER: optionalApiKey,

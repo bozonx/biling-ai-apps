@@ -10,6 +10,7 @@ const TYCO_CREDIT_RATE_ID = "0193a000-0000-7000-8000-000000000003";
 const TYCO_LLM_FEATURE_ID = "0193a000-0000-7000-8000-000000000005";
 const TYCO_MARKUP_ID = "0193a000-0000-7000-8000-000000000006";
 const TYCO_STT_FEATURE_ID = "0193a000-0000-7000-8000-000000000007";
+const TYCO_MT_FEATURE_ID = "0193a000-0000-7000-8000-000000000008";
 const TYCO_PLAN_FREE_ID = "0193a000-0000-7000-8000-000000000031";
 const TYCO_PLAN_PRO_ID = "0193a000-0000-7000-8000-000000000032";
 const TYCO_OFFER_PRO_MONTHLY_ID = "0193a000-0000-7000-8000-000000000033";
@@ -87,7 +88,7 @@ const PER_MILLION = 1_000_000n;
 interface SeedRoute {
   provider: string;
   model: string;
-  kind?: "llm" | "stt";
+  kind?: "llm" | "stt" | "mt";
   displayName: string;
   contextWindowTokens: number;
   maxOutputTokens: number;
@@ -237,6 +238,37 @@ const STT_ROUTES: SeedRoute[] = [
   },
 ];
 
+const MT_ROUTES: SeedRoute[] = [
+  {
+    provider: "deepl",
+    model: "quality_optimized",
+    kind: "mt",
+    displayName: "DeepL (Quality Optimized)",
+    contextWindowTokens: 0,
+    maxOutputTokens: 0,
+    canUseImages: false,
+    canUseTools: false,
+    supportsReasoning: false,
+    items: [
+      { meter: "characters", unitNanos: 25_000_000_000n, per: PER_MILLION },
+    ],
+  },
+  {
+    provider: "google_translate",
+    model: "nmt",
+    kind: "mt",
+    displayName: "Google Cloud Translate (NMT)",
+    contextWindowTokens: 0,
+    maxOutputTokens: 0,
+    canUseImages: false,
+    canUseTools: false,
+    supportsReasoning: false,
+    items: [
+      { meter: "characters", unitNanos: 20_000_000_000n, per: PER_MILLION },
+    ],
+  },
+];
+
 const db = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
 });
@@ -249,6 +281,7 @@ async function main() {
     console.log(`TYCO_PRODUCT_ID=${tycoProductId}`);
     console.log(`TYCO_LLM_FEATURE_ID=${TYCO_LLM_FEATURE_ID}`);
     console.log(`TYCO_STT_FEATURE_ID=${TYCO_STT_FEATURE_ID}`);
+    console.log(`TYCO_MT_FEATURE_ID=${TYCO_MT_FEATURE_ID}`);
 
     if (process.env.NODE_ENV !== "production") {
       await seedDevApiKey(
@@ -280,9 +313,9 @@ async function seedModelRoutes() {
     id: string;
     provider: string;
     model: string;
-    kind: "llm" | "stt";
+    kind: "llm" | "stt" | "mt";
   }> = [];
-  for (const spec of [...LLM_ROUTES, ...STT_ROUTES]) {
+  for (const spec of [...LLM_ROUTES, ...STT_ROUTES, ...MT_ROUTES]) {
     const kind = spec.kind ?? "llm";
     const route = await db.aiModel.upsert({
       where: {
@@ -358,7 +391,7 @@ async function seedTycoProduct(
     id: string;
     provider: string;
     model: string;
-    kind: "llm" | "stt";
+    kind: "llm" | "stt" | "mt";
   }>,
 ) {
   const product = await db.product.upsert({
@@ -409,6 +442,9 @@ async function seedTycoProduct(
   const defaultSttRoute = seededRoutes.find(
     (r) => r.kind === "stt" && r.provider === "deepgram",
   );
+  const defaultMtRoute = seededRoutes.find(
+    (r) => r.kind === "mt" && r.provider === "deepl",
+  );
 
   await db.productFeature.upsert({
     where: { productId_key: { productId, key: "llm.chat" } },
@@ -439,6 +475,22 @@ async function seedTycoProduct(
     },
     update: {
       requires: { "ai.enabled": true, "stt.live": true },
+    },
+  });
+
+  await db.productFeature.upsert({
+    where: { productId_key: { productId, key: "mt.translate" } },
+    create: {
+      id: TYCO_MT_FEATURE_ID,
+      productId,
+      key: "mt.translate",
+      requires: { "ai.enabled": true },
+      pricing: "metered",
+      status: "active",
+      defaultModelId: defaultMtRoute?.id,
+    },
+    update: {
+      requires: { "ai.enabled": true },
     },
   });
 

@@ -47,7 +47,54 @@ test("validateProviderKey checks provider HTTP responses", async () => {
     errorCode: "PROVIDER_RATE_LIMITED",
   });
 
-  expect(await validateProviderKey("deepl", "any-key")).toEqual({
+  nock("https://api.deepl.com")
+    .get("/v2/usage")
+    .matchHeader("authorization", "DeepL-Auth-Key deepl-pro-key")
+    .reply(200, { character_count: 10, character_limit: 500000 });
+  expect(await validateProviderKey("deepl", "deepl-pro-key")).toEqual({
+    valid: true,
+    status: 200,
+  });
+
+  nock("https://api-free.deepl.com")
+    .get("/v2/usage")
+    .matchHeader("authorization", "DeepL-Auth-Key deepl-free-key:fx")
+    .reply(200, { character_count: 10, character_limit: 500000 });
+  expect(await validateProviderKey("deepl", "deepl-free-key:fx")).toEqual({
+    valid: true,
+    status: 200,
+  });
+
+  nock("https://api.deepl.com").get("/v2/usage").reply(403, {});
+  expect(await validateProviderKey("deepl", "deepl-bad-key")).toEqual({
+    valid: false,
+    status: 403,
+    errorCode: "PROVIDER_AUTH_FAILED",
+  });
+
+  nock("https://translation.googleapis.com")
+    .get("/language/translate/v2/languages")
+    .query({ target: "en" })
+    .matchHeader("x-goog-api-key", "goog-mt-valid")
+    .reply(200, { data: { languages: [] } });
+  expect(
+    await validateProviderKey("google_translate", "goog-mt-valid"),
+  ).toEqual({
+    valid: true,
+    status: 200,
+  });
+
+  nock("https://translation.googleapis.com")
+    .get("/language/translate/v2/languages")
+    .query({ target: "en" })
+    .reply(403, {});
+  expect(await validateProviderKey("google_translate", "goog-mt-bad")).toEqual({
+    valid: false,
+    status: 403,
+    errorCode: "PROVIDER_AUTH_FAILED",
+  });
+
+  expect(await validateProviderKey("elevenlabs", "any-key")).toEqual({
     valid: true,
     skipped: true,
   });

@@ -18,11 +18,13 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
   byokModeSchema,
+  translateRequestSchema,
   wsTicketChannelSchema,
   type ByokMode,
 } from "@billing/contracts";
 import type { GatewayAuthContext } from "./auth.js";
 import { GatewayService } from "./gateway.service.js";
+import { handleTranslateHttp } from "./mt-translate.js";
 import { openAiChatRequestSchema } from "./openai-chat.js";
 import {
   extractDeepgramApiKey,
@@ -110,10 +112,10 @@ export class GatewayController {
     @Query("kind") kindRaw: string | undefined,
   ) {
     const authContext = await this.authenticate(auth);
-    let kindFilter: "llm" | "stt" | "all" = "llm";
+    let kindFilter: "llm" | "stt" | "mt" | "all" = "llm";
     if (kindRaw !== undefined && kindRaw.trim() !== "") {
       const parsed = z
-        .enum(["llm", "stt", "all"])
+        .enum(["llm", "stt", "mt", "all"])
         .safeParse(kindRaw.trim().toLowerCase());
       if (!parsed.success) {
         throw new BadRequestException({ code: "INVALID_REQUEST" });
@@ -151,6 +153,41 @@ export class GatewayController {
       query,
       contentType,
       body,
+      accountId,
+      featureId,
+      byokMode,
+      byokApiKey,
+    });
+  }
+
+  @Post("translate")
+  @HttpCode(200)
+  async translate(
+    @Headers("authorization") auth: string | undefined,
+    @Headers("idempotency-key") idempotencyKey: string | undefined,
+    @Headers("x-billing-account-id") accountId: string | undefined,
+    @Headers("x-billing-feature-id") featureId: string | undefined,
+    @Headers("x-billing-byok-mode") byokModeRaw: string | undefined,
+    @Headers("x-byok-api-key") byokApiKey: string | undefined,
+    @Body() body: unknown,
+  ) {
+    const authContext = await this.authenticate(auth);
+    const parsed = translateRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    if (
+      idempotencyKey !== undefined &&
+      !/^[a-zA-Z0-9_-]{1,120}$/.test(idempotencyKey)
+    ) {
+      throw new BadRequestException({ code: "INVALID_IDEMPOTENCY_KEY" });
+    }
+    const byokMode = this.parseByokMode(byokModeRaw);
+    const key = idempotencyKey ?? `mt_${randomUUID().replace(/-/g, "")}`;
+    return handleTranslateHttp(this.service, {
+      authContext,
+      idempotencyKey: key,
+      body: parsed.data,
       accountId,
       featureId,
       byokMode,

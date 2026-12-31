@@ -378,4 +378,33 @@ describe("model helpers and cost calculations", () => {
     expect(formatModelPriceSummaryLine(withMin)).toBe("$0.0060/min (min 10s)");
     expect(formatModelPriceSummaryLine(withUndefined)).toBe("$0.0060/min");
   });
+
+  test("builds, parses, summarizes, and formats characters pricing per 1M", () => {
+    const items = buildModelPriceItems({ charactersUsdPer1M: 20 });
+    expect(items).toEqual([
+      {
+        meter: "characters",
+        unitNanos: "20000000000",
+        per: "1000000",
+      },
+    ]);
+
+    const parsed = parseModelPriceItems(items);
+    expect(parsed.charactersPer1M).toBe(20);
+    expect(parsed.details[0]?.formatted).toBe("$20.00 / 1M chars");
+    expect(formatModelPriceSummaryLine(items)).toBe("$20.00/1M chars");
+
+    const summary = getModelPriceSummary("mt-1", [
+      {
+        id: "pv-1",
+        modelId: "mt-1",
+        version: 1,
+        effectiveFrom: "2026-01-01T00:00:00Z",
+        publishedAt: "2026-01-01T00:00:00Z",
+        items,
+      },
+    ]);
+    expect(summary.charactersCostPerMillionUsd).toBe(20);
+    expect(summary.formattedSummary).toBe("$20.00 / 1M chars");
+  });
 });

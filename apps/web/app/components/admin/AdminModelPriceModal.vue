@@ -88,6 +88,9 @@ const reasoningCostPer1M = ref<number | undefined>(undefined);
 const audioCostPerMin = ref<number | undefined>(undefined);
 const audioMinBillableSeconds = ref<number | undefined>(undefined);
 
+// MT Fields
+const charactersCostPer1M = ref<number | undefined>(undefined);
+
 // Custom Meter Fields
 const customMeter = ref("");
 const customCostPerUnit = ref<number | undefined>(undefined);
@@ -109,6 +112,7 @@ watch(
       reasoningCostPer1M.value = undefined;
       audioCostPerMin.value = undefined;
       audioMinBillableSeconds.value = undefined;
+      charactersCostPer1M.value = undefined;
       customMeter.value = "";
       customCostPerUnit.value = undefined;
       preservedTieredItems.value = [];
@@ -138,6 +142,7 @@ watch(
         reasoningCostPer1M.value = parsed.reasoningPer1M;
         audioCostPerMin.value = parsed.audioPerMin;
         audioMinBillableSeconds.value = parsed.audioMinBillableSeconds;
+        charactersCostPer1M.value = parsed.charactersPer1M;
 
         const customItem = (
           baseItems.length > 0 ? baseItems : sourceItems
@@ -149,7 +154,8 @@ watch(
             i.meter !== "audio_input_tokens" &&
             i.meter !== "output_tokens" &&
             i.meter !== "reasoning_tokens" &&
-            i.meter !== "audio_seconds",
+            i.meter !== "audio_seconds" &&
+            i.meter !== "characters",
         );
         if (customItem) {
           customMeter.value = customItem.meter;
@@ -179,8 +185,7 @@ watch(
         customMeter.value = "video_seconds";
         customCostPerUnit.value = 0.05;
       } else if (props.modelKind === "mt") {
-        customMeter.value = "characters";
-        customCostPerUnit.value = 0.00002;
+        charactersCostPer1M.value = props.modelProvider === "deepl" ? 25 : 20;
       } else {
         inputCostPer1M.value = 1.5;
         outputCostPer1M.value = 6.0;
@@ -204,6 +209,7 @@ async function onSubmit() {
       reasoningUsdPer1M: reasoningCostPer1M.value,
       audioUsdPerMin: audioCostPerMin.value,
       audioMinBillableSeconds: audioMinBillableSeconds.value,
+      charactersUsdPer1M: charactersCostPer1M.value,
       customMeter: customMeter.value || undefined,
       customUsdPerUnit: customCostPerUnit.value,
     });
@@ -497,11 +503,30 @@ async function onSubmit() {
         </div>
       </div>
 
+      <!-- MT pricing -->
+      <div
+        v-if="modelKind === 'mt'"
+        class="space-y-3 rounded-lg border border-default p-3 bg-muted/10"
+      >
+        <div class="font-medium text-xs text-muted">
+          {{ t("admin.routes.mtPricingTitle") }}
+        </div>
+        <UFormField :label="t('admin.routes.charactersPer1M')">
+          <UInput
+            v-model.number="charactersCostPer1M"
+            type="number"
+            step="0.01"
+            min="0"
+            placeholder="20.00"
+            icon="i-lucide-dollar-sign"
+            class="w-full"
+          />
+        </UFormField>
+      </div>
+
       <!-- Custom unit pricing -->
       <div
-        v-if="
-          modelKind === 'image' || modelKind === 'video' || modelKind === 'mt'
-        "
+        v-if="modelKind === 'image' || modelKind === 'video'"
         class="space-y-3 rounded-lg border border-default p-3 bg-muted/10"
       >
         <div class="font-medium text-xs text-muted">

@@ -252,6 +252,25 @@ export async function validateProviderKey(
       url = `${trimTrailingSlash(config?.baseUrl ?? "https://api.deepgram.com/v1")}/projects`;
       headers = { Authorization: `Token ${apiKey}` };
       break;
+    case "deepl": {
+      const base = trimTrailingSlash(
+        config?.baseUrl ??
+          (apiKey.trim().endsWith(":fx")
+            ? "https://api-free.deepl.com"
+            : "https://api.deepl.com"),
+      );
+      url = `${base}/v2/usage`;
+      headers = { Authorization: `DeepL-Auth-Key ${apiKey}` };
+      break;
+    }
+    case "google_translate": {
+      const base = trimTrailingSlash(
+        config?.baseUrl ?? "https://translation.googleapis.com",
+      );
+      url = `${base}/language/translate/v2/languages?target=en`;
+      headers = { "x-goog-api-key": apiKey };
+      break;
+    }
     default:
       return { valid: true, skipped: true };
   }

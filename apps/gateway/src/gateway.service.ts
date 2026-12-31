@@ -30,6 +30,7 @@ import {
   listCatalogModels,
   resolveAccountId as resolveAccountIdFromCtx,
   resolveChatTarget as resolveChatTargetFromCatalog,
+  resolveMtTarget as resolveMtTargetFromCatalog,
   resolveSttTarget as resolveSttTargetFromCatalog,
 } from "./model-resolver.js";
 import {
@@ -135,6 +136,8 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       deepseek: this.cfg.DEEPSEEK_API_KEY,
       deepgram: this.cfg.DEEPGRAM_API_KEY,
       groq: this.cfg.GROQ_API_KEY,
+      deepl: this.cfg.DEEPL_API_KEY,
+      google_translate: this.cfg.GOOGLE_TRANSLATE_API_KEY,
     };
   }
 
@@ -261,7 +264,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
 
   async listModels(
     authContext: GatewayAuthContext,
-    kindFilter: "llm" | "stt" | "all" = "llm",
+    kindFilter: "llm" | "stt" | "mt" | "all" = "llm",
   ) {
     const catalog = await this.getCatalog(authContext.productId);
     const { keys } = await this.credentialCache.getPlatformCredentials(
@@ -276,6 +279,22 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     headerAccountId?: string,
   ): string {
     return resolveAccountIdFromCtx(this.cfg, authContext, headerAccountId);
+  }
+
+  async resolveMtTarget(
+    authContext: GatewayAuthContext,
+    requestedModel: string,
+    headerAccountId?: string,
+    headerFeatureId?: string,
+  ) {
+    const accountId = this.resolveAccountId(authContext, headerAccountId);
+    const catalog = await this.getCatalog(authContext.productId);
+    return resolveMtTargetFromCatalog(
+      catalog,
+      accountId,
+      requestedModel,
+      headerFeatureId,
+    );
   }
 
   async resolveSttTarget(

@@ -13,6 +13,7 @@ export interface ModelPriceSummary {
   inputCostPerMillionUsd?: number;
   outputCostPerMillionUsd?: number;
   audioCostPerMinuteUsd?: number;
+  charactersCostPerMillionUsd?: number;
   formattedSummary: string;
 }
 
@@ -75,6 +76,7 @@ export function parseModelPriceItems(items: ModelPriceItem[]): {
   reasoningPer1M?: number;
   audioPerMin?: number;
   audioMinBillableSeconds?: number;
+  charactersPer1M?: number;
   details: ModelPriceDetail[];
 } {
   let inputPer1M: number | undefined;
@@ -85,6 +87,7 @@ export function parseModelPriceItems(items: ModelPriceItem[]): {
   let reasoningPer1M: number | undefined;
   let audioPerMin: number | undefined;
   let audioMinBillableSeconds: number | undefined;
+  let charactersPer1M: number | undefined;
   const details: ModelPriceDetail[] = [];
 
   for (const item of items) {
@@ -187,6 +190,17 @@ export function parseModelPriceItems(items: ModelPriceItem[]): {
         unitNanos: unitNanosStr,
         per: perStr,
       });
+    } else if (item.meter === "characters") {
+      const rate = +(usdPerUnit * 1_000_000).toFixed(4);
+      if (charactersPer1M === undefined) charactersPer1M = rate;
+      details.push({
+        meter: "characters",
+        formatted: `$${rate.toFixed(rate >= 1 ? 2 : 4)} / 1M chars`,
+        tierLabel,
+        minBillableUnits,
+        unitNanos: unitNanosStr,
+        per: perStr,
+      });
     } else {
       const perLabel =
         per >= 1_000_000 ? `${per / 1_000_000}M` : per > 1 ? `${per}` : "";
@@ -211,6 +225,7 @@ export function parseModelPriceItems(items: ModelPriceItem[]): {
     reasoningPer1M,
     audioPerMin,
     audioMinBillableSeconds,
+    charactersPer1M,
     details,
   };
 }
@@ -331,7 +346,7 @@ export function getModelPriceSummary(
   }
 
   const items = targetVersion.items || [];
-  const { inputPer1M, outputPer1M, audioPerMin, details } =
+  const { inputPer1M, outputPer1M, audioPerMin, charactersPer1M, details } =
     parseModelPriceItems(items);
 
   let formattedSummary = "";
@@ -339,6 +354,8 @@ export function getModelPriceSummary(
     formattedSummary = `$${inputPer1M.toFixed(inputPer1M >= 1 ? 2 : 3)} / $${outputPer1M.toFixed(outputPer1M >= 1 ? 2 : 3)} (1M)`;
   } else if (audioPerMin !== undefined) {
     formattedSummary = `$${audioPerMin.toFixed(audioPerMin >= 1 ? 2 : 3)} / min`;
+  } else if (charactersPer1M !== undefined) {
+    formattedSummary = `$${charactersPer1M.toFixed(charactersPer1M >= 1 ? 2 : 3)} / 1M chars`;
   } else if (details.length > 0) {
     formattedSummary = details.map((d) => d.formatted).join(", ");
   } else {
@@ -354,6 +371,7 @@ export function getModelPriceSummary(
     inputCostPerMillionUsd: inputPer1M,
     outputCostPerMillionUsd: outputPer1M,
     audioCostPerMinuteUsd: audioPerMin,
+    charactersCostPerMillionUsd: charactersPer1M,
     formattedSummary,
   };
 }
@@ -370,6 +388,7 @@ export function buildModelPriceItems(input: {
   reasoningUsdPer1M?: number;
   audioUsdPerMin?: number;
   audioMinBillableSeconds?: number;
+  charactersUsdPer1M?: number;
   customMeter?: string;
   customUsdPerUnit?: number;
 }): ModelPriceItem[] {
@@ -474,6 +493,19 @@ export function buildModelPriceItems(input: {
   }
 
   if (
+    typeof input.charactersUsdPer1M === "number" &&
+    !Number.isNaN(input.charactersUsdPer1M) &&
+    input.charactersUsdPer1M >= 0
+  ) {
+    const nanos = Math.round(input.charactersUsdPer1M * 1e9);
+    items.push({
+      meter: "characters",
+      unitNanos: String(nanos),
+      per: "1000000",
+    });
+  }
+
+  if (
     input.customMeter &&
     typeof input.customUsdPerUnit === "number" &&
     !Number.isNaN(input.customUsdPerUnit) &&
@@ -558,6 +590,10 @@ export function formatModelPriceSummaryLine(items: ModelPriceItem[]): string {
         : `$${formatCompactUsd(parsed.audioPerMin)}/min`,
     );
     handledMeters.add("audio_seconds");
+  }
+  if (parsed.charactersPer1M !== undefined) {
+    parts.push(`$${formatCompactUsd(parsed.charactersPer1M)}/1M chars`);
+    handledMeters.add("characters");
   }
   for (const detail of parsed.details) {
     if (handledMeters.has(detail.meter)) continue;

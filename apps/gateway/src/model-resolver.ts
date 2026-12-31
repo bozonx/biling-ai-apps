@@ -12,7 +12,7 @@ import type { GatewayAuthContext } from "./auth.js";
 export function listCatalogModels(
   catalog: GatewayCatalog,
   keys: Record<string, string | undefined>,
-  kindFilter: "llm" | "stt" | "all" = "llm",
+  kindFilter: "llm" | "stt" | "mt" | "all" = "llm",
 ) {
   const created = Math.floor(Date.now() / 1000);
   return {
@@ -214,6 +214,62 @@ export function resolveChatTarget(
     const feature =
       catalog.features.find((f) => f.key === "llm.chat") ??
       catalog.features.find((f) => f.key === "llm.generate") ??
+      catalog.features.find((f) => f.defaultModelId === model.id) ??
+      (catalog.features.length === 1 ? catalog.features[0] : undefined);
+    if (!feature)
+      throw new ServiceUnavailableException({
+        code: "FEATURE_NOT_CONFIGURED",
+      });
+    featureId = feature.id;
+  }
+
+  return { accountId, featureId, modelId: model.id, model };
+}
+
+export function resolveMtTarget(
+  catalog: GatewayCatalog,
+  accountId: string,
+  requestedModel: string,
+  headerFeatureId?: string,
+) {
+  const normalizedRequested = requestedModel.trim();
+  const mtModels = catalog.models.filter(
+    (m) => m.hasActivePrice && isGatewayModelExecutable(m) && m.kind === "mt",
+  );
+
+  const model =
+    mtModels.find((m) => m.id === normalizedRequested) ??
+    mtModels.find(
+      (m) => `${m.provider}/${m.model}:${m.variant}` === normalizedRequested,
+    ) ??
+    mtModels.find(
+      (m) =>
+        `${m.provider}/${m.model}` === normalizedRequested &&
+        m.variant === "standard",
+    ) ??
+    (() => {
+      const byProviderModel = mtModels.filter(
+        (m) => `${m.provider}/${m.model}` === normalizedRequested,
+      );
+      if (byProviderModel.length === 1) return byProviderModel[0];
+      const byStandardModel = mtModels.filter(
+        (m) => m.model === normalizedRequested && m.variant === "standard",
+      );
+      if (byStandardModel.length === 1) return byStandardModel[0];
+      const byModel = mtModels.filter((m) => m.model === normalizedRequested);
+      return byModel.length === 1 ? byModel[0] : undefined;
+    })();
+  if (!model) throw new BadRequestException({ code: "MODEL_NOT_FOUND" });
+
+  let featureId: string | undefined;
+  if (headerFeatureId) {
+    const parsed = z.uuid().safeParse(headerFeatureId);
+    if (!parsed.success)
+      throw new BadRequestException({ code: "INVALID_FEATURE_ID" });
+    featureId = parsed.data;
+  } else {
+    const feature =
+      catalog.features.find((f) => f.key === "mt.translate") ??
       catalog.features.find((f) => f.defaultModelId === model.id) ??
       (catalog.features.length === 1 ? catalog.features[0] : undefined);
     if (!feature)
