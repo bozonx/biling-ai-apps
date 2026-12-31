@@ -115,6 +115,8 @@ export const adminSectionColumns: Record<string, string[]> = {
     "accountId",
     "provider",
     "model",
+    "inputTokens",
+    "outputTokens",
     "creditsChargedMilli",
     "costNanos",
     "status",

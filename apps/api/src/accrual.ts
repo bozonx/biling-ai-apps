@@ -3,6 +3,16 @@ import type { Prisma } from "./generated/prisma/client.js";
 
 import { accrualBoundary as boundary, applyCreditGrant } from "@billing/core";
 
+export type DebtPolicy = "carry_over" | "forgive_on_renewal";
+
+export function parseDebtPolicy(settings: unknown): DebtPolicy {
+  if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
+    return "carry_over";
+  }
+  const value = (settings as Record<string, unknown>).debtPolicy;
+  return value === "forgive_on_renewal" ? "forgive_on_renewal" : "carry_over";
+}
+
 export async function accrueGrants(
   tx: Prisma.TransactionClient,
   accountId: string,
@@ -89,6 +99,7 @@ export async function accrueGrants(
         quantity: subscription.quantity,
       })),
   ];
+  const debtPolicy = parseDebtPolicy(product.settings);
   let nextAccrualAt: Date | null = null;
   let accrued = false;
   for (const grant of sources) {
@@ -199,9 +210,58 @@ export async function accrueGrants(
       orderBy: [{ effectiveFrom: "desc" }, { version: "desc" }],
     });
     if (!rate) throw new ConflictException({ code: "INVALID_CREDIT_RATE" });
-    const wallet = await tx.creditWallet.findUniqueOrThrow({
+    let wallet = await tx.creditWallet.findUniqueOrThrow({
       where: { accountId_productId: { accountId, productId } },
     });
+    if (
+      debtPolicy === "forgive_on_renewal" &&
+      alreadyGranted === 0n &&
+      wallet.debtMilli > 0n
+    ) {
+      const forgiveKey = `debt_forgive:${grant.keyPrefix}:${grant.id}:${start.toISOString()}:${version.id}`;
+      const existingForgive = await tx.creditOperation.findUnique({
+        where: {
+          productId_operationKey: { productId, operationKey: forgiveKey },
+        },
+        select: { id: true },
+      });
+      if (!existingForgive) {
+        const forgivenMilli = wallet.debtMilli;
+        const forgiveOp = await tx.creditOperation.create({
+          data: {
+            accountId,
+            productId,
+            kind: "adjustment",
+            operationKey: forgiveKey,
+            walletSeq: wallet.lastOperationSeq + 1n,
+            balanceAfterMilli: wallet.balanceMilli,
+            debtAfterMilli: 0n,
+            meta: {
+              reason: "forgive_on_renewal",
+              forgivenMilli: forgivenMilli.toString(),
+            },
+          },
+        });
+        await tx.creditLedgerEntry.create({
+          data: {
+            accountId,
+            productId,
+            operationId: forgiveOp.id,
+            amountMilli: -forgivenMilli,
+            reason: "debt",
+            meta: { reason: "forgive_on_renewal" },
+          },
+        });
+        wallet = await tx.creditWallet.update({
+          where: { accountId_productId: { accountId, productId } },
+          data: {
+            debtMilli: 0n,
+            lastOperationSeq: { increment: 1 },
+            version: { increment: 1 },
+          },
+        });
+      }
+    }
     const { repayment, available } = applyCreditGrant(
       deltaAmount,
       wallet.debtMilli,

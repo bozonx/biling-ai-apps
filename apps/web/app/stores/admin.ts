@@ -638,11 +638,31 @@ export const useAdminStore = defineStore("admin", () => {
     );
   }
 
-  async function fetchUsage() {
+  async function fetchUsage(filters?: {
+    productId?: string;
+    accountId?: string;
+    traceId?: string;
+    provider?: string;
+    status?: string;
+    limit?: number;
+    before?: string;
+  }) {
     if (!hasCredential.value) return [];
-    return $fetch<Array<Record<string, unknown>>>("/api/v1/admin/usage", {
-      headers: authHeaders(),
-    });
+    const params = new URLSearchParams();
+    if (filters?.productId) params.set("productId", filters.productId);
+    if (filters?.accountId) params.set("accountId", filters.accountId);
+    if (filters?.traceId) params.set("traceId", filters.traceId);
+    if (filters?.provider) params.set("provider", filters.provider);
+    if (filters?.status) params.set("status", filters.status);
+    if (filters?.limit) params.set("limit", String(filters.limit));
+    if (filters?.before) params.set("before", filters.before);
+    const qs = params.toString();
+    return $fetch<Array<Record<string, unknown>>>(
+      qs ? `/api/v1/admin/usage?${qs}` : "/api/v1/admin/usage",
+      {
+        headers: authHeaders(),
+      },
+    );
   }
 
   async function rotateWebhookSecret(endpointId: string) {

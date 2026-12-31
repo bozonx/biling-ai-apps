@@ -160,6 +160,7 @@ async function confirmToggleStatus() {
 }
 
 const NO_DEFAULT_PLAN = "__none__";
+type DebtPolicy = "carry_over" | "forgive_on_renewal";
 
 interface ParsedWelcomeGrant {
   creditsMilli: string;
@@ -168,18 +169,28 @@ interface ParsedWelcomeGrant {
 
 const parsedProductSettings = computed<{
   defaultPlanId: string | null;
+  debtPolicy: DebtPolicy;
   welcomeGrant: ParsedWelcomeGrant | null;
   extraSettings: Record<string, unknown>;
 }>(() => {
   const raw = product.value?.settings;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return { defaultPlanId: null, welcomeGrant: null, extraSettings: {} };
+    return {
+      defaultPlanId: null,
+      debtPolicy: "carry_over",
+      welcomeGrant: null,
+      extraSettings: {},
+    };
   }
   const obj = raw as Record<string, unknown>;
   const defaultPlanId =
     typeof obj.defaultPlanId === "string" && obj.defaultPlanId.trim()
       ? obj.defaultPlanId.trim()
       : null;
+  const debtPolicy: DebtPolicy =
+    obj.debtPolicy === "forgive_on_renewal"
+      ? "forgive_on_renewal"
+      : "carry_over";
 
   let welcomeGrant: ParsedWelcomeGrant | null = null;
   const rawWg = obj.welcomeGrant;
@@ -210,12 +221,24 @@ const parsedProductSettings = computed<{
 
   const extraSettings: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(obj)) {
-    if (k === "defaultPlanId" || k === "welcomeGrant") continue;
+    if (k === "defaultPlanId" || k === "welcomeGrant" || k === "debtPolicy")
+      continue;
     extraSettings[k] = v;
   }
 
-  return { defaultPlanId, welcomeGrant, extraSettings };
+  return { defaultPlanId, debtPolicy, welcomeGrant, extraSettings };
 });
+
+const debtPolicyOptionItems = computed(() => [
+  {
+    label: t("admin.productDetail.debtPolicyOptions.carry_over"),
+    value: "carry_over" as DebtPolicy,
+  },
+  {
+    label: t("admin.productDetail.debtPolicyOptions.forgive_on_renewal"),
+    value: "forgive_on_renewal" as DebtPolicy,
+  },
+]);
 
 const defaultPlanOptionItems = computed(() => [
   { label: t("admin.productDetail.defaultPlanNone"), value: NO_DEFAULT_PLAN },
@@ -241,6 +264,7 @@ const resolvedDefaultPlanLabel = computed(() => {
 const isEditSettingsModalOpen = ref(false);
 const editLateCommitWindowSec = ref(604800);
 const editDefaultPlanId = ref(NO_DEFAULT_PLAN);
+const editDebtPolicy = ref<DebtPolicy>("carry_over");
 const editWelcomeGrantEnabled = ref(false);
 const editWelcomeGrantCredits = ref("100");
 const editWelcomeGrantValidityDays = ref<number | string>("");
@@ -255,6 +279,7 @@ function openEditSettingsModal() {
     product.value?.lateCommitWindowSec ?? 604800,
   );
   editDefaultPlanId.value = parsed.defaultPlanId ?? NO_DEFAULT_PLAN;
+  editDebtPolicy.value = parsed.debtPolicy;
   if (parsed.welcomeGrant) {
     editWelcomeGrantEnabled.value = true;
     editWelcomeGrantCredits.value = String(
@@ -290,6 +315,7 @@ async function submitEditSettings() {
       }
       nextSettings = { ...(parsed as Record<string, unknown>) };
       delete nextSettings.defaultPlanId;
+      delete nextSettings.debtPolicy;
       delete nextSettings.welcomeGrant;
     }
   } catch {
@@ -299,6 +325,10 @@ async function submitEditSettings() {
 
   if (editDefaultPlanId.value && editDefaultPlanId.value !== NO_DEFAULT_PLAN) {
     nextSettings.defaultPlanId = editDefaultPlanId.value;
+  }
+
+  if (editDebtPolicy.value === "forgive_on_renewal") {
+    nextSettings.debtPolicy = "forgive_on_renewal";
   }
 
   if (editWelcomeGrantEnabled.value) {
@@ -618,6 +648,27 @@ async function submitEditDisplay() {
         </AppSettingRow>
         <USeparator />
         <AppSettingRow
+          :title="t('admin.productDetail.debtPolicy')"
+          :description="t('admin.productDetail.debtPolicyHint')"
+        >
+          <UBadge
+            :color="
+              parsedProductSettings.debtPolicy === 'forgive_on_renewal'
+                ? 'warning'
+                : 'neutral'
+            "
+            variant="subtle"
+            size="sm"
+          >
+            {{
+              parsedProductSettings.debtPolicy === "forgive_on_renewal"
+                ? t("admin.productDetail.debtPolicyOptions.forgive_on_renewal")
+                : t("admin.productDetail.debtPolicyOptions.carry_over")
+            }}
+          </UBadge>
+        </AppSettingRow>
+        <USeparator />
+        <AppSettingRow
           :title="t('admin.productDetail.welcomeGrant')"
           :description="t('admin.productDetail.welcomeGrantHint')"
         >
@@ -750,6 +801,23 @@ async function submitEditDisplay() {
               <USelect
                 v-model="editDefaultPlanId"
                 :items="defaultPlanOptionItems"
+                class="w-full"
+              />
+            </UFormField>
+            <USeparator />
+            <UFormField
+              :label="t('admin.productDetail.debtPolicy')"
+              :hint="
+                editDebtPolicy === 'forgive_on_renewal'
+                  ? t(
+                      'admin.productDetail.debtPolicyOptionHints.forgive_on_renewal',
+                    )
+                  : t('admin.productDetail.debtPolicyOptionHints.carry_over')
+              "
+            >
+              <USelect
+                v-model="editDebtPolicy"
+                :items="debtPolicyOptionItems"
                 class="w-full"
               />
             </UFormField>

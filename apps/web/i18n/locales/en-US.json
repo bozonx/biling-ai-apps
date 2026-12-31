@@ -654,6 +654,8 @@
       "isActive": "Active",
       "creditsChargedMilli": "Revenue, credits",
       "costNanos": "Cost, USD",
+      "inputTokens": "Input tokens",
+      "outputTokens": "Output tokens",
       "requests": "Requests",
       "details": "Details",
       "valueNanos": "Credit value, USD",
@@ -783,6 +785,7 @@
       "revokeGrantConfirm": "Are you sure you want to revoke this plan grant from the account?",
       "revokeOverrideTitle": "Revoke entitlement override?",
       "revokeOverrideConfirm": "Are you sure you want to revoke this entitlement override?",
+      "usageHistory": "Request usage history",
       "identityBindings": "External bindings (Identity)",
       "issuer": "Issuer",
       "subject": "Subject",
@@ -1202,6 +1205,16 @@
       "defaultPlan": "Default plan",
       "defaultPlanHint": "Plan automatically granted to every new user of this product.",
       "defaultPlanNone": "None",
+      "debtPolicy": "Overdraft policy",
+      "debtPolicyHint": "How to handle negative credit balance (overdraft after a request) on the next subscription accrual.",
+      "debtPolicyOptions": {
+        "carry_over": "Deduct from next accrual",
+        "forgive_on_renewal": "Forgive on renewal"
+      },
+      "debtPolicyOptionHints": {
+        "carry_over": "Any overdraft is deducted from the next period's credit grant before credits become spendable.",
+        "forgive_on_renewal": "Any overdraft is written off at the start of a new period so the user gets 100% of their quota."
+      },
       "welcomeGrant": "Welcome credits",
       "welcomeGrantHint": "One-time credit grant awarded when a user's wallet is first initialized.",
       "welcomeGrantEnabled": "Grant welcome credits",
@@ -1497,6 +1510,26 @@
       "products": "Assigned products",
       "notFound": "Model not found",
       "notFoundDesc": "The requested AI model does not exist in the catalog."
+    },
+    "usageFilters": {
+      "accountIdPlaceholder": "Account UUID",
+      "traceIdPlaceholder": "Trace ID",
+      "apply": "Apply",
+      "clear": "Clear",
+      "loadMore": "Load more"
+    },
+    "usageDetail": {
+      "title": "Usage event details",
+      "open": "Details",
+      "eventId": "Event ID",
+      "actorId": "Actor ID",
+      "costSource": "Cost source",
+      "byok": "BYOK",
+      "traceId": "Trace ID",
+      "holdId": "Hold ID",
+      "operationId": "Operation ID",
+      "meters": "Meters",
+      "rawUsage": "Raw provider usage"
     },
     "invalidJson": "Invalid JSON format"
   }

@@ -1933,10 +1933,51 @@ export class AdminController {
   }
 
   @Get("usage")
-  async usage(@Headers("authorization") auth?: string) {
+  async usage(
+    @Headers("authorization") auth?: string,
+    @Query("productId") productId?: string,
+    @Query("accountId") accountId?: string,
+    @Query("traceId") traceId?: string,
+    @Query("provider") provider?: string,
+    @Query("status") status?: string,
+    @Query("limit") limit?: string,
+    @Query("before") before?: string,
+  ) {
     await this.staff.authorize(auth, "analytics:read");
+    const parsedQuery = z
+      .object({
+        productId: z.uuid().optional(),
+        accountId: z.uuid().optional(),
+        traceId: z.string().trim().min(1).max(200).optional(),
+        provider: z.string().trim().min(1).max(80).optional(),
+        status: z.enum(["ok", "error", "partial"]).optional(),
+        limit: z.coerce.number().int().min(1).max(500).default(100),
+        before: z.iso.datetime().optional(),
+      })
+      .safeParse({
+        productId: productId || undefined,
+        accountId: accountId || undefined,
+        traceId: traceId || undefined,
+        provider: provider || undefined,
+        status: status || undefined,
+        limit: limit || undefined,
+        before: before || undefined,
+      });
+    if (!parsedQuery.success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    const q = parsedQuery.data;
+    const where: Prisma.UsageEventWhereInput = {
+      ...(q.productId ? { productId: q.productId } : {}),
+      ...(q.accountId ? { accountId: q.accountId } : {}),
+      ...(q.traceId ? { traceId: q.traceId } : {}),
+      ...(q.provider ? { provider: q.provider } : {}),
+      ...(q.status ? { status: q.status } : {}),
+      ...(q.before ? { occurredAt: { lt: new Date(q.before) } } : {}),
+    };
     const rows = await this.db.usageEvent.findMany({
-      take: 100,
+      where,
+      take: q.limit,
       orderBy: { occurredAt: "desc" },
     });
     return json(rows);

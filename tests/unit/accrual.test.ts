@@ -223,3 +223,218 @@ it("accrueGrants skips refunded subscriptions and accrues trialCreditGrants for 
     grantedMilli: 200n,
   });
 });
+
+it("accrueGrants deducts debt from accrual under default carry_over policy", async () => {
+  const now = new Date();
+  const startsAt = new Date(now.getTime() - 1000);
+  const endsAt = new Date(now.getTime() + 30 * 86_400_000);
+  const createdBuckets: Array<Record<string, unknown>> = [];
+  const createdOperations: Array<Record<string, unknown>> = [];
+  const walletUpdates: Array<Record<string, unknown>> = [];
+  const tx = {
+    product: {
+      findUniqueOrThrow: async () => ({
+        id: "prod-1",
+        code: "tyco",
+        status: "active",
+        settings: {},
+      }),
+    },
+    billingAccount: {
+      findUniqueOrThrow: async () => ({
+        id: "acc-1",
+        status: "active",
+      }),
+    },
+    planGrant: {
+      findMany: async () => [
+        {
+          id: "grant-1",
+          accountId: "acc-1",
+          productId: "prod-1",
+          planId: "plan-1",
+          planVersionId: "pv-1",
+          startsAt,
+          endsAt,
+          planVersion: {
+            id: "pv-1",
+            publishedAt: startsAt,
+            revokedAt: null,
+            effectiveFrom: startsAt,
+            creditGrantInterval: "month",
+            creditGrantIntervalCount: 1,
+            creditGrants: { tyco: "1000" },
+            trialCreditGrants: {},
+            plan: { productScope: ["tyco"] },
+          },
+        },
+      ],
+    },
+    subscription: { findMany: async () => [] },
+    creditOperation: {
+      findUnique: async () => null,
+      create: async (args: { data: Record<string, unknown> }) => {
+        createdOperations.push(args.data);
+        return { id: `op-${createdOperations.length}`, ...args.data };
+      },
+    },
+    creditBucket: {
+      findMany: async () => [],
+      create: async (args: { data: Record<string, unknown> }) => {
+        createdBuckets.push(args.data);
+        return { id: "bucket-1", ...args.data };
+      },
+    },
+    creditRateVersion: { findFirst: async () => ({ id: "rate-1" }) },
+    creditWallet: {
+      findUniqueOrThrow: async () => ({
+        balanceMilli: 0n,
+        debtMilli: 250n,
+        lastOperationSeq: 5n,
+        nextAccrualAt: null,
+      }),
+      update: async (args: { data: Record<string, unknown> }) => {
+        walletUpdates.push(args.data);
+        return {};
+      },
+    },
+    creditLedgerEntry: {
+      create: async () => ({}),
+      createMany: async () => ({}),
+    },
+  };
+
+  const result = await accrueGrants(tx as never, "acc-1", "prod-1");
+  expect(result).toEqual({ accrued: true });
+  expect(createdOperations).toHaveLength(1);
+  expect(createdOperations[0]).toMatchObject({
+    kind: "accrual",
+    walletSeq: 6n,
+    debtAfterMilli: 0n,
+  });
+  expect(createdBuckets).toHaveLength(1);
+  expect(createdBuckets[0]!.remainingMilli).toBe(
+    (createdBuckets[0]!.grantedMilli as bigint) - 250n,
+  );
+  expect(walletUpdates[0]).toMatchObject({
+    debtMilli: { decrement: 250n },
+  });
+});
+
+it("accrueGrants forgives debt before accrual when debtPolicy is forgive_on_renewal", async () => {
+  const now = new Date();
+  const startsAt = new Date(now.getTime() - 1000);
+  const endsAt = new Date(now.getTime() + 30 * 86_400_000);
+  const createdBuckets: Array<Record<string, unknown>> = [];
+  const createdOperations: Array<Record<string, unknown>> = [];
+  const createdLedger: Array<Record<string, unknown>> = [];
+  const walletState = {
+    balanceMilli: 0n,
+    debtMilli: 250n,
+    lastOperationSeq: 5n,
+    nextAccrualAt: null as Date | null,
+  };
+  const tx = {
+    product: {
+      findUniqueOrThrow: async () => ({
+        id: "prod-1",
+        code: "tyco",
+        status: "active",
+        settings: { debtPolicy: "forgive_on_renewal" },
+      }),
+    },
+    billingAccount: {
+      findUniqueOrThrow: async () => ({
+        id: "acc-1",
+        status: "active",
+      }),
+    },
+    planGrant: {
+      findMany: async () => [
+        {
+          id: "grant-1",
+          accountId: "acc-1",
+          productId: "prod-1",
+          planId: "plan-1",
+          planVersionId: "pv-1",
+          startsAt,
+          endsAt,
+          planVersion: {
+            id: "pv-1",
+            publishedAt: startsAt,
+            revokedAt: null,
+            effectiveFrom: startsAt,
+            creditGrantInterval: "month",
+            creditGrantIntervalCount: 1,
+            creditGrants: { tyco: "1000" },
+            trialCreditGrants: {},
+            plan: { productScope: ["tyco"] },
+          },
+        },
+      ],
+    },
+    subscription: { findMany: async () => [] },
+    creditOperation: {
+      findUnique: async () => null,
+      create: async (args: { data: Record<string, unknown> }) => {
+        createdOperations.push(args.data);
+        return { id: `op-${createdOperations.length}`, ...args.data };
+      },
+    },
+    creditBucket: {
+      findMany: async () => [],
+      create: async (args: { data: Record<string, unknown> }) => {
+        createdBuckets.push(args.data);
+        return { id: "bucket-1", ...args.data };
+      },
+    },
+    creditRateVersion: { findFirst: async () => ({ id: "rate-1" }) },
+    creditWallet: {
+      findUniqueOrThrow: async () => ({ ...walletState }),
+      update: async (args: { data: Record<string, unknown> }) => {
+        if (typeof args.data.debtMilli === "bigint") {
+          walletState.debtMilli = args.data.debtMilli;
+        }
+        if (
+          args.data.lastOperationSeq &&
+          typeof args.data.lastOperationSeq === "object"
+        ) {
+          walletState.lastOperationSeq += BigInt(
+            (args.data.lastOperationSeq as { increment: number }).increment,
+          );
+        }
+        return { ...walletState };
+      },
+    },
+    creditLedgerEntry: {
+      create: async (args: { data: Record<string, unknown> }) => {
+        createdLedger.push(args.data);
+        return {};
+      },
+      createMany: async () => ({}),
+    },
+  };
+
+  const result = await accrueGrants(tx as never, "acc-1", "prod-1");
+  expect(result).toEqual({ accrued: true });
+  expect(createdOperations).toHaveLength(2);
+  expect(createdOperations[0]).toMatchObject({
+    kind: "adjustment",
+    walletSeq: 6n,
+    debtAfterMilli: 0n,
+  });
+  expect(createdOperations[1]).toMatchObject({
+    kind: "accrual",
+    walletSeq: 7n,
+    debtAfterMilli: 0n,
+  });
+  expect(createdLedger[0]).toMatchObject({
+    reason: "debt",
+    amountMilli: -250n,
+  });
+  expect(createdLedger[0]!.bucketId).toBeUndefined();
+  expect(createdBuckets).toHaveLength(1);
+  expect(createdBuckets[0]!.remainingMilli).toBe(
+    createdBuckets[0]!.grantedMilli,
+  );
+});

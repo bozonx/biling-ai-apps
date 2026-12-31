@@ -464,3 +464,52 @@ test("webhookEndpoint validates URL, deduplicates events, stores keyHint, blocks
     else process.env.WEBHOOK_ALLOW_INSECURE_LOCAL = origAllowLocal;
   }
 });
+
+test("usage endpoint filters by productId, accountId, traceId, status, limit, and before", async () => {
+  const captured: Array<Record<string, unknown>> = [];
+  const controller = new AdminController(
+    {
+      usageEvent: {
+        findMany: async (args: Record<string, unknown>) => {
+          captured.push(args);
+          return [];
+        },
+      },
+    } as unknown as Database,
+    {} as WalletService,
+    { authorize: async () => "staff" } as unknown as StaffAccess,
+  );
+
+  const productId = "019a85e0-1111-7111-8111-111111111111";
+  const accountId = "019a85e0-2222-7222-8222-222222222222";
+  const before = "2026-12-31T12:00:00.000Z";
+
+  await controller.usage(
+    "Bearer staff",
+    productId,
+    accountId,
+    "trace-abc",
+    "openrouter",
+    "ok",
+    "50",
+    before,
+  );
+
+  expect(captured).toHaveLength(1);
+  expect(captured[0]).toEqual({
+    where: {
+      productId,
+      accountId,
+      traceId: "trace-abc",
+      provider: "openrouter",
+      status: "ok",
+      occurredAt: { lt: new Date(before) },
+    },
+    take: 50,
+    orderBy: { occurredAt: "desc" },
+  });
+
+  await expect(
+    controller.usage("Bearer staff", "not-a-uuid"),
+  ).rejects.toThrow();
+});

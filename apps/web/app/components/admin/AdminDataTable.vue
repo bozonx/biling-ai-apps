@@ -57,6 +57,8 @@ const NUMERIC_RIGHT_COLUMNS = new Set([
   ...CREDIT_MILLI_COLUMNS,
   ...USD_NANOS_COLUMNS,
   "requests",
+  "inputTokens",
+  "outputTokens",
 ]);
 
 function isNumericColumn(col: string): boolean {

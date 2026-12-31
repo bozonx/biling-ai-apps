@@ -57,18 +57,51 @@ const filteredMargins = computed(() => {
 
 const usageRows = ref<Array<Record<string, any>>>([]);
 const usageLoading = ref(false);
+const usageLoadingMore = ref(false);
+const usageHasMore = ref(false);
+const usageFilterAccountId = ref("");
+const usageFilterTraceId = ref("");
+const usageLimit = ref(100);
+const selectedUsageEvent = ref<Record<string, any> | null>(null);
+const isUsageDetailOpen = ref(false);
 
-async function loadUsage() {
+function openUsageDetail(row: Record<string, any>) {
+  selectedUsageEvent.value = row;
+  isUsageDetailOpen.value = true;
+}
+
+async function loadUsage(append = false) {
   if (!admin.can("analytics:read")) return;
-  usageLoading.value = true;
+  if (append) {
+    usageLoadingMore.value = true;
+  } else {
+    usageLoading.value = true;
+  }
   try {
-    usageRows.value = await admin.fetchUsage();
+    const lastRow = append
+      ? usageRows.value[usageRows.value.length - 1]
+      : undefined;
+    const rows = await admin.fetchUsage({
+      productId: effectiveProductId.value,
+      accountId: usageFilterAccountId.value.trim() || undefined,
+      traceId: usageFilterTraceId.value.trim() || undefined,
+      limit: usageLimit.value,
+      before: lastRow?.occurredAt ? String(lastRow.occurredAt) : undefined,
+    });
+    usageHasMore.value = rows.length >= usageLimit.value;
+    usageRows.value = append ? [...usageRows.value, ...rows] : rows;
   } catch {
-    usageRows.value = [];
+    if (!append) usageRows.value = [];
+    usageHasMore.value = false;
   } finally {
     usageLoading.value = false;
+    usageLoadingMore.value = false;
   }
 }
+
+watch(effectiveProductId, () => {
+  if (admin.isAuthenticated) void loadUsage();
+});
 
 onMounted(() => {
   if (admin.isAuthenticated) void loadUsage();
@@ -166,7 +199,7 @@ function formatUsdNanos(nanos: number): string {
           size="xs"
           icon="i-lucide-refresh-cw"
           :loading="usageLoading"
-          @click="loadUsage"
+          @click="loadUsage(false)"
         />
       </div>
     </div>
@@ -222,26 +255,97 @@ function formatUsdNanos(nanos: number): string {
       :can-delete="false"
     />
 
-    <AdminDataTable
-      section="usage"
-      :rows="filteredUsage"
-      :hide-columns="isScoped ? ['productId'] : undefined"
-      :can-create="false"
-      :can-edit="false"
-      :can-delete="false"
-    >
-      <template #actions>
+    <div class="space-y-3">
+      <form
+        class="flex flex-wrap items-end gap-2"
+        @submit.prevent="loadUsage(false)"
+      >
+        <UFormField :label="t('admin.fields.accountId')">
+          <UInput
+            v-model="usageFilterAccountId"
+            :placeholder="t('admin.usageFilters.accountIdPlaceholder')"
+            size="xs"
+            class="w-60 font-mono"
+          />
+        </UFormField>
+        <UFormField :label="t('admin.usageDetail.traceId')">
+          <UInput
+            v-model="usageFilterTraceId"
+            :placeholder="t('admin.usageFilters.traceIdPlaceholder')"
+            size="xs"
+            class="w-52 font-mono"
+          />
+        </UFormField>
         <UButton
+          type="submit"
+          size="xs"
+          color="primary"
+          variant="soft"
+          :loading="usageLoading"
+          :label="t('admin.usageFilters.apply')"
+        />
+        <UButton
+          v-if="usageFilterAccountId || usageFilterTraceId"
+          type="button"
+          size="xs"
           color="neutral"
           variant="ghost"
+          :label="t('admin.usageFilters.clear')"
+          @click="
+            usageFilterAccountId = '';
+            usageFilterTraceId = '';
+            loadUsage(false);
+          "
+        />
+      </form>
+
+      <AdminDataTable
+        section="usage"
+        :rows="filteredUsage"
+        :hide-columns="isScoped ? ['productId'] : undefined"
+        :can-create="false"
+        :can-edit="false"
+        :can-delete="false"
+      >
+        <template #actions>
+          <UButton
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            icon="i-lucide-refresh-cw"
+            :loading="usageLoading"
+            @click="loadUsage(false)"
+          >
+            {{ t("common.refresh") }}
+          </UButton>
+        </template>
+        <template #row-actions="{ row }">
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-eye"
+            :label="t('admin.usageDetail.open')"
+            @click="openUsageDetail(row as Record<string, any>)"
+          />
+        </template>
+      </AdminDataTable>
+
+      <div v-if="usageHasMore" class="flex justify-center">
+        <UButton
           size="xs"
-          icon="i-lucide-refresh-cw"
-          :loading="usageLoading"
-          @click="loadUsage"
-        >
-          {{ t("common.refresh") }}
-        </UButton>
-      </template>
-    </AdminDataTable>
+          color="neutral"
+          variant="outline"
+          :loading="usageLoadingMore"
+          :label="t('admin.usageFilters.loadMore')"
+          @click="loadUsage(true)"
+        />
+      </div>
+    </div>
+
+    <AdminUsageDetailModal
+      v-model:open="isUsageDetailOpen"
+      :event="selectedUsageEvent"
+    />
   </div>
 </template>

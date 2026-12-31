@@ -654,6 +654,8 @@
       "isActive": "Активен",
       "creditsChargedMilli": "Выручка, кредиты",
       "costNanos": "Себестоимость, USD",
+      "inputTokens": "Входные токены",
+      "outputTokens": "Выходные токены",
       "requests": "Запросы",
       "details": "Подробности",
       "valueNanos": "Стоимость кредитов, USD",
@@ -783,6 +785,7 @@
       "revokeGrantConfirm": "Вы уверены, что хотите отозвать этот грант тарифа у аккаунта?",
       "revokeOverrideTitle": "Отозвать переопределение права?",
       "revokeOverrideConfirm": "Вы уверены, что хотите отозвать это переопределение права?",
+      "usageHistory": "История потребления по запросам",
       "identityBindings": "Внешние привязки (Identity)",
       "issuer": "Issuer",
       "subject": "Subject",
@@ -1202,6 +1205,16 @@
       "defaultPlan": "Тариф по умолчанию",
       "defaultPlanHint": "Тариф, который автоматически назначается каждому новому пользователю продукта.",
       "defaultPlanNone": "Не выбран",
+      "debtPolicy": "Политика перерасхода",
+      "debtPolicyHint": "Как обрабатывать отрицательный остаток (перерасход после запроса) при следующем начислении подписки.",
+      "debtPolicyOptions": {
+        "carry_over": "Удерживать из следующего начисления",
+        "forgive_on_renewal": "Прощать при обновлении периода"
+      },
+      "debtPolicyOptionHints": {
+        "carry_over": "Перерасход вычитается из новой порции кредитов подписки до того, как они станут доступны.",
+        "forgive_on_renewal": "Перерасход списывается при старте нового периода, и пользователь получает ровно 100% квоты."
+      },
       "welcomeGrant": "Приветственные кредиты",
       "welcomeGrantHint": "Разовое начисление кредитов при первом создании кошелька пользователя.",
       "welcomeGrantEnabled": "Начислять приветственные кредиты",
@@ -1497,6 +1510,26 @@
       "products": "Подключенные продукты",
       "notFound": "Модель не найдена",
       "notFoundDesc": "Модель с указанным идентификатором отсутствует в каталоге."
+    },
+    "usageFilters": {
+      "accountIdPlaceholder": "UUID аккаунта",
+      "traceIdPlaceholder": "Trace ID",
+      "apply": "Применить",
+      "clear": "Сбросить",
+      "loadMore": "Загрузить ещё"
+    },
+    "usageDetail": {
+      "title": "Детали запроса",
+      "open": "Детали",
+      "eventId": "ID события",
+      "actorId": "ID актора",
+      "costSource": "Источник цены",
+      "byok": "BYOK",
+      "traceId": "Trace ID",
+      "holdId": "ID холда",
+      "operationId": "ID операции",
+      "meters": "Метрики (meters)",
+      "rawUsage": "Сырой ответ провайдера (rawUsage)"
     },
     "invalidJson": "Некорректный формат JSON"
   }
