@@ -380,6 +380,7 @@ model Product {
   code      String        @unique // 'tyco', 'fastcat'
   name      String
   status    ProductStatus @default(active)
+  sortOrder Int?
   /// грейсы, окно позднего commit, параметры lease, флаги (§8.6, §8.7, §12.2)
   settings  Json          @default("{}")
   createdAt DateTime      @default(now()) @db.Timestamptz(3)

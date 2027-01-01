@@ -8,6 +8,7 @@ import {
 
 import type { AdminFieldScope } from "~/utils/admin-field-config";
 import { getAdminPlanPath } from "~/utils/admin-navigation";
+import AdminSortableRow from "./AdminSortableRow.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -23,6 +24,8 @@ const props = withDefaults(
     canCreate?: boolean;
     canEdit?: boolean;
     canDelete?: boolean;
+    sortableRow?: (row: Row) => { id: string; label: string };
+    sortingDisabled?: boolean;
   }>(),
   {
     rows: undefined,
@@ -36,6 +39,7 @@ const props = withDefaults(
     canCreate: undefined,
     canEdit: undefined,
     canDelete: undefined,
+    sortableRow: undefined,
   },
 );
 
@@ -546,6 +550,9 @@ async function confirmDelete() {
       <table class="w-full text-left text-sm">
         <thead class="bg-muted/40 text-muted font-medium text-xs">
           <tr>
+            <th v-if="sortableRow" class="w-px" scope="col">
+              <span class="sr-only">{{ t("common.rowOrder") }}</span>
+            </th>
             <th
               v-for="col in effectiveColumns"
               :key="col"
@@ -567,16 +574,31 @@ async function confirmDelete() {
         <tbody class="divide-y divide-default">
           <tr v-if="effectiveRows.length === 0">
             <td
-              :colspan="effectiveColumns.length + (hasRowActions ? 1 : 0)"
+              :colspan="
+                effectiveColumns.length +
+                (hasRowActions ? 1 : 0) +
+                (sortableRow ? 1 : 0)
+              "
               class="px-4 py-8 text-center text-muted text-sm"
             >
               {{ t("common.noData") }}
             </td>
           </tr>
-          <tr
+          <component
+            :is="sortableRow ? AdminSortableRow : 'tr'"
             v-for="(row, idx) in effectiveRows"
             v-else
-            :key="idx"
+            :key="sortableRow ? sortableRow(row).id : idx"
+            v-bind="
+              sortableRow
+                ? {
+                    itemId: sortableRow(row).id,
+                    index: idx,
+                    handleLabel: sortableRow(row).label,
+                    disabled: sortingDisabled || effectiveRows.length < 2,
+                  }
+                : {}
+            "
             class="hover:bg-muted/20 transition-colors"
           >
             <td
@@ -1142,7 +1164,7 @@ async function confirmDelete() {
                 />
               </div>
             </td>
-          </tr>
+          </component>
         </tbody>
       </table>
     </div>

@@ -1,5 +1,7 @@
 {
   "common": {
+    "dragHandle": "Drag handle",
+    "rowOrder": "Row order",
     "refresh": "Refresh",
     "retry": "Retry",
     "viewAll": "View all",
@@ -903,6 +905,7 @@
       "actions": {
         "product": "Created product",
         "updateProduct": "Updated product",
+        "reorderProducts": "Reordered products",
         "plan": "Created plan",
         "updatePlan": "Updated plan",
         "version": "Created plan version",
@@ -965,7 +968,14 @@
       }
     },
     "products": {
-      "info": "Catalog of products and services. Each product groups related features, pricing plans, and routing rules for isolated billing and metering."
+      "info": "Catalog of products and services. Each product groups related features, pricing plans, and routing rules for isolated billing and metering.",
+      "reorder": "Move {name}",
+      "dragInstructions": "Press Space to pick up the row and use the arrow keys to move it. Press Space to drop the row or Escape to cancel.",
+      "dragStarted": "Row picked up.",
+      "dragPosition": "Position {position}.",
+      "dragCanceled": "Move canceled.",
+      "dragEnded": "Row dropped.",
+      "reorderFailed": "Could not save the product order."
     },
     "plans": {
       "info": "Manage subscription plans and their version lifecycle. Create plans, publish version updates with limits and grants, or sunset deprecated versions.",

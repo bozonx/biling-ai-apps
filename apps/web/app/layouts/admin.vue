@@ -29,6 +29,9 @@ const products = computed(
   () =>
     (admin.catalog.products as Array<Record<string, any>> | undefined) ?? [],
 );
+const activeProducts = computed(() =>
+  products.value.filter((product) => product.status === "active"),
+);
 
 const activeProductId = computed(() => extractProductIdFromPath(route.path));
 
@@ -246,21 +249,13 @@ const userMenuItems = computed(() => {
 
             <template v-if="admin.can('catalog:read')">
               <NuxtLink
-                v-for="product in products"
+                v-for="product in activeProducts"
                 :key="product.id"
                 :to="switchProductPath(route.path, String(product.id))"
                 aria-current-value="true"
                 :aria-current="product === activeProduct ? 'true' : undefined"
                 class="flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 border-transparent px-3 text-sm font-medium text-muted hover:bg-muted/50 hover:text-default aria-[current=true]:border-primary aria-[current=true]:text-primary"
               >
-                <span
-                  class="size-2 rounded-full"
-                  :class="
-                    product.status === 'active'
-                      ? 'bg-emerald-500'
-                      : 'bg-neutral-400'
-                  "
-                />
                 {{ product.name }}
               </NuxtLink>
             </template>

@@ -8,6 +8,71 @@ import { PrismaClient } from "../../apps/api/src/generated/prisma/client.js";
 import type { StaffAccess } from "../../apps/api/src/staff.js";
 import type { WalletService } from "../../apps/api/src/wallet.js";
 
+test("product ordering persists for the entire catalog", async () => {
+  const postgres = await new PostgreSqlContainer("postgres:18-alpine").start();
+  const connectionString = postgres.getConnectionUri();
+  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  try {
+    execFileSync("pnpm", ["db:deploy"], {
+      env: { ...process.env, DATABASE_URL: connectionString },
+      stdio: "pipe",
+    });
+    const identity = await db.identity.create({ data: {} });
+    const permissions: unknown[] = [];
+    const admin = new AdminController(
+      db as Database,
+      {} as WalletService,
+      {
+        authorize: async (_header: unknown, permission: unknown) => {
+          permissions.push(permission);
+          return identity.id;
+        },
+      } as unknown as StaffAccess,
+    );
+    const active = await db.product.create({
+      data: { code: "first", name: "First", createdAt: new Date("2026-01-02") },
+    });
+    const disabled = await db.product.create({
+      data: {
+        code: "second",
+        name: "Second",
+        status: "disabled",
+        createdAt: new Date("2026-01-01"),
+      },
+    });
+    await expect(admin.catalog()).resolves.toMatchObject({
+      products: [{ id: active.id }, { id: disabled.id }],
+    });
+
+    const productIds = [disabled.id, active.id];
+    await expect(
+      admin.reorderProducts(undefined, { productIds }),
+    ).resolves.toEqual({
+      productIds,
+    });
+    expect(permissions.at(-1)).toBe("catalog:write");
+
+    const created = await db.product.create({
+      data: { code: "third", name: "Third" },
+    });
+    await expect(
+      admin.reorderProducts(undefined, { productIds }),
+    ).rejects.toMatchObject({
+      status: 409,
+    });
+    await expect(admin.catalog()).resolves.toMatchObject({
+      products: [
+        { id: disabled.id, status: "disabled" },
+        { id: active.id },
+        { id: created.id },
+      ],
+    });
+  } finally {
+    await db.$disconnect();
+    await postgres.stop();
+  }
+}, 120000);
+
 test("bundle publication locks its scope and usage pages include events sharing a timestamp", async () => {
   const postgres = await new PostgreSqlContainer("postgres:18-alpine").start();
   const connectionString = postgres.getConnectionUri();

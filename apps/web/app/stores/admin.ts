@@ -844,6 +844,26 @@ export const useAdminStore = defineStore("admin", () => {
     return res;
   }
 
+  async function saveProductOrder(products: Array<{ id: string }>) {
+    const previous = catalog.value.products ?? [];
+    busy.value = true;
+    catalog.value.products = products;
+    const reordered = catalog.value.products;
+    try {
+      await request("products/reorder", {
+        productIds: products.map((product) => product.id),
+      });
+      pending.fingerprint = "";
+    } catch (error) {
+      if (catalog.value.products === reordered) {
+        catalog.value.products = previous;
+      }
+      throw error;
+    } finally {
+      busy.value = false;
+    }
+  }
+
   async function assignProductModelsBatch(payload: {
     productId: string;
     modelIds: string[];
@@ -915,6 +935,7 @@ export const useAdminStore = defineStore("admin", () => {
     previewPricingSync,
     applyPricingSync,
     assignProductModelsBatch,
+    saveProductOrder,
     resolve,
   };
 });

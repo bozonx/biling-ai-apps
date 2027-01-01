@@ -133,6 +133,7 @@ export const deliveryStatuses = defineLocaleKeys({
 export const auditActions = defineLocaleKeys({
   product: "admin.audit.actions.product",
   updateProduct: "admin.audit.actions.updateProduct",
+  reorderProducts: "admin.audit.actions.reorderProducts",
   plan: "admin.audit.actions.plan",
   updatePlan: "admin.audit.actions.updatePlan",
   version: "admin.audit.actions.version",

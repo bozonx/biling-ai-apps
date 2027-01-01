@@ -11,6 +11,8 @@
   },
   "dependencies": {
     "@billing/contracts": "workspace:*",
+    "@dnd-kit/dom": "catalog:",
+    "@dnd-kit/vue": "catalog:",
     "@nuxt/icon": "catalog:",
     "@nuxt/ui": "catalog:",
     "@nuxtjs/i18n": "catalog:",

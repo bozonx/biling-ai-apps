@@ -2164,7 +2164,13 @@ export class AdminController {
       webhookEndpoints,
       productProviderCredentials,
     ] = await Promise.all([
-      this.db.product.findMany({ take: 500, orderBy: { createdAt: "desc" } }),
+      this.db.product.findMany({
+        orderBy: [
+          { sortOrder: { sort: "asc", nulls: "last" } },
+          { createdAt: "desc" },
+          { id: "asc" },
+        ],
+      }),
       this.db.productFeature.findMany({ take: 500 }),
       this.db.featurePrice.findMany({ take: 500 }),
       this.db.creditRateVersion.findMany({ take: 500 }),
@@ -2304,6 +2310,54 @@ export class AdminController {
       productProviderCredentials,
     });
   }
+  @Post("products/reorder")
+  async reorderProducts(
+    @Headers("authorization") auth: string | undefined,
+    @Body() body: unknown,
+  ) {
+    const actorIdentityId = await this.staff.authorize(auth, "catalog:write");
+    const parsed = z.object({ productIds: z.array(id).min(1) }).safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    const { productIds } = parsed.data;
+    const orderedIds = new Set(productIds);
+    if (orderedIds.size !== productIds.length) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+
+    return this.db.$transaction(async (tx) => {
+      // Serialize reorders and keep the product set stable until the order is saved.
+      await tx.$executeRaw`LOCK TABLE "Product" IN SHARE ROW EXCLUSIVE MODE`;
+      const products = await tx.product.findMany({ select: { id: true } });
+      if (
+        products.length !== orderedIds.size ||
+        products.some((product) => !orderedIds.has(product.id))
+      ) {
+        throw new ConflictException({ code: "INVALID_REQUEST" });
+      }
+      const updated = await tx.$executeRaw`
+        UPDATE "Product" AS product
+        SET "sortOrder" = ordering.position - 1
+        FROM unnest(${productIds}::uuid[]) WITH ORDINALITY AS ordering(id, position)
+        WHERE product.id = ordering.id
+          AND product."sortOrder" IS DISTINCT FROM ordering.position - 1
+      `;
+      if (updated > 0) {
+        await tx.adminAuditLog.create({
+          data: {
+            actorIdentityId,
+            action: "reorderProducts",
+            targetType: "catalog",
+            targetId: "products",
+            after: { productIds },
+          },
+        });
+      }
+      return { productIds };
+    });
+  }
+
   @Post("models/pricing-sync/preview")
   async previewPricingSync(
     @Headers("authorization") auth: string | undefined,

@@ -1,5 +1,109 @@
 import { expect, test } from "@playwright/test";
 
+test("dragging products saves the order of active tabs", async ({ page }) => {
+  const first = { id: "first", code: "first", name: "First", status: "active" };
+  const hidden = {
+    id: "hidden",
+    code: "hidden",
+    name: "Hidden",
+    status: "disabled",
+  };
+  const last = { id: "last", code: "last", name: "Last", status: "active" };
+  let products = [first, hidden, last];
+  let saveAttempts = 0;
+  await page.route("**/auth/admin/session", (route) =>
+    route.fulfill({
+      json: {
+        authenticated: true,
+        mode: "oidc",
+        oidcEnabled: true,
+        devEnabled: false,
+      },
+    }),
+  );
+  await page.route("**/api/v1/admin/me", (route) =>
+    route.fulfill({
+      json: {
+        roles: ["admin"],
+        permissions: ["catalog:read", "catalog:write"],
+      },
+    }),
+  );
+  await page.route("**/api/v1/admin/catalog", (route) =>
+    route.fulfill({ json: { products } }),
+  );
+  await page.route("**/api/v1/admin/products/reorder", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    const { productIds } = route.request().postDataJSON();
+    expect(productIds).toEqual(["last", "first", "hidden"]);
+    saveAttempts += 1;
+    if (saveAttempts === 1) {
+      await route.fulfill({ status: 500, json: {} });
+      return;
+    }
+    products = [last, first, hidden];
+    await route.fulfill({ json: { productIds } });
+  });
+
+  await page.goto("/admin/products");
+  const tabs = page.locator("header nav").getByRole("link");
+  const tableProducts = page.getByRole("cell", {
+    name: /^(First|Hidden|Last) Скопировать$/,
+  });
+  await expect(tabs).toHaveText(["Администрирование", "First", "Last"]);
+  await expect(tableProducts).toHaveText(["First", "Hidden", "Last"]);
+
+  const source = page.getByRole("button", { name: "Переместить Last" });
+  const target = page.getByRole("button", { name: "Переместить First" });
+  await expect(source).toHaveAccessibleDescription(/Нажмите пробел/);
+
+  async function moveLastToFirst() {
+    await source.hover();
+    await target.hover();
+    const start = (await source.boundingBox())!;
+    const end = (await target.boundingBox())!;
+    await page.mouse.move(
+      start.x + start.width / 2,
+      start.y + start.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, {
+      steps: 20,
+    });
+    await expect(tableProducts).toHaveText(["Last", "First", "Hidden"]);
+  }
+
+  await moveLastToFirst();
+  await page.mouse.move(1, 1, { steps: 12 });
+  await page.mouse.up();
+  await expect(tableProducts).toHaveText(["First", "Hidden", "Last"]);
+  expect(saveAttempts).toBe(0);
+
+  await moveLastToFirst();
+  await page.mouse.up();
+  await expect(
+    page.getByText("Не удалось сохранить порядок продуктов.", { exact: true }),
+  ).toBeVisible();
+  await expect(tabs).toHaveText(["Администрирование", "First", "Last"]);
+  await expect(tableProducts).toHaveText(["First", "Hidden", "Last"]);
+
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/v1/admin/products/reorder") &&
+      response.ok(),
+    { timeout: 10000 },
+  );
+  await moveLastToFirst();
+  await page.mouse.up();
+  await saved;
+  await expect(tabs).toHaveText(["Администрирование", "Last", "First"]);
+  await expect(tableProducts).toHaveText(["Last", "First", "Hidden"]);
+
+  await page.reload();
+  await expect(tabs).toHaveText(["Администрирование", "Last", "First"]);
+  await expect(tableProducts).toHaveText(["Last", "First", "Hidden"]);
+});
+
 test("product customer links to a filtered usage journal with server pagination", async ({
   page,
 }) => {
