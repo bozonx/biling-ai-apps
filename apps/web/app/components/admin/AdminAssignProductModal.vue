@@ -177,7 +177,11 @@ async function onSubmit() {
       </div>
 
       <div v-else class="space-y-4">
-        <UFormField v-if="!isEditMode" :label="t('admin.fields.productId')">
+        <UFormField
+          v-if="!isEditMode"
+          :label="t('admin.fields.productId')"
+          required
+        >
           <USelect
             v-model="productId"
             :items="productOptions"

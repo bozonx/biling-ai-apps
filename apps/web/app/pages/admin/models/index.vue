@@ -83,6 +83,16 @@ const filteredModels = computed(() => {
   });
 });
 
+const modelPriceSummaries = computed(
+  () =>
+    new Map(
+      filteredModels.value.map((model) => [
+        model.id,
+        getModelPriceSummary(model.id, allModelPrices.value),
+      ]),
+    ),
+);
+
 function isModelGatewayExecutable(m: Record<string, any>): boolean {
   return isGatewayModelExecutable({
     provider: String(m.provider ?? ""),
@@ -175,6 +185,9 @@ function isModelGatewayExecutable(m: Record<string, any>): boolean {
                 {{ t("admin.fields.variant") }}
               </th>
               <th class="px-4 py-3 whitespace-nowrap">
+                {{ t("admin.routes.colCapabilities") }}
+              </th>
+              <th class="px-4 py-3 whitespace-nowrap">
                 {{ t("admin.routes.colCostRate") }}
               </th>
               <th class="px-4 py-3 whitespace-nowrap">
@@ -185,7 +198,7 @@ function isModelGatewayExecutable(m: Record<string, any>): boolean {
           </thead>
           <tbody class="divide-y divide-default">
             <tr v-if="filteredModels.length === 0">
-              <td colspan="6" class="px-4 py-10 text-center text-muted text-sm">
+              <td colspan="7" class="px-4 py-10 text-center text-muted text-sm">
                 {{ t("common.noData") }}
               </td>
             </tr>
@@ -196,139 +209,35 @@ function isModelGatewayExecutable(m: Record<string, any>): boolean {
             >
               <!-- Model & Provider -->
               <td class="px-4 py-3">
-                <div>
-                  <div class="flex items-center gap-1.5">
-                    <span class="font-semibold font-mono text-xs">
+                <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                  <div class="inline-flex min-w-0 items-center gap-1.5">
+                    <span
+                      class="font-semibold font-mono text-xs [overflow-wrap:anywhere]"
+                    >
                       {{ aiModel.provider }}/{{ aiModel.model }}
                     </span>
                     <AppCopyValue
                       :value="`${aiModel.provider}/${aiModel.model}`"
                       icon-only
+                      class="shrink-0"
                     />
-                    <UBadge
-                      v-if="aiModel.status && aiModel.status !== 'active'"
-                      :color="
-                        aiModel.status === 'deprecated' ? 'warning' : 'error'
-                      "
-                      variant="subtle"
-                      size="xs"
-                    >
-                      {{ t(localeKeyFor(aiModelStatuses, aiModel.status)) }}
-                    </UBadge>
                   </div>
-                  <div
-                    v-if="
-                      aiModel.displayName ||
-                      aiModel.contextWindowTokens ||
-                      aiModel.canUseImages ||
-                      aiModel.canUseAudio ||
-                      aiModel.canUseVideo ||
-                      aiModel.canUsePdf ||
-                      aiModel.canUseTools ||
-                      aiModel.supportsReasoning ||
-                      aiModel.supportsStructuredOutput ||
-                      aiModel.supportsWebSearch ||
-                      aiModel.supportsDiarization
+                  <UBadge
+                    v-if="aiModel.status && aiModel.status !== 'active'"
+                    :color="
+                      aiModel.status === 'deprecated' ? 'warning' : 'error'
                     "
-                    class="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11px] text-muted"
+                    variant="subtle"
+                    size="xs"
                   >
-                    <span v-if="aiModel.displayName">{{
-                      aiModel.displayName
-                    }}</span>
-                    <span v-if="aiModel.contextWindowTokens" class="font-mono">
-                      {{ Math.round(aiModel.contextWindowTokens / 1000) }}k ctx
-                    </span>
-                    <UBadge
-                      v-if="aiModel.canUseImages"
-                      color="neutral"
-                      variant="subtle"
-                      size="xs"
-                      class="text-[10px]"
-                    >
-                      {{ t("admin.routes.capImages") }}
-                    </UBadge>
-                    <UBadge
-                      v-if="aiModel.canUseAudio"
-                      color="neutral"
-                      variant="subtle"
-                      size="xs"
-                      class="text-[10px]"
-                    >
-                      {{ t("admin.routes.capAudio") }}
-                    </UBadge>
-                    <UBadge
-                      v-if="aiModel.canUseVideo"
-                      color="neutral"
-                      variant="subtle"
-                      size="xs"
-                      class="text-[10px]"
-                    >
-                      {{ t("admin.routes.capVideo") }}
-                    </UBadge>
-                    <UBadge
-                      v-if="aiModel.canUsePdf"
-                      color="neutral"
-                      variant="subtle"
-                      size="xs"
-                      class="text-[10px]"
-                    >
-                      {{ t("admin.routes.capPdf") }}
-                    </UBadge>
-                    <UBadge
-                      v-if="aiModel.canUseTools"
-                      color="neutral"
-                      variant="subtle"
-                      size="xs"
-                      class="text-[10px]"
-                    >
-                      {{ t("admin.routes.capTools") }}
-                    </UBadge>
-                    <UBadge
-                      v-if="aiModel.supportsReasoning"
-                      color="neutral"
-                      variant="subtle"
-                      size="xs"
-                      class="text-[10px]"
-                    >
-                      {{ t("admin.routes.capReasoning") }}
-                    </UBadge>
-                    <UBadge
-                      v-if="aiModel.supportsStructuredOutput"
-                      color="neutral"
-                      variant="subtle"
-                      size="xs"
-                      class="text-[10px]"
-                    >
-                      {{ t("admin.routes.capStructuredOutput") }}
-                    </UBadge>
-                    <UBadge
-                      v-if="aiModel.supportsWebSearch"
-                      color="neutral"
-                      variant="subtle"
-                      size="xs"
-                      class="text-[10px]"
-                    >
-                      {{ t("admin.routes.capWebSearch") }}
-                    </UBadge>
-                    <UBadge
-                      v-if="aiModel.supportsDiarization"
-                      color="neutral"
-                      variant="subtle"
-                      size="xs"
-                      class="text-[10px]"
-                    >
-                      {{ t("admin.routes.capDiarization") }}
-                    </UBadge>
-                  </div>
-                  <div class="text-[11px] text-muted font-mono">
-                    ID: {{ aiModel.id.slice(0, 8) }}...
-                  </div>
+                    {{ t(localeKeyFor(aiModelStatuses, aiModel.status)) }}
+                  </UBadge>
                 </div>
               </td>
 
               <!-- Kind -->
               <td class="px-4 py-3 whitespace-nowrap">
-                <div class="flex items-center gap-1.5">
+                <div class="flex flex-wrap items-center gap-1.5">
                   <UBadge color="primary" variant="subtle" size="xs">
                     {{ aiModel.kind }}
                   </UBadge>
@@ -351,38 +260,134 @@ function isModelGatewayExecutable(m: Record<string, any>): boolean {
                 </UBadge>
               </td>
 
+              <td class="px-4 py-3">
+                <div
+                  v-if="
+                    aiModel.contextWindowTokens ||
+                    aiModel.canUseImages ||
+                    aiModel.canUseAudio ||
+                    aiModel.canUseVideo ||
+                    aiModel.canUsePdf ||
+                    aiModel.canUseTools ||
+                    aiModel.supportsReasoning ||
+                    aiModel.supportsStructuredOutput ||
+                    aiModel.supportsWebSearch ||
+                    aiModel.supportsDiarization
+                  "
+                  class="flex flex-wrap items-center gap-1.5 text-[11px] text-muted"
+                >
+                  <span v-if="aiModel.contextWindowTokens" class="font-mono">
+                    {{
+                      t("admin.routes.contextWindowShort", {
+                        count: Math.round(aiModel.contextWindowTokens / 1000),
+                      })
+                    }}
+                  </span>
+                  <UBadge
+                    v-if="aiModel.canUseImages"
+                    color="neutral"
+                    variant="subtle"
+                    size="xs"
+                    class="text-[10px]"
+                  >
+                    {{ t("admin.routes.capImages") }}
+                  </UBadge>
+                  <UBadge
+                    v-if="aiModel.canUseAudio"
+                    color="neutral"
+                    variant="subtle"
+                    size="xs"
+                    class="text-[10px]"
+                  >
+                    {{ t("admin.routes.capAudio") }}
+                  </UBadge>
+                  <UBadge
+                    v-if="aiModel.canUseVideo"
+                    color="neutral"
+                    variant="subtle"
+                    size="xs"
+                    class="text-[10px]"
+                  >
+                    {{ t("admin.routes.capVideo") }}
+                  </UBadge>
+                  <UBadge
+                    v-if="aiModel.canUsePdf"
+                    color="neutral"
+                    variant="subtle"
+                    size="xs"
+                    class="text-[10px]"
+                  >
+                    {{ t("admin.routes.capPdf") }}
+                  </UBadge>
+                  <UBadge
+                    v-if="aiModel.canUseTools"
+                    color="neutral"
+                    variant="subtle"
+                    size="xs"
+                    class="text-[10px]"
+                  >
+                    {{ t("admin.routes.capTools") }}
+                  </UBadge>
+                  <UBadge
+                    v-if="aiModel.supportsReasoning"
+                    color="neutral"
+                    variant="subtle"
+                    size="xs"
+                    class="text-[10px]"
+                  >
+                    {{ t("admin.routes.capReasoning") }}
+                  </UBadge>
+                  <UBadge
+                    v-if="aiModel.supportsStructuredOutput"
+                    color="neutral"
+                    variant="subtle"
+                    size="xs"
+                    class="text-[10px]"
+                  >
+                    {{ t("admin.routes.capStructuredOutput") }}
+                  </UBadge>
+                  <UBadge
+                    v-if="aiModel.supportsWebSearch"
+                    color="neutral"
+                    variant="subtle"
+                    size="xs"
+                    class="text-[10px]"
+                  >
+                    {{ t("admin.routes.capWebSearch") }}
+                  </UBadge>
+                  <UBadge
+                    v-if="aiModel.supportsDiarization"
+                    color="neutral"
+                    variant="subtle"
+                    size="xs"
+                    class="text-[10px]"
+                  >
+                    {{ t("admin.routes.capDiarization") }}
+                  </UBadge>
+                </div>
+                <span v-else class="text-muted">—</span>
+              </td>
+
               <!-- Cost Rate -->
               <td class="px-4 py-3">
                 <div class="space-y-0.5">
                   <div class="font-mono text-xs font-medium">
-                    {{
-                      getModelPriceSummary(aiModel.id, allModelPrices)
-                        .formattedSummary
-                    }}
+                    {{ modelPriceSummaries.get(aiModel.id)?.formattedSummary }}
                   </div>
                   <div class="flex items-center gap-1.5">
-                    <UBadge
-                      v-if="
-                        getModelPriceSummary(aiModel.id, allModelPrices)
-                          .version > 0
-                      "
-                      :color="
-                        getModelPriceSummary(aiModel.id, allModelPrices)
-                          .isPublished
-                          ? 'success'
-                          : 'warning'
-                      "
-                      variant="subtle"
-                      size="xs"
-                      class="text-[10px]"
+                    <template
+                      v-if="modelPriceSummaries.get(aiModel.id)?.version"
                     >
-                      {{
-                        getModelPriceSummary(aiModel.id, allModelPrices)
-                          .isPublished
-                          ? `v${getModelPriceSummary(aiModel.id, allModelPrices).version}`
-                          : `v${getModelPriceSummary(aiModel.id, allModelPrices).version} (${t("admin.routes.draft")})`
-                      }}
-                    </UBadge>
+                      <UBadge
+                        v-if="!modelPriceSummaries.get(aiModel.id)?.isPublished"
+                        color="warning"
+                        variant="subtle"
+                        size="xs"
+                        class="text-[10px]"
+                      >
+                        {{ t("admin.routes.draft") }}
+                      </UBadge>
+                    </template>
                     <span v-else class="text-[11px] text-muted">
                       {{ t("admin.routes.notConfigured") }}
                     </span>

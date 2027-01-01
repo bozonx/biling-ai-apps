@@ -736,10 +736,23 @@ async function confirmDelete() {
                     />
                   </div>
                 </template>
-                <template v-else-if="section === 'products' && col === 'name'">
-                  <span class="font-medium font-sans">
-                    {{ formatAdminCell(row, col) }}
-                  </span>
+                <template
+                  v-else-if="
+                    col === 'name' &&
+                    (section === 'products' ||
+                      (section === 'plans' && (row as any).kind === 'bundle'))
+                  "
+                >
+                  <div class="inline-flex items-center gap-1">
+                    <span class="font-medium font-sans">
+                      {{ formatAdminCell(row, col) }}
+                    </span>
+                    <AppCopyValue
+                      v-if="(row as any).name"
+                      :value="formatAdminCell(row, col)"
+                      icon-only
+                    />
+                  </div>
                 </template>
                 <template
                   v-else-if="

@@ -342,7 +342,7 @@ async function onSubmit() {
           />
         </UFormField>
 
-        <UFormField :label="t('admin.fields.effectiveFrom')">
+        <UFormField :label="t('admin.fields.effectiveFrom')" required>
           <UInput
             v-model="effectiveFrom"
             type="datetime-local"

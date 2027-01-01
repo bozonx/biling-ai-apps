@@ -628,7 +628,7 @@ async function onSubmit() {
           </UBadge>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <UFormField>
+          <UFormField :required="!editVersionId">
             <template #label>
               <span class="inline-flex items-center gap-1.5">
                 <span>{{ t("admin.fields.creditGrantInterval") }}</span>
@@ -647,7 +647,7 @@ async function onSubmit() {
             />
           </UFormField>
 
-          <UFormField>
+          <UFormField :required="!editVersionId">
             <template #label>
               <span class="inline-flex items-center gap-1.5">
                 <span>{{ t("admin.fields.creditGrantIntervalCount") }}</span>

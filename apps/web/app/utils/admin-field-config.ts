@@ -24,7 +24,14 @@ import {
 export const EMPTY_SELECT_VALUE = "__none__";
 
 export type AdminFieldControl =
-  "text" | "number" | "select" | "multiselect" | "switch" | "datetime" | "json";
+  | "text"
+  | "number"
+  | "select"
+  | "segmented"
+  | "multiselect"
+  | "switch"
+  | "datetime"
+  | "json";
 
 export interface SelectOption {
   label: string;
@@ -503,6 +510,15 @@ export function getFieldConfig(
     };
   }
 
+  if (action === "aiModel" && field === "status") {
+    return {
+      control: "segmented",
+      optionLabels: aiModelStatuses,
+      options: ADMIN_ENUM_OPTIONS.aiModelStatus,
+      defaultValue: "active",
+    };
+  }
+
   if (field === "status") {
     return {
       control: "select",
@@ -564,15 +580,6 @@ export function getFieldConfig(
       control: "select",
       optionLabels: aiModelKinds,
       options: ADMIN_ENUM_OPTIONS.aiModelKind,
-    };
-  }
-
-  if (action === "aiModel" && field === "status") {
-    return {
-      control: "select",
-      optionLabels: aiModelStatuses,
-      options: ADMIN_ENUM_OPTIONS.aiModelStatus,
-      defaultValue: "active",
     };
   }
 

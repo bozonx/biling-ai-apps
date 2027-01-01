@@ -72,6 +72,7 @@ const dropdownItems = computed(() =>
       <span v-else class="font-semibold text-highlighted truncate px-1.5">
         {{ currentLabel }}
       </span>
+      <slot name="current-suffix" />
     </nav>
 
     <div v-if="$slots.actions" class="flex shrink-0 items-center gap-2">

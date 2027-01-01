@@ -7,52 +7,19 @@ const props = defineProps<{
 const { t, locale } = useI18n();
 const admin = useAdminStore();
 
-const ALL_PRODUCTS_VALUE = "__all__";
-const selectedProductId = ref<string>(props.productId ?? ALL_PRODUCTS_VALUE);
-const selectedDays = ref<number>(30);
-
-watch(
-  () => props.productId,
-  (nextId) => {
-    selectedProductId.value = nextId ?? ALL_PRODUCTS_VALUE;
-  },
-);
-
+const selectedDays = ref(30);
 const isScoped = computed(() => Boolean(props.productId));
-
-const isAllProducts = computed(
-  () =>
-    !isScoped.value &&
-    (!selectedProductId.value ||
-      selectedProductId.value === ALL_PRODUCTS_VALUE),
-);
-
-const effectiveProductId = computed(() =>
-  isScoped.value
-    ? props.productId
-    : isAllProducts.value
-      ? undefined
-      : selectedProductId.value,
-);
 
 const products = computed(
   () =>
     (admin.catalog.products as Array<Record<string, any>> | undefined) ?? [],
 );
 
-const productOptions = computed(() => [
-  { label: t("admin.allProducts"), value: ALL_PRODUCTS_VALUE },
-  ...products.value.map((p) => ({
-    label: `${p.name} (${p.code})`,
-    value: p.id,
-  })),
-]);
-
 const filteredMargins = computed(() => {
   const list =
     (admin.catalog.margin as Array<Record<string, any>> | undefined) ?? [];
-  if (!effectiveProductId.value) return list;
-  return list.filter((m) => m.productId === effectiveProductId.value);
+  if (!props.productId) return list;
+  return list.filter((m) => m.productId === props.productId);
 });
 
 const usageRows = ref<Array<Record<string, any>>>([]);
@@ -82,7 +49,7 @@ async function loadUsage(append = false) {
       ? usageRows.value[usageRows.value.length - 1]
       : undefined;
     const rows = await admin.fetchUsage({
-      productId: effectiveProductId.value,
+      productId: props.productId,
       accountId: usageFilterAccountId.value.trim() || undefined,
       traceId: usageFilterTraceId.value.trim() || undefined,
       limit: usageLimit.value,
@@ -99,9 +66,12 @@ async function loadUsage(append = false) {
   }
 }
 
-watch(effectiveProductId, () => {
-  if (admin.isAuthenticated) void loadUsage();
-});
+watch(
+  () => props.productId,
+  () => {
+    if (admin.isAuthenticated) void loadUsage();
+  },
+);
 
 onMounted(() => {
   if (admin.isAuthenticated) void loadUsage();
@@ -115,10 +85,8 @@ watch(
 );
 
 const filteredUsage = computed(() => {
-  if (!effectiveProductId.value) return usageRows.value;
-  return usageRows.value.filter(
-    (u) => u.productId === effectiveProductId.value,
-  );
+  if (!props.productId) return usageRows.value;
+  return usageRows.value.filter((u) => u.productId === props.productId);
 });
 
 const totalRevenueNanos = computed(() =>
@@ -171,14 +139,6 @@ function formatUsdNanos(nanos: number): string {
       />
 
       <div class="flex flex-wrap items-center gap-2 shrink-0">
-        <USelect
-          v-if="!isScoped"
-          v-model="selectedProductId"
-          :items="productOptions"
-          class="w-44 sm:w-52"
-          size="xs"
-        />
-
         <div
           class="flex items-center gap-0.5 rounded-md border border-default p-0.5"
         >
@@ -242,7 +202,7 @@ function formatUsdNanos(nanos: number): string {
       <AdminMarginBreakdownChart
         :margin-rows="filteredMargins"
         :products="products"
-        :group-by="isAllProducts ? 'product' : 'model'"
+        :group-by="isScoped ? 'model' : 'product'"
       />
     </div>
 

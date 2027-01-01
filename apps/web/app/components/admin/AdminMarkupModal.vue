@@ -291,6 +291,7 @@ async function onSubmit() {
               :label="
                 t('admin.productDetail.aiEconomy.markupModal.fromCostUsd')
               "
+              :required="!isEditMode && index > 0"
             >
               <UInput
                 v-model="row.fromCostUsd"
@@ -308,6 +309,7 @@ async function onSubmit() {
 
             <UFormField
               :label="t('admin.productDetail.aiEconomy.markupModal.multiplier')"
+              :required="!isEditMode"
             >
               <UInput
                 v-model="row.multiplier"
@@ -356,6 +358,7 @@ async function onSubmit() {
       <UFormField
         :label="t('admin.productDetail.aiEconomy.markupModal.minChargeCredits')"
         :hint="t('admin.productDetail.aiEconomy.markupModal.minChargeHint')"
+        :required="!isEditMode"
       >
         <UInput
           v-model="minChargeCredits"
@@ -369,6 +372,7 @@ async function onSubmit() {
       <!-- Effective From -->
       <UFormField
         :label="t('admin.productDetail.aiEconomy.markupModal.effectiveFrom')"
+        :required="!isEditMode"
       >
         <UInput v-model="effectiveFrom" type="datetime-local" class="w-full" />
       </UFormField>

@@ -263,13 +263,7 @@ const userMenuItems = computed(() => {
           </NuxtLink>
 
           <span
-            v-if="activeProduct && current"
-            class="text-xs text-muted hidden sm:inline border-l border-default pl-3 ml-1 truncate"
-          >
-            {{ activeProduct.name }} · {{ t(current.item.labelKey) }}
-          </span>
-          <span
-            v-else-if="current"
+            v-if="!activeProductId && current"
             class="text-xs text-muted hidden sm:inline border-l border-default pl-3 ml-1 truncate"
           >
             {{ current.group.labelKey ? `${t(current.group.labelKey)} · ` : ""
@@ -294,17 +288,6 @@ const userMenuItems = computed(() => {
                 />
               </UButton>
             </UDropdownMenu>
-
-            <UButton
-              color="neutral"
-              variant="ghost"
-              size="sm"
-              icon="i-lucide-log-out"
-              :aria-label="t('admin.disconnect')"
-              @click="admin.disconnect"
-            >
-              <span class="hidden sm:inline">{{ t("admin.disconnect") }}</span>
-            </UButton>
           </div>
         </div>
       </header>

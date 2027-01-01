@@ -454,6 +454,12 @@ function isOptionalField(field: string): boolean {
   }
   return [
     "enumValues",
+    "status",
+    "visibility",
+    "display",
+    "creditGrants",
+    "limits",
+    "entitlements",
     "description",
     "requires",
     "defaultModelId",
@@ -618,6 +624,12 @@ function handleClose() {
           v-for="field in mainVisibleFields"
           :key="field"
           :hint="getFieldHint(field)"
+          :required="
+            mode === 'create' &&
+            !isOptionalField(field) &&
+            !isFieldDisabled(field) &&
+            getFieldConfig(action, field).control !== 'switch'
+          "
         >
           <template #label>
             <span class="inline-flex items-center gap-1.5">
@@ -634,8 +646,28 @@ function handleClose() {
             </span>
           </template>
 
+          <UFieldGroup
+            v-if="getFieldConfig(action, field).control === 'segmented'"
+            role="group"
+            :aria-label="t(localeKeyFor(fieldLabels, field))"
+          >
+            <UButton
+              v-for="option in getSelectOptions(field)"
+              :key="option.value"
+              type="button"
+              :label="option.label"
+              :color="values[field] === option.value ? 'primary' : 'neutral'"
+              :variant="values[field] === option.value ? 'solid' : 'outline'"
+              :aria-pressed="values[field] === option.value"
+              :disabled="isFieldDisabled(field)"
+              @click="values[field] = option.value"
+            />
+          </UFieldGroup>
+
           <!-- 1. Select Control -->
-          <template v-if="getFieldConfig(action, field).control === 'select'">
+          <template
+            v-else-if="getFieldConfig(action, field).control === 'select'"
+          >
             <div v-if="getSelectOptions(field).length > 0" class="w-full">
               <USelect
                 v-model="values[field]"
@@ -735,7 +767,7 @@ function handleClose() {
               :max="getFieldConfig(action, field).max"
               :step="getFieldConfig(action, field).step"
               :placeholder="t(localeKeyFor(fieldLabels, field))"
-              required
+              :required="!isOptionalField(field)"
             />
           </template>
 

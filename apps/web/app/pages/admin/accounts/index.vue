@@ -17,7 +17,6 @@ const planVersionIdFilter = computed(() =>
 );
 const accounts = ref<Array<Record<string, any>>>([]);
 const loading = ref(false);
-const emailsCopied = ref(false);
 
 const filteredPlanVersionLabel = computed(() => {
   if (!planVersionIdFilter.value) return "";
@@ -29,31 +28,12 @@ const filteredPlanVersionLabel = computed(() => {
   return plan ? `${plan.name} · v${pv.version}` : `v${pv.version}`;
 });
 
-const availableEmails = computed(() => [
-  ...new Set(
-    accounts.value
-      .map((acc) => (typeof acc.email === "string" ? acc.email.trim() : ""))
-      .filter(Boolean),
-  ),
-]);
-
-async function copyEmails() {
-  if (!availableEmails.value.length || !navigator?.clipboard) return;
-  await navigator.clipboard.writeText(availableEmails.value.join(", "));
-  emailsCopied.value = true;
-  setTimeout(() => {
-    emailsCopied.value = false;
-  }, 2000);
-}
-
 function clearPlanVersionFilter() {
   const nextQuery = { ...route.query };
   delete nextQuery.planVersionId;
   void router.replace({ query: nextQuery });
 }
 
-const isGrantModalOpen = ref(false);
-const grantTargetAccount = ref<Record<string, any> | null>(null);
 const canWriteCustomers = computed(() => admin.can("customers:write"));
 
 const isCreateModalOpen = ref(false);
@@ -112,11 +92,6 @@ watch([statusFilter, reviewFlagFilter, planVersionIdFilter], () => {
 function findProductCode(productId: string): string {
   const list = admin.catalog.products as Array<Record<string, any>> | undefined;
   return list?.find((p) => p.id === productId)?.code ?? productId.slice(0, 8);
-}
-
-function openGrantModal(acc: Record<string, any>) {
-  grantTargetAccount.value = acc;
-  isGrantModalOpen.value = true;
 }
 
 async function submitCreateAccount() {
@@ -234,24 +209,6 @@ async function submitCreateAccount() {
           </div>
           <div class="flex items-center gap-2">
             <UButton
-              v-if="availableEmails.length > 0"
-              color="neutral"
-              variant="outline"
-              size="xs"
-              :icon="emailsCopied ? 'i-lucide-check' : 'i-lucide-copy'"
-              @click="copyEmails"
-            >
-              {{
-                emailsCopied
-                  ? t("admin.accounts.emailsCopied", {
-                      count: availableEmails.length,
-                    })
-                  : t("admin.accounts.copyEmails", {
-                      count: availableEmails.length,
-                    })
-              }}
-            </UButton>
-            <UButton
               color="neutral"
               variant="ghost"
               size="xs"
@@ -311,9 +268,13 @@ async function submitCreateAccount() {
                 </div>
               </td>
               <td class="px-4 py-2.5 text-xs">
-                <span v-if="acc.owner?.displayName">{{
-                  acc.owner.displayName
-                }}</span>
+                <div
+                  v-if="acc.owner?.displayName"
+                  class="inline-flex items-center gap-1"
+                >
+                  <span>{{ acc.owner.displayName }}</span>
+                  <AppCopyValue :value="acc.owner.displayName" icon-only />
+                </div>
                 <span v-else class="text-muted">—</span>
               </td>
               <td class="px-4 py-2.5 text-xs">
@@ -374,40 +335,20 @@ async function submitCreateAccount() {
                 />
               </td>
               <td class="px-4 py-2 text-right whitespace-nowrap">
-                <div class="flex items-center justify-end gap-1">
-                  <UButton
-                    v-if="acc.status !== 'deleted' && canWriteCustomers"
-                    color="primary"
-                    variant="soft"
-                    size="xs"
-                    icon="i-lucide-coins"
-                    @click="openGrantModal(acc)"
-                  >
-                    {{ t("admin.accounts.grantCredits") }}
-                  </UButton>
-                  <UButton
-                    :to="`/admin/accounts/${acc.id}`"
-                    color="neutral"
-                    variant="ghost"
-                    size="xs"
-                    icon="i-lucide-arrow-right"
-                    :title="t('common.moreInfo')"
-                  />
-                </div>
+                <UButton
+                  :to="`/admin/accounts/${acc.id}`"
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  icon="i-lucide-arrow-right"
+                  :title="t('common.moreInfo')"
+                />
               </td>
             </tr>
           </tbody>
         </table>
       </div>
     </UCard>
-
-    <AdminGrantCreditsModal
-      v-if="grantTargetAccount"
-      v-model:open="isGrantModalOpen"
-      :account-id="grantTargetAccount.id"
-      :account-label="grantTargetAccount.email || grantTargetAccount.id"
-      @success="loadAccounts"
-    />
 
     <AppModal
       v-model:open="isCreateModalOpen"

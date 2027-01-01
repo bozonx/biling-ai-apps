@@ -664,14 +664,14 @@ async function confirmRevokeOverride() {
         :title="t('admin.accounts.addPlanGrant')"
       >
         <form class="space-y-4" @submit.prevent="submitPlanGrant">
-          <UFormField :label="t('admin.accounts.plan')">
+          <UFormField :label="t('admin.accounts.plan')" required>
             <USelect
               v-model="planGrantForm.planVersionId"
               :items="planVersionItems"
               class="w-full"
             />
           </UFormField>
-          <UFormField :label="t('admin.accounts.source')">
+          <UFormField :label="t('admin.accounts.source')" required>
             <USelect
               v-model="planGrantForm.source"
               :items="['manual', 'beta', 'promo', 'referral', 'default']"
@@ -701,7 +701,7 @@ async function confirmRevokeOverride() {
         :title="t('admin.accounts.addOverride')"
       >
         <form class="space-y-4" @submit.prevent="submitEntitlementOverride">
-          <UFormField :label="t('admin.fields.key')">
+          <UFormField :label="t('admin.fields.key')" required>
             <UInput
               v-model="entitlementForm.key"
               placeholder="ai.enabled"
@@ -711,7 +711,7 @@ async function confirmRevokeOverride() {
           <UFormField :label="t('admin.accounts.value')">
             <UInput v-model="entitlementForm.value" class="w-full" />
           </UFormField>
-          <UFormField :label="t('admin.accounts.reason')">
+          <UFormField :label="t('admin.accounts.reason')" required>
             <UInput v-model="entitlementForm.reason" class="w-full" />
           </UFormField>
           <div class="flex justify-end gap-2 pt-2">

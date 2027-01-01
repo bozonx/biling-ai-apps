@@ -976,7 +976,21 @@ async function confirmDelete() {
       :switch-items="planSwitchItems"
       :switch-aria-label="switchAriaLabel"
       @select="onSelectPlan"
-    />
+    >
+      <template #current-suffix>
+        <AppInfoTooltip
+          v-if="isBundleMode && plan"
+          :text="
+            t('admin.planDetail.bundleHint', {
+              count: Array.isArray(plan.productScope)
+                ? plan.productScope.length
+                : 0,
+            })
+          "
+          wide
+        />
+      </template>
+    </AppBreadcrumb>
 
     <!-- Plan not found -->
     <div v-if="!plan" class="py-12">
@@ -1129,20 +1143,6 @@ async function confirmDelete() {
               </span>
             </div>
           </div>
-
-          <UAlert
-            color="info"
-            variant="subtle"
-            icon="i-lucide-boxes"
-            :description="
-              t('admin.planDetail.bundleHint', {
-                count: Array.isArray(plan.productScope)
-                  ? plan.productScope.length
-                  : 0,
-              })
-            "
-            class="mt-4"
-          />
         </template>
         <UAlert
           v-else-if="plan.kind === 'addon'"
@@ -1967,6 +1967,7 @@ async function confirmDelete() {
           <UFormField
             :label="t('admin.planDetail.offerPlanVersion')"
             :description="t('admin.planDetail.offerPlanVersionHint')"
+            :required="!editingOfferId"
           >
             <USelect
               v-model="offerForm.planVersionId"
@@ -1979,7 +1980,10 @@ async function confirmDelete() {
           </UFormField>
 
           <div class="grid grid-cols-2 gap-3">
-            <UFormField :label="t('admin.planDetail.offerSource')">
+            <UFormField
+              :label="t('admin.planDetail.offerSource')"
+              :required="!editingOfferId"
+            >
               <USelect
                 v-model="offerForm.source"
                 :items="paymentSourceOptions"
@@ -1988,7 +1992,10 @@ async function confirmDelete() {
                 class="w-full"
               />
             </UFormField>
-            <UFormField :label="t('admin.planDetail.offerInterval')">
+            <UFormField
+              :label="t('admin.planDetail.offerInterval')"
+              :required="!editingOfferId"
+            >
               <USelect
                 v-model="offerForm.interval"
                 :items="offerIntervalOptions"
@@ -2000,14 +2007,20 @@ async function confirmDelete() {
           </div>
 
           <div class="grid grid-cols-3 gap-3">
-            <UFormField :label="t('admin.planDetail.offerPrice')">
+            <UFormField
+              :label="t('admin.planDetail.offerPrice')"
+              :required="!editingOfferId"
+            >
               <AppNumberInput
                 v-model="offerForm.amountUsd"
                 :min="0"
                 :step="0.01"
               />
             </UFormField>
-            <UFormField :label="t('admin.planDetail.offerCurrency')">
+            <UFormField
+              :label="t('admin.planDetail.offerCurrency')"
+              :required="!editingOfferId"
+            >
               <UInput
                 v-model="offerForm.currency"
                 maxlength="3"
