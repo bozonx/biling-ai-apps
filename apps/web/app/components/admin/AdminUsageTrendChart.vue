@@ -56,7 +56,7 @@ const data = computed<TrendDatum[]>(() => {
     if (!bucket) continue;
     bucket.costNanos += Number(row.costNanos ?? 0);
     bucket.creditsMilli += Number(row.creditsChargedMilli ?? 0);
-    bucket.requests += 1;
+    bucket.requests += Number(row.requests ?? 1);
   }
 
   return Array.from(buckets.entries()).map(([date, val], index) => ({
@@ -151,6 +151,9 @@ const tooltipTriggers = computed(() => ({
 <template>
   <AppSection :title="t('admin.analytics.usageTrendTitle')">
     <template #actions>
+      <div class="flex flex-wrap items-center gap-1">
+        <slot name="period" />
+      </div>
       <div
         class="flex items-center gap-1 rounded-md border border-default p-0.5"
       >
@@ -170,6 +173,7 @@ const tooltipTriggers = computed(() => ({
         />
       </div>
     </template>
+    <slot />
 
     <div
       v-if="loading && !usageRows.length"

@@ -385,7 +385,7 @@
       "overview": "Overview",
       "plans": "Bundles",
       "margins": "Margins & Usage",
-      "accounts": "Accounts",
+      "accounts": "Customer accounts",
       "tasks": "Reconciliation Tasks",
       "staff": "Staff",
       "audit": "Audit Log",
@@ -430,7 +430,11 @@
       "breakdownByProduct": "Revenue, cost & margin by product",
       "breakdownByModel": "Revenue, cost & margin by model",
       "requestsCount": "Requests: {count}",
-      "empty": "No data for the selected period"
+      "empty": "No data for the selected period",
+      "overviewTab": "Overview and margin",
+      "usageTab": "Usage log",
+      "breakdownByAccount": "Revenue, cost, and margin by customer",
+      "trendLoadError": "Could not load the usage trend"
     },
     "overview": {
       "title": "Administrator Dashboard",
@@ -443,19 +447,22 @@
     },
     "settings": {
       "title": "Admin Settings",
-      "session": "Administrator Session",
-      "sessionDescription": "Details about current token and environment parameters",
-      "tokenActive": "Active token",
-      "oidcSession": "OIDC session (HttpOnly)",
+      "session": "Session",
+      "oidcSession": "OIDC",
       "devMode": "Developer mode",
       "endpoint": "API Endpoint",
-      "cache": "Data & Cache",
-      "cacheDescription": "Refresh cached catalog data and manage session",
-      "reloadCatalog": "Reload catalog data",
+      "referenceCache": "Reference data cache",
+      "cacheDescription": "Fetch fresh data if plans, products, or other reference data on screen are out of date.",
+      "reloadCatalog": "Reload reference data cache",
       "reloaded": "Data reloaded successfully",
-      "signOut": "Sign out of staff session",
-      "signOutDescription": "Remove saved token and return to sign in form",
-      "info": "Administrator session preferences: active access token inspection, catalog cache invalidation, language, and theme switching."
+      "signOut": "End session",
+      "signedInAs": "Signed in as",
+      "diagnostics": "Diagnostics",
+      "authMethod": "Authentication method",
+      "devSession": "dev-admin",
+      "devEnabled": "Enabled",
+      "devDisabled": "Disabled",
+      "reloadFailed": "Could not reload reference data"
     },
     "actions": {
       "product": "Create product",
@@ -603,7 +610,7 @@
       "version": "Version number",
       "creditValueMicros": "Credit value, USD",
       "productScope": "Plan products",
-      "sortOrder": "Sort order",
+      "sortOrder": "Storefront order",
       "versions": "Versions",
       "kind": "Kind",
       "planId": "Plan",
@@ -655,7 +662,7 @@
       "outputTokens": "Output tokens",
       "requests": "Requests",
       "details": "Details",
-      "valueNanos": "Revenue, USD",
+      "valueNanos": "Estimated revenue, USD",
       "createdAt": "Created",
       "lastUsedAt": "Last used",
       "overPolicy": "Over-limit policy",
@@ -766,7 +773,7 @@
       "grantExpiresAtHint": "Leave empty for non-expiring credits",
       "productsSummary": "Customer products",
       "activePlan": "Active plan",
-      "backToAccounts": "All accounts",
+      "backToAccounts": "All customer accounts",
       "backToProductAccounts": "Back to product customers",
       "openInProduct": "Open in product",
       "globalProfile": "Global customer profile",
@@ -794,8 +801,6 @@
       "revokeGrantConfirm": "Are you sure you want to revoke this plan grant from the account?",
       "revokeOverrideTitle": "Revoke entitlement override?",
       "revokeOverrideConfirm": "Are you sure you want to revoke this entitlement override?",
-      "usageHistory": "Request usage history",
-      "identityBindings": "External bindings (Identity)",
       "issuer": "Issuer",
       "subject": "Subject",
       "buckets": "Credit buckets",
@@ -811,10 +816,21 @@
       "entitlementOverrides": "Entitlement overrides",
       "addOverride": "Add override",
       "value": "Value",
-      "reason": "Reason"
+      "reason": "Reason",
+      "recentRequests": "Recent requests",
+      "allUsage": "Full history and analytics",
+      "technicalInfo": "Technical information",
+      "statuses": {
+        "suspended": "Suspended",
+        "deleted": "Deleted"
+      },
+      "kinds": {
+        "personal": "Personal",
+        "team": "Team"
+      }
     },
     "staff": {
-      "info": "Staff members with access to the billing admin panel and their roles.",
+      "info": "Manage staff access to the admin panel and assign roles.",
       "searchPlaceholder": "Search by name, ID, or subject...",
       "name": "Staff member",
       "namePlaceholder": "e.g. Jane Doe",
@@ -842,7 +858,8 @@
         "analyst": "Analyst",
         "support": "Support",
         "viewer": "Viewer"
-      }
+      },
+      "assignRoles": "Assign staff roles"
     },
     "audit": {
       "info": "Append-only log of all administrative changes across catalog and billing settings.",
@@ -1190,7 +1207,7 @@
       "variant": "Provider pricing mode for the model: standard — regular synchronous call at base pricing; reasoning — reasoning mode (when priced separately); batch / flex — async or flexible queue pricing (catalog-only for now). Options depend on the selected provider.",
       "kind": "Entity type (for plans: base/addon; for AI models: llm, stt, tts, image, video, mt, embed).",
       "productScope": "Scope of the plan: comma-separated product codes or \"all\" for a global plan.",
-      "sortOrder": "Display order on the storefront (lower numbers appear first; defaults to 0).",
+      "sortOrder": "Lower numbers appear higher on the storefront. Defaults to 0.",
       "key": "Unique feature metering key (e.g. ai.chat.completion, export.pdf).",
       "pricing": "Feature pricing model: fixed or metered.",
       "scopes": "API key permissions separated by spaces or commas (e.g. billing:read api:invoke *).",
@@ -1517,7 +1534,8 @@
       "deleteVersionTitle": "Delete draft version?",
       "deleteVersionConfirm": "Delete draft version v{version}? This action cannot be undone.",
       "publishVersionTitle": "Publish plan version?",
-      "publishVersionConfirm": "Publish version v{version} now? Once published, it cannot be edited or deleted."
+      "publishVersionConfirm": "Publish version v{version} now? Once published, it cannot be edited or deleted.",
+      "publishedBundleScopeLocked": "The product list is locked after a version is published. To change the product list, create a new bundle and archive this one."
     },
     "routeDetail": {
       "backToRoutes": "Back to AI Models",
@@ -1532,7 +1550,13 @@
       "traceIdPlaceholder": "Trace ID",
       "apply": "Apply",
       "clear": "Clear",
-      "loadMore": "Load more"
+      "from": "From date (UTC)",
+      "to": "Through date (UTC)",
+      "allStatuses": "All statuses",
+      "invalidPeriod": "The start date must be on or before the end date.",
+      "page": "Page {number}",
+      "previousPage": "Previous page",
+      "nextPage": "Next page"
     },
     "usageDetail": {
       "title": "Usage event details",

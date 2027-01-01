@@ -25,7 +25,7 @@ const bundlePlans = computed(() =>
     <AdminDataTable
       section="plans"
       :rows="bundlePlans"
-      :hide-columns="['kind', 'sortOrder']"
+      :hide-columns="['kind']"
       :default-values="{ kind: 'bundle' }"
       :locked-fields="['kind']"
       :can-edit="false"

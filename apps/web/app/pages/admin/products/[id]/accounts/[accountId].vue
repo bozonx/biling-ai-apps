@@ -38,7 +38,7 @@ async function loadAccountUsage() {
     accountUsageRows.value = await admin.fetchUsage({
       productId: String(product.value.id),
       accountId: accountId.value,
-      limit: 50,
+      limit: 15,
     });
   } catch {
     accountUsageRows.value = [];
@@ -659,7 +659,7 @@ async function confirmRevokeOverride() {
       <AdminDataTable
         v-if="canViewAnalytics"
         section="usage"
-        :title="t('admin.accounts.usageHistory')"
+        :title="t('admin.accounts.recentRequests')"
         :rows="accountUsageRows"
         :columns="accountUsageColumns"
         :can-create="false"
@@ -667,6 +667,16 @@ async function confirmRevokeOverride() {
         :can-delete="false"
       >
         <template #actions>
+          <UButton
+            :to="{
+              path: `/admin/products/${product.id}/analytics`,
+              query: { tab: 'usage', accountId },
+            }"
+            size="xs"
+            variant="soft"
+            trailing-icon="i-lucide-arrow-right"
+            :label="t('admin.accounts.allUsage')"
+          />
           <UButton
             color="neutral"
             variant="ghost"

@@ -2546,11 +2546,14 @@ async function confirmDelete() {
         :locked-fields="editModalLockedFields"
         :scope="editModalScope"
         :disabled-fields="hasPublishedVersions ? ['kind', 'productScope'] : []"
-        :disabled-field-hint="
-          hasPublishedVersions
-            ? t('admin.planDetail.publishedFieldsLocked')
-            : undefined
-        "
+        :disabled-field-hints="{
+          kind: t('admin.planDetail.publishedFieldsLocked'),
+          productScope: t(
+            isBundleMode
+              ? 'admin.planDetail.publishedBundleScopeLocked'
+              : 'admin.planDetail.publishedFieldsLocked',
+          ),
+        }"
       />
 
       <UCard class="ring-error/40">

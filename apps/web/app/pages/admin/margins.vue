@@ -6,5 +6,5 @@ useHead({ title: () => t("admin.nav.margins") });
 </script>
 
 <template>
-  <AdminAnalyticsView :title="t('admin.nav.margins')" />
+  <AdminAnalyticsView />
 </template>

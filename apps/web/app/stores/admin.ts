@@ -48,6 +48,7 @@ export const useAdminStore = defineStore("admin", () => {
   const staffMe = ref<{
     identityId: string;
     displayName: string | null;
+    email: string | null;
     roles: string[];
     permissions: string[];
   } | null>(null);
@@ -115,6 +116,7 @@ export const useAdminStore = defineStore("admin", () => {
         staffMe.value = await $fetch<{
           identityId: string;
           displayName: string | null;
+          email: string | null;
           roles: string[];
           permissions: string[];
         }>("/api/v1/admin/me", {
@@ -639,31 +641,31 @@ export const useAdminStore = defineStore("admin", () => {
     );
   }
 
-  async function fetchUsage(filters?: {
+  async function fetchUsage(query?: {
     productId?: string;
     accountId?: string;
     traceId?: string;
     provider?: string;
+    model?: string;
     status?: string;
     limit?: number;
     before?: string;
+    beforeId?: string;
+    from?: string;
+    to?: string;
   }) {
     if (!hasCredential.value) return [];
-    const params = new URLSearchParams();
-    if (filters?.productId) params.set("productId", filters.productId);
-    if (filters?.accountId) params.set("accountId", filters.accountId);
-    if (filters?.traceId) params.set("traceId", filters.traceId);
-    if (filters?.provider) params.set("provider", filters.provider);
-    if (filters?.status) params.set("status", filters.status);
-    if (filters?.limit) params.set("limit", String(filters.limit));
-    if (filters?.before) params.set("before", filters.before);
-    const qs = params.toString();
-    return $fetch<Array<Record<string, unknown>>>(
-      qs ? `/api/v1/admin/usage?${qs}` : "/api/v1/admin/usage",
-      {
-        headers: authHeaders(),
-      },
-    );
+    return $fetch<Array<Record<string, unknown>>>("/api/v1/admin/usage", {
+      headers: authHeaders(),
+      query,
+    });
+  }
+
+  async function fetchUsageTrend(query: { productId?: string; days: number }) {
+    return $fetch<Array<Record<string, unknown>>>("/api/v1/admin/usage/trend", {
+      headers: authHeaders(),
+      query,
+    });
   }
 
   async function rotateWebhookSecret(endpointId: string) {
@@ -809,11 +811,13 @@ export const useAdminStore = defineStore("admin", () => {
     productId?: string;
     from?: string;
     to?: string;
+    groupBy?: "account";
   }): Promise<Array<Record<string, unknown>>> {
     const query: Record<string, string> = {};
     if (params?.productId) query.productId = params.productId;
     if (params?.from) query.from = params.from;
     if (params?.to) query.to = params.to;
+    if (params?.groupBy) query.groupBy = params.groupBy;
     const rows = await $fetch<MarginApiRow[]>("/api/v1/admin/margin", {
       headers: authHeaders(),
       query,
@@ -902,6 +906,7 @@ export const useAdminStore = defineStore("admin", () => {
     updateStaff,
     fetchAudit,
     fetchUsage,
+    fetchUsageTrend,
     fetchMargin,
     rotateWebhookSecret,
     sendTestWebhook,

@@ -506,7 +506,7 @@ test("usage endpoint filters by productId, accountId, traceId, status, limit, an
       occurredAt: { lt: new Date(before) },
     },
     take: 50,
-    orderBy: { occurredAt: "desc" },
+    orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
   });
 
   await expect(

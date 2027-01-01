@@ -559,7 +559,9 @@ async function confirmDelete() {
             <th
               v-if="hasRowActions"
               class="w-px px-4 py-3 text-right whitespace-nowrap"
-            />
+            >
+              <span class="sr-only">{{ t("common.actions") }}</span>
+            </th>
           </tr>
         </thead>
         <tbody class="divide-y divide-default">

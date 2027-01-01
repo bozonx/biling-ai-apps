@@ -571,11 +571,15 @@ export class AdminController {
     const resolved = await this.staff.resolveStaff(auth);
     const identity = await this.db.identity.findUnique({
       where: { id: resolved.identityId },
-      select: { displayName: true },
+      select: {
+        displayName: true,
+        personalAccount: { select: { email: true } },
+      },
     });
     return {
       identityId: resolved.identityId,
       displayName: identity?.displayName ?? null,
+      email: identity?.personalAccount?.email ?? null,
       roles: resolved.roles,
       permissions: resolved.permissions,
     };
@@ -965,6 +969,7 @@ export class AdminController {
     @Query("productId") productId?: string,
     @Query("from") from?: string,
     @Query("to") to?: string,
+    @Query("groupBy") groupBy?: string,
   ) {
     await this.staff.authorize(auth, "analytics:read");
     const validProductId =
@@ -980,7 +985,8 @@ export class AdminController {
     if (
       (validProductId && !validProductId.success) ||
       (validFrom && !validFrom.success) ||
-      (validTo && !validTo.success)
+      (validTo && !validTo.success) ||
+      (groupBy !== undefined && (groupBy !== "account" || !validProductId))
     ) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
@@ -996,7 +1002,16 @@ export class AdminController {
         : {}),
     };
     const rows = await this.db.usageEvent.groupBy({
-      by: ["productId", "modelId", "provider", "model", "creditRateVersionId"],
+      by:
+        groupBy === "account"
+          ? ["productId", "accountId", "creditRateVersionId"]
+          : [
+              "productId",
+              "modelId",
+              "provider",
+              "model",
+              "creditRateVersionId",
+            ],
       where,
       _sum: { creditsChargedMilli: true, costNanos: true },
       _count: true,
@@ -1199,6 +1214,7 @@ export class AdminController {
       include: {
         owner: {
           include: {
+            _count: { select: { staffRoles: true } },
             bindings: {
               where: { deletedAt: null },
               select: {
@@ -1974,6 +1990,44 @@ export class AdminController {
     );
   }
 
+  @Get("usage/trend")
+  async usageTrend(
+    @Headers("authorization") auth: string | undefined,
+    @Query() query: unknown,
+  ) {
+    await this.staff.authorize(auth, "analytics:read");
+    const parsed = z
+      .object({
+        productId: id.optional(),
+        days: z.coerce.number().int().min(1).max(90).default(30),
+      })
+      .safeParse(query);
+    if (!parsed.success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    const { productId: trendProductId, days } = parsed.data;
+    const now = new Date();
+    const from = new Date(
+      Date.UTC(
+        now.getUTCFullYear(),
+        now.getUTCMonth(),
+        now.getUTCDate() - days + 1,
+      ),
+    );
+    return json(
+      await this.db.$queryRaw`
+      SELECT date_trunc('day', "occurredAt", 'UTC') AS "occurredAt",
+        SUM("costNanos")::text AS "costNanos",
+        SUM("creditsChargedMilli")::text AS "creditsChargedMilli",
+        COUNT(*) AS "requests"
+      FROM "UsageEvent"
+      WHERE "occurredAt" >= ${from} AND "occurredAt" <= ${now}
+        ${trendProductId ? Prisma.sql`AND "productId" = ${trendProductId}::uuid` : Prisma.empty}
+      GROUP BY 1
+    `,
+    );
+  }
+
   @Get("usage")
   async usage(
     @Headers("authorization") auth?: string,
@@ -1983,19 +2037,28 @@ export class AdminController {
     @Query("provider") provider?: string,
     @Query("status") status?: string,
     @Query("limit") limit?: string,
-    @Query("before") before?: string,
+    @Query("before") beforeRaw?: string,
+    @Query("beforeId") beforeId?: string,
+    @Query("model") model?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
   ) {
     await this.staff.authorize(auth, "analytics:read");
     const parsedQuery = z
       .object({
-        productId: z.uuid().optional(),
-        accountId: z.uuid().optional(),
+        productId: id.optional(),
+        accountId: id.optional(),
         traceId: z.string().trim().min(1).max(200).optional(),
         provider: z.string().trim().min(1).max(80).optional(),
+        model: name.optional(),
         status: z.enum(["ok", "error", "partial"]).optional(),
         limit: z.coerce.number().int().min(1).max(500).default(100),
         before: z.iso.datetime().optional(),
+        beforeId: id.optional(),
+        from: z.iso.datetime().optional(),
+        to: z.iso.datetime().optional(),
       })
+      .refine((q) => !q.beforeId || q.before)
       .safeParse({
         productId: productId || undefined,
         accountId: accountId || undefined,
@@ -2003,26 +2066,77 @@ export class AdminController {
         provider: provider || undefined,
         status: status || undefined,
         limit: limit || undefined,
-        before: before || undefined,
+        before: beforeRaw || undefined,
+        beforeId: beforeId || undefined,
+        model: model || undefined,
+        from: from || undefined,
+        to: to || undefined,
       });
     if (!parsedQuery.success) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
     const q = parsedQuery.data;
-    const where: Prisma.UsageEventWhereInput = {
-      ...(q.productId ? { productId: q.productId } : {}),
-      ...(q.accountId ? { accountId: q.accountId } : {}),
-      ...(q.traceId ? { traceId: q.traceId } : {}),
-      ...(q.provider ? { provider: q.provider } : {}),
-      ...(q.status ? { status: q.status } : {}),
-      ...(q.before ? { occurredAt: { lt: new Date(q.before) } } : {}),
-    };
+    const before = q.before ? new Date(q.before) : undefined;
+    const upperBounds = [q.to, q.beforeId ? undefined : q.before]
+      .filter((value): value is string => value !== undefined)
+      .map((value) => Date.parse(value));
+    const until = upperBounds.length
+      ? new Date(Math.min(...upperBounds))
+      : undefined;
     const rows = await this.db.usageEvent.findMany({
-      where,
+      where: {
+        ...(q.productId ? { productId: q.productId } : {}),
+        ...(q.accountId ? { accountId: q.accountId } : {}),
+        ...(q.traceId ? { traceId: q.traceId } : {}),
+        ...(q.provider ? { provider: q.provider } : {}),
+        ...(q.model ? { model: q.model } : {}),
+        ...(q.status ? { status: q.status } : {}),
+        occurredAt: {
+          ...(q.from ? { gte: new Date(q.from) } : {}),
+          ...(until ? { lt: until } : {}),
+        },
+        ...(before && q.beforeId
+          ? {
+              OR: [
+                { occurredAt: { lt: before } },
+                { occurredAt: before, id: { lt: q.beforeId } },
+              ],
+            }
+          : {}),
+      },
       take: q.limit,
-      orderBy: { occurredAt: "desc" },
+      orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
     });
-    return json(rows);
+    const rateIds = [
+      ...new Set(
+        rows.flatMap((row) =>
+          row.creditRateVersionId ? [row.creditRateVersionId] : [],
+        ),
+      ),
+    ];
+    const rates = rateIds.length
+      ? await this.db.creditRateVersion.findMany({
+          where: { id: { in: rateIds } },
+          select: { id: true, creditValueMicros: true },
+        })
+      : [];
+    const rateValues = new Map(
+      rates.map((rate) => [rate.id, rate.creditValueMicros]),
+    );
+    return json(
+      rows.map((row) => {
+        const rate = row.creditRateVersionId
+          ? rateValues.get(row.creditRateVersionId)
+          : undefined;
+        const valueNanos =
+          rate === undefined ? null : row.creditsChargedMilli * rate;
+        return {
+          ...row,
+          valueNanos,
+          marginNanos: valueNanos === null ? null : valueNanos - row.costNanos,
+        };
+      }),
+    );
   }
 
   @Get("catalog")
@@ -2480,6 +2594,7 @@ export class AdminController {
               where: { id: input.id },
             });
             if (draft && !draft.publishedAt) {
+              await this.lockPlan(tx, draft.planId);
               await this.validatePlanVersionPayload(tx, draft.planId, {
                 creditGrants: draft.creditGrants,
                 trialCreditGrants: draft.trialCreditGrants,
@@ -2944,6 +3059,7 @@ export class AdminController {
           }
           break;
         case "updatePlan": {
+          await this.lockPlan(tx, input.id);
           const current = await tx.plan.findUnique({
             where: { id: input.id },
             select: {
@@ -2980,8 +3096,8 @@ export class AdminController {
             where: { id: input.id },
             data: {
               ...(input.name ? { name: input.name } : {}),
-              ...(input.kind ? { kind: input.kind } : {}),
-              ...(input.productScope
+              ...(kindChanged ? { kind: input.kind } : {}),
+              ...(!hasPublishedVersions && input.productScope
                 ? { productScope: input.productScope }
                 : {}),
               ...(input.visibility !== undefined
@@ -3614,6 +3730,10 @@ export class AdminController {
         throw new BadRequestException({ code: "INVALID_REQUIRES_VALUE" });
       }
     }
+  }
+
+  private async lockPlan(tx: Prisma.TransactionClient, planId: string) {
+    await tx.$queryRaw`SELECT "id" FROM "Plan" WHERE "id" = ${planId}::uuid FOR UPDATE`;
   }
 
   private async validatePlanVersionPayload(

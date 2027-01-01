@@ -1,33 +1,28 @@
 <script setup lang="ts">
+import { staffRoles } from "~/utils/admin-locale-keys";
+import { localeKeyFor } from "~/utils/locale-keys";
+
 definePageMeta({ layout: "admin" });
 
 const { t } = useI18n();
 const admin = useAdminStore();
+const toast = useToast();
 
 useHead({ title: () => t("admin.settings.title") });
 
-const reloadSuccess = ref(false);
-
 async function onReload() {
-  reloadSuccess.value = false;
   const ok = await admin.load();
-  if (ok) {
-    reloadSuccess.value = true;
-    setTimeout(() => {
-      reloadSuccess.value = false;
-    }, 3000);
-  }
+  toast.add({
+    title: t(ok ? "admin.settings.reloaded" : "admin.settings.reloadFailed"),
+    color: ok ? "success" : "error",
+  });
 }
 </script>
 
 <template>
   <div class="space-y-6">
-    <AppPageHeader
-      :title="t('admin.settings.title')"
-      :info="t('admin.settings.info')"
-    />
+    <AppPageHeader :title="t('admin.settings.title')" />
 
-    <!-- Appearance -->
     <AppSection :title="t('settings.appearance.title')">
       <AppSettingRow
         :title="t('theme.title')"
@@ -35,9 +30,7 @@ async function onReload() {
       >
         <AppThemeSwitcher variant="buttons" />
       </AppSettingRow>
-
       <USeparator />
-
       <AppSettingRow
         :title="t('language.title')"
         :description="t('language.description')"
@@ -46,77 +39,100 @@ async function onReload() {
       </AppSettingRow>
     </AppSection>
 
-    <!-- Session details -->
-    <AppSection
-      :title="t('admin.settings.session')"
-      :info="t('admin.settings.sessionDescription')"
-    >
-      <AppSettingRow :title="t('admin.settings.tokenActive')">
-        <div class="flex items-center gap-2">
-          <UBadge
-            v-if="admin.authMode === 'oidc'"
-            color="success"
-            variant="subtle"
+    <AppSection :title="t('admin.settings.session')">
+      <AppSettingRow :title="t('admin.settings.signedInAs')">
+        <div class="text-sm text-right">
+          <div class="font-medium">
+            {{
+              admin.staffMe?.displayName ||
+              admin.staffMe?.email ||
+              t("admin.staff.unnamed")
+            }}
+          </div>
+          <div
+            v-if="admin.staffMe?.displayName && admin.staffMe.email"
+            class="text-muted"
           >
-            {{ t("admin.settings.oidcSession") }}
-          </UBadge>
-          <UBadge v-else color="warning" variant="subtle"> dev-admin </UBadge>
+            {{ admin.staffMe.email }}
+          </div>
         </div>
       </AppSettingRow>
-
       <USeparator />
-
-      <AppSettingRow :title="t('admin.settings.devMode')">
-        <UBadge
-          :color="admin.devEnabled ? 'success' : 'neutral'"
-          variant="subtle"
-        >
-          {{ admin.devEnabled ? "Enabled" : "Disabled" }}
-        </UBadge>
+      <AppSettingRow :title="t('admin.staff.roles')">
+        <div class="flex flex-wrap gap-1">
+          <UBadge
+            v-for="role in admin.staffMe?.roles"
+            :key="role"
+            variant="subtle"
+          >
+            {{ t(localeKeyFor(staffRoles, role)) }}
+          </UBadge>
+        </div>
       </AppSettingRow>
-
       <USeparator />
-
-      <AppSettingRow :title="t('admin.settings.endpoint')">
-        <span class="font-mono text-xs text-muted">/api/v1/admin</span>
-      </AppSettingRow>
-    </AppSection>
-
-    <!-- Cache and Data Actions -->
-    <AppSection
-      :title="t('admin.settings.cache')"
-      :info="t('admin.settings.cacheDescription')"
-    >
-      <AppSettingRow
-        :title="t('admin.settings.reloadCatalog')"
-        :description="reloadSuccess ? t('admin.settings.reloaded') : undefined"
-      >
-        <UButton
-          color="neutral"
-          variant="outline"
-          icon="i-lucide-refresh-cw"
-          :loading="admin.busy"
-          @click="onReload"
-        >
-          {{ t("common.refresh") }}
-        </UButton>
-      </AppSettingRow>
-
-      <USeparator />
-
-      <AppSettingRow
-        :title="t('admin.settings.signOut')"
-        :description="t('admin.settings.signOutDescription')"
-      >
+      <AppSettingRow :title="t('admin.settings.signOut')">
         <UButton
           color="error"
           variant="outline"
           icon="i-lucide-log-out"
+          :label="t('auth.signOut')"
           @click="admin.disconnect"
-        >
-          {{ t("admin.disconnect") }}
-        </UButton>
+        />
       </AppSettingRow>
     </AppSection>
+
+    <UCard>
+      <details>
+        <summary class="cursor-pointer font-semibold text-sm">
+          {{ t("admin.settings.diagnostics") }}
+        </summary>
+        <div class="mt-3">
+          <AppSettingRow :title="t('admin.settings.authMethod')">
+            <UBadge color="neutral" variant="subtle">
+              {{
+                t(
+                  admin.authMode === "oidc"
+                    ? "admin.settings.oidcSession"
+                    : "admin.settings.devSession",
+                )
+              }}
+            </UBadge>
+          </AppSettingRow>
+          <USeparator />
+          <AppSettingRow :title="t('admin.settings.devMode')">
+            <UBadge
+              :color="admin.devEnabled ? 'success' : 'neutral'"
+              variant="subtle"
+            >
+              {{
+                t(
+                  admin.devEnabled
+                    ? "admin.settings.devEnabled"
+                    : "admin.settings.devDisabled",
+                )
+              }}
+            </UBadge>
+          </AppSettingRow>
+          <USeparator />
+          <AppSettingRow :title="t('admin.settings.endpoint')">
+            <span class="font-mono text-xs text-muted">/api/v1/admin</span>
+          </AppSettingRow>
+          <USeparator />
+          <AppSettingRow
+            :title="t('admin.settings.referenceCache')"
+            :description="t('admin.settings.cacheDescription')"
+          >
+            <UButton
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-refresh-cw"
+              :loading="admin.busy"
+              :label="t('admin.settings.reloadCatalog')"
+              @click="onReload"
+            />
+          </AppSettingRow>
+        </div>
+      </details>
+    </UCard>
   </div>
 </template>

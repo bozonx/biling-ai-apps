@@ -1,4 +1,11 @@
 <script setup lang="ts">
+import type { DropdownMenuItem } from "@nuxt/ui";
+import { localeKeyFor } from "~/utils/locale-keys";
+import {
+  billingAccountKinds,
+  billingAccountStatuses,
+} from "~/utils/admin-locale-keys";
+
 definePageMeta({ layout: "admin" });
 
 const { t } = useI18n();
@@ -25,6 +32,50 @@ const editForm = reactive({
 
 const isDeleteConfirmOpen = ref(false);
 const deleteBusy = ref(false);
+
+const staffLink = computed(() =>
+  account.value?.ownerIdentityId && !account.value.owner?.deletedAt
+    ? `/admin/staff/${account.value.ownerIdentityId}`
+    : undefined,
+);
+const isStaff = computed(() =>
+  Boolean(staffLink.value && account.value?.owner?._count?.staffRoles),
+);
+const accountActions = computed<DropdownMenuItem[][]>(() => {
+  if (account.value?.status === "deleted") return [];
+  const regular: DropdownMenuItem[] = [];
+  if (canWriteCustomers.value) {
+    regular.push({
+      label: t("common.edit"),
+      icon: "i-lucide-pencil",
+      onSelect: openEditModal,
+    });
+  }
+  if (canManageStaff.value && staffLink.value && !isStaff.value) {
+    regular.push({
+      label: t("admin.staff.assignRoles"),
+      icon: "i-lucide-shield-check",
+      to: staffLink.value,
+    });
+  }
+  return [
+    regular,
+    ...(canWriteCustomers.value
+      ? [
+          [
+            {
+              label: t("admin.accounts.anonymize"),
+              icon: "i-lucide-trash-2",
+              color: "error" as const,
+              onSelect: () => {
+                isDeleteConfirmOpen.value = true;
+              },
+            },
+          ],
+        ]
+      : []),
+  ].filter((group) => group.length > 0);
+});
 
 useHead({
   title: () =>
@@ -191,6 +242,17 @@ async function confirmDelete() {
                   }}
                 </h1>
                 <UBadge
+                  v-if="isStaff"
+                  :as="admin.can('staff:read') ? 'a' : 'span'"
+                  :href="admin.can('staff:read') ? staffLink : undefined"
+                  :class="{ 'hover:underline': admin.can('staff:read') }"
+                  color="info"
+                  variant="subtle"
+                  size="sm"
+                >
+                  {{ t("admin.staff.name") }}
+                </UBadge>
+                <UBadge
                   :color="
                     account.status === 'active'
                       ? 'success'
@@ -201,10 +263,10 @@ async function confirmDelete() {
                   variant="subtle"
                   size="sm"
                 >
-                  {{ account.status }}
+                  {{ t(localeKeyFor(billingAccountStatuses, account.status)) }}
                 </UBadge>
                 <UBadge color="neutral" variant="outline" size="sm">
-                  {{ account.kind }}
+                  {{ t(localeKeyFor(billingAccountKinds, account.kind)) }}
                 </UBadge>
                 <UBadge
                   v-if="account.reviewFlag"
@@ -223,7 +285,7 @@ async function confirmDelete() {
                 <span v-if="account.locale">· {{ account.locale }}</span>
                 <span>·</span>
                 <div class="flex items-center gap-1 font-mono">
-                  <span>ID:</span>
+                  <span>{{ t("admin.fields.accountId") }}</span>
                   <AppCopyValue :value="account.id" />
                 </div>
                 <span v-if="account.createdAt">·</span>
@@ -235,44 +297,18 @@ async function confirmDelete() {
             </div>
           </div>
 
-          <div
-            v-if="
-              account.status !== 'deleted' &&
-              (canWriteCustomers || (canManageStaff && account.ownerIdentityId))
-            "
-            class="flex flex-wrap items-center gap-2"
+          <UDropdownMenu
+            v-if="accountActions.length"
+            :items="accountActions"
+            :content="{ align: 'end' }"
           >
             <UButton
-              v-if="canManageStaff && account.ownerIdentityId"
-              :to="`/admin/staff/${account.ownerIdentityId}`"
               color="neutral"
-              variant="outline"
-              size="sm"
-              icon="i-lucide-shield-check"
-            >
-              {{ t("admin.staff.manageRoles") }}
-            </UButton>
-            <UButton
-              v-if="canWriteCustomers"
-              color="neutral"
-              variant="outline"
-              size="sm"
-              icon="i-lucide-pencil"
-              @click="openEditModal"
-            >
-              {{ t("common.edit") }}
-            </UButton>
-            <UButton
-              v-if="canWriteCustomers"
-              color="error"
               variant="ghost"
-              size="sm"
-              icon="i-lucide-trash-2"
-              @click="isDeleteConfirmOpen = true"
-            >
-              {{ t("admin.accounts.anonymize") }}
-            </UButton>
-          </div>
+              icon="i-lucide-ellipsis"
+              :aria-label="t('common.actions')"
+            />
+          </UDropdownMenu>
         </div>
 
         <div
@@ -294,36 +330,28 @@ async function confirmDelete() {
             {{ item.label }}
           </UButton>
         </div>
-      </UCard>
-
-      <!-- Identity & Bindings -->
-      <UCard
-        v-if="account.owner?.bindings?.length"
-        :ui="{ body: 'p-0 overflow-x-auto' }"
-      >
-        <template #header>
-          <h2 class="font-semibold text-base">
-            {{ t("admin.accounts.identityBindings") }}
-          </h2>
-        </template>
-        <table class="w-full text-left text-sm">
-          <thead class="bg-muted/40 text-muted font-medium text-xs">
-            <tr>
-              <th class="px-4 py-3">{{ t("admin.accounts.issuer") }}</th>
-              <th class="px-4 py-3">{{ t("admin.accounts.subject") }}</th>
-              <th class="px-4 py-3">{{ t("admin.fields.createdAt") }}</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-default">
-            <tr v-for="b in account.owner.bindings" :key="b.id">
-              <td class="px-4 py-2.5 font-mono text-xs">{{ b.issuer }}</td>
-              <td class="px-4 py-2.5 font-mono text-xs">{{ b.subject }}</td>
-              <td class="px-4 py-2.5 text-xs">
-                <AppDateTime :value="String(b.createdAt)" />
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        <details
+          v-if="account.owner?.bindings?.length"
+          class="mt-4 border-t border-default pt-3 text-sm"
+        >
+          <summary class="cursor-pointer font-medium text-muted">
+            {{ t("admin.accounts.technicalInfo") }}
+          </summary>
+          <dl
+            v-for="binding in account.owner.bindings"
+            :key="binding.id"
+            class="mt-3 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 text-xs"
+          >
+            <dt class="text-muted">{{ t("admin.accounts.issuer") }}</dt>
+            <dd class="min-w-0 flex">
+              <AppCopyValue :value="binding.issuer" />
+            </dd>
+            <dt class="text-muted">{{ t("admin.accounts.subject") }}</dt>
+            <dd class="min-w-0 flex">
+              <AppCopyValue :value="binding.subject" />
+            </dd>
+          </dl>
+        </details>
       </UCard>
 
       <!-- Customer Products Summary -->

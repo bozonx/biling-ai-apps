@@ -51,6 +51,17 @@ export const quotaUnits = defineLocaleKeys({
   minutes: "admin.enums.quotaUnit.minutes",
 });
 
+export const billingAccountStatuses = defineLocaleKeys({
+  active: "admin.enums.active",
+  suspended: "admin.accounts.statuses.suspended",
+  deleted: "admin.accounts.statuses.deleted",
+});
+
+export const billingAccountKinds = defineLocaleKeys({
+  personal: "admin.accounts.kinds.personal",
+  team: "admin.accounts.kinds.team",
+});
+
 export const staffRoles = defineLocaleKeys({
   owner: "admin.staff.roleNames.owner",
   admin: "admin.staff.roleNames.admin",

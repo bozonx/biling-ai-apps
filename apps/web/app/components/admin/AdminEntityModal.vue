@@ -21,7 +21,7 @@ const props = withDefaults(
     initialData?: Record<string, any>;
     lockedFields?: string[];
     disabledFields?: string[];
-    disabledFieldHint?: string;
+    disabledFieldHints?: Record<string, string>;
     scope?: AdminFieldScope;
     canDelete?: boolean;
   }>(),
@@ -30,7 +30,7 @@ const props = withDefaults(
     initialData: () => ({}),
     lockedFields: () => [],
     disabledFields: () => [],
-    disabledFieldHint: undefined,
+    disabledFieldHints: () => ({}),
     scope: undefined,
     canDelete: false,
   },
@@ -441,9 +441,6 @@ const hasActiveToggle = computed(() =>
 );
 
 function getFieldHint(field: string): string | undefined {
-  if (isFieldDisabled(field) && props.disabledFieldHint) {
-    return props.disabledFieldHint;
-  }
   if (props.action === "limitPolicy" && field === "max") {
     const meter = String(values.meter ?? "");
     if (meter === "requests") return t("admin.limits.maxHint.requests");
@@ -511,7 +508,7 @@ async function onSubmit() {
   if (props.action === "entitlementKey" && entitlementType.value !== "enum") {
     submitValues.enumValues = "";
   }
-  if (props.action === "plan") {
+  if (props.action === "plan" && !isFieldDisabled("productScope")) {
     const scopeList = Array.isArray(submitValues.productScope)
       ? submitValues.productScope
       : [];
@@ -574,7 +571,7 @@ async function onSubmit() {
     const success = await admin.updateEntity(
       props.action,
       id,
-      fields.value,
+      fields.value.filter((field) => !isFieldDisabled(field)),
       submitValues,
       extra,
     );
@@ -641,6 +638,9 @@ function handleClose() {
           v-for="field in mainVisibleFields"
           :key="field"
           :hint="getFieldHint(field)"
+          :description="
+            isFieldDisabled(field) ? disabledFieldHints[field] : undefined
+          "
           :required="
             mode === 'create' &&
             !isOptionalField(field) &&
@@ -714,7 +714,7 @@ function handleClose() {
             <div
               class="space-y-2 rounded-lg border border-default p-3 bg-muted/10"
               :class="{
-                'opacity-60 pointer-events-none': isFieldDisabled(field),
+                'opacity-60': isFieldDisabled(field),
               }"
             >
               <div
@@ -730,6 +730,7 @@ function handleClose() {
                     color="neutral"
                     size="xs"
                     class="p-0 text-xs"
+                    :disabled="isFieldDisabled(field)"
                     @click.prevent="selectAllMultiselect(field)"
                   >
                     {{ t("admin.selectAll") }}
@@ -739,6 +740,7 @@ function handleClose() {
                     color="neutral"
                     size="xs"
                     class="p-0 text-xs"
+                    :disabled="isFieldDisabled(field)"
                     @click.prevent="clearMultiselect(field)"
                   >
                     {{ t("admin.clearAll") }}
@@ -754,6 +756,7 @@ function handleClose() {
                 >
                   <UCheckbox
                     :model-value="isMultiselected(field, opt.value)"
+                    :disabled="isFieldDisabled(field)"
                     @update:model-value="
                       toggleMultiselectValue(field, opt.value)
                     "

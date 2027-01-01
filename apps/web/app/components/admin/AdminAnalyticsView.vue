@@ -3,13 +3,43 @@ import { formatUsdFromNanos } from "~/utils/credits";
 import { calcMarginPercent } from "~/utils/markup-helpers";
 const props = defineProps<{
   productId?: string;
-  title?: string;
 }>();
 
 const { t, locale } = useI18n();
 const admin = useAdminStore();
 
 const selectedDays = ref(30);
+const trendRows = ref<Array<Record<string, unknown>>>([]);
+const trendLoading = ref(false);
+const trendError = ref(false);
+const canRead = computed(
+  () => admin.isAuthenticated && admin.can("analytics:read"),
+);
+
+watch(
+  [() => props.productId, selectedDays, canRead],
+  async ([productId, days, allowed], _, onCleanup) => {
+    trendRows.value = [];
+    trendError.value = false;
+    trendLoading.value = false;
+    if (!allowed) return;
+
+    let current = true;
+    onCleanup(() => {
+      current = false;
+    });
+    trendLoading.value = true;
+    try {
+      const rows = await admin.fetchUsageTrend({ productId, days });
+      if (current) trendRows.value = rows;
+    } catch {
+      if (current) trendError.value = true;
+    } finally {
+      if (current) trendLoading.value = false;
+    }
+  },
+  { immediate: true },
+);
 const isScoped = computed(() => Boolean(props.productId));
 
 const products = computed(
@@ -25,16 +55,18 @@ const marginPeriods = computed(() => [
 ]);
 const marginDays = ref(0);
 const periodMargins = ref<Array<Record<string, unknown>>>([]);
+const accountMarginRows = ref<Array<Record<string, unknown>>>([]);
 const marginLoading = ref(false);
 const marginError = ref(false);
 
 watch(
-  [() => props.productId, marginDays],
-  async ([productId, days], _, onCleanup) => {
+  [() => props.productId, marginDays, canRead],
+  async ([productId, days, allowed], _, onCleanup) => {
     periodMargins.value = [];
     marginLoading.value = false;
     marginError.value = false;
-    if (!productId || !days) return;
+    accountMarginRows.value = [];
+    if (!productId || !allowed) return;
 
     let current = true;
     onCleanup(() => {
@@ -42,15 +74,24 @@ watch(
     });
     marginLoading.value = true;
     try {
-      const from = new Date(Date.now() - days * 86_400_000).toISOString();
-      const rows = await admin.fetchMargin({ productId, from });
-      if (current) periodMargins.value = rows;
+      const from = days
+        ? new Date(Date.now() - days * 86_400_000).toISOString()
+        : undefined;
+      const [modelRows, accountRows] = await Promise.all([
+        days ? admin.fetchMargin({ productId, from }) : [],
+        admin.fetchMargin({ productId, from, groupBy: "account" }),
+      ]);
+      if (current) {
+        periodMargins.value = modelRows;
+        accountMarginRows.value = accountRows;
+      }
     } catch {
       if (current) marginError.value = true;
     } finally {
       if (current) marginLoading.value = false;
     }
   },
+  { immediate: true },
 );
 
 const filteredMargins = computed(() => {
@@ -61,15 +102,36 @@ const filteredMargins = computed(() => {
     : list.filter((m) => m.productId === props.productId);
 });
 
-interface ModelMargin {
-  modelId: string | null;
-  provider: string;
-  model: string;
+interface MarginTotals {
   requests: number;
   creditsChargedMilli: bigint;
   valueNanos: bigint;
   costNanos: bigint;
   marginNanos: bigint;
+}
+
+interface ModelMargin extends MarginTotals {
+  modelId: string | null;
+  provider: string;
+  model: string;
+}
+
+function addMarginTotals(entry: MarginTotals, row: Record<string, unknown>) {
+  entry.requests += Number(row.requests ?? 0);
+  entry.creditsChargedMilli += BigInt(String(row.creditsChargedMilli ?? "0"));
+  entry.valueNanos += BigInt(String(row.valueNanos ?? "0"));
+  entry.costNanos += BigInt(String(row.costNanos ?? "0"));
+  entry.marginNanos += BigInt(String(row.marginNanos ?? "0"));
+}
+
+function serializeMarginTotals(totals: MarginTotals) {
+  return {
+    requests: totals.requests,
+    creditsChargedMilli: totals.creditsChargedMilli.toString(),
+    valueNanos: totals.valueNanos.toString(),
+    costNanos: totals.costNanos.toString(),
+    marginNanos: totals.marginNanos.toString(),
+  };
 }
 
 const modelsById = computed(() => {
@@ -101,11 +163,7 @@ const modelMargins = computed(() => {
       costNanos: 0n,
       marginNanos: 0n,
     };
-    entry.requests += Number(row.requests ?? 0);
-    entry.creditsChargedMilli += BigInt(String(row.creditsChargedMilli ?? "0"));
-    entry.valueNanos += BigInt(String(row.valueNanos ?? "0"));
-    entry.costNanos += BigInt(String(row.costNanos ?? "0"));
-    entry.marginNanos += BigInt(String(row.marginNanos ?? "0"));
+    addMarginTotals(entry, row);
     byModel.set(key, entry);
   }
   return [...byModel.values()].map((row) => {
@@ -118,10 +176,7 @@ const modelMargins = computed(() => {
       variant: row.modelId
         ? modelsById.value.get(row.modelId)?.variant
         : undefined,
-      creditsChargedMilli: row.creditsChargedMilli.toString(),
-      valueNanos: row.valueNanos.toString(),
-      costNanos: row.costNanos.toString(),
-      marginNanos: row.marginNanos.toString(),
+      ...serializeMarginTotals(row),
       marginRate:
         percent === null
           ? null
@@ -133,71 +188,26 @@ const modelMargins = computed(() => {
   });
 });
 
-const usageRows = ref<Array<Record<string, any>>>([]);
-const usageLoading = ref(false);
-const usageLoadingMore = ref(false);
-const usageHasMore = ref(false);
-const usageFilterAccountId = ref("");
-const usageFilterTraceId = ref("");
-const usageLimit = ref(100);
-const selectedUsageEvent = ref<Record<string, any> | null>(null);
-const isUsageDetailOpen = ref(false);
-
-function openUsageDetail(row: Record<string, any>) {
-  selectedUsageEvent.value = row;
-  isUsageDetailOpen.value = true;
-}
-
-async function loadUsage(append = false) {
-  if (!admin.can("analytics:read")) return;
-  if (append) {
-    usageLoadingMore.value = true;
-  } else {
-    usageLoading.value = true;
+const accountMargins = computed(() => {
+  const byAccount = new Map<string, MarginTotals>();
+  for (const row of accountMarginRows.value) {
+    const accountId = String(row.accountId);
+    const totals = byAccount.get(accountId) ?? {
+      requests: 0,
+      creditsChargedMilli: 0n,
+      valueNanos: 0n,
+      costNanos: 0n,
+      marginNanos: 0n,
+    };
+    addMarginTotals(totals, row);
+    byAccount.set(accountId, totals);
   }
-  try {
-    const lastRow = append
-      ? usageRows.value[usageRows.value.length - 1]
-      : undefined;
-    const rows = await admin.fetchUsage({
-      productId: props.productId,
-      accountId: usageFilterAccountId.value.trim() || undefined,
-      traceId: usageFilterTraceId.value.trim() || undefined,
-      limit: usageLimit.value,
-      before: lastRow?.occurredAt ? String(lastRow.occurredAt) : undefined,
-    });
-    usageHasMore.value = rows.length >= usageLimit.value;
-    usageRows.value = append ? [...usageRows.value, ...rows] : rows;
-  } catch {
-    if (!append) usageRows.value = [];
-    usageHasMore.value = false;
-  } finally {
-    usageLoading.value = false;
-    usageLoadingMore.value = false;
-  }
-}
-
-watch(
-  () => props.productId,
-  () => {
-    if (admin.isAuthenticated) void loadUsage();
-  },
-);
-
-onMounted(() => {
-  if (admin.isAuthenticated) void loadUsage();
-});
-
-watch(
-  () => admin.isAuthenticated,
-  (auth) => {
-    if (auth) void loadUsage();
-  },
-);
-
-const filteredUsage = computed(() => {
-  if (!props.productId) return usageRows.value;
-  return usageRows.value.filter((u) => u.productId === props.productId);
+  return [...byAccount]
+    .sort(([, a], [, b]) => b.requests - a.requests)
+    .map(([accountId, totals]) => ({
+      accountId,
+      ...serializeMarginTotals(totals),
+    }));
 });
 
 const totalRevenueNanos = computed(() =>
@@ -241,39 +251,11 @@ function formatUsdNanos(nanos: number): string {
 
 <template>
   <div class="space-y-6">
-    <div
-      class="flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-    >
-      <AppPageHeader
-        :title="title || t('admin.nav.margins')"
-        :info="t('admin.margins.info')"
-      />
-
-      <div class="flex flex-wrap items-center gap-2 shrink-0">
-        <div
-          class="flex items-center gap-0.5 rounded-md border border-default p-0.5"
-        >
-          <UButton
-            v-for="option in [7, 30, 90]"
-            :key="option"
-            size="xs"
-            :color="selectedDays === option ? 'primary' : 'neutral'"
-            :variant="selectedDays === option ? 'soft' : 'ghost'"
-            :label="t('admin.analytics.days', { count: option })"
-            @click="selectedDays = option"
-          />
-        </div>
-
-        <UButton
-          color="neutral"
-          variant="ghost"
-          size="xs"
-          icon="i-lucide-refresh-cw"
-          :loading="usageLoading"
-          @click="loadUsage(false)"
-        />
-      </div>
-    </div>
+    <AppPageHeader
+      v-if="!isScoped"
+      :title="t('admin.nav.margins')"
+      :info="t('admin.margins.info')"
+    />
 
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
       <AppStatCard
@@ -306,10 +288,28 @@ function formatUsdNanos(nanos: number): string {
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <AdminUsageTrendChart
-        :usage-rows="filteredUsage"
+        :usage-rows="trendRows"
         :days="selectedDays"
-        :loading="usageLoading"
-      />
+        :loading="trendLoading"
+      >
+        <template #period>
+          <UButton
+            v-for="option in [7, 30, 90]"
+            :key="option"
+            size="xs"
+            :color="selectedDays === option ? 'primary' : 'neutral'"
+            :variant="selectedDays === option ? 'soft' : 'ghost'"
+            :aria-pressed="selectedDays === option"
+            :label="t('admin.analytics.days', { count: option })"
+            @click="selectedDays = option"
+          />
+        </template>
+        <UAlert
+          v-if="trendError"
+          color="error"
+          :title="t('admin.analytics.trendLoadError')"
+        />
+      </AdminUsageTrendChart>
       <AdminMarginBreakdownChart
         :margin-rows="filteredMargins"
         :products="products"
@@ -401,97 +401,33 @@ function formatUsdNanos(nanos: number): string {
       :can-delete="false"
     />
 
-    <div class="space-y-3">
-      <form
-        class="flex flex-wrap items-end gap-2"
-        @submit.prevent="loadUsage(false)"
-      >
-        <UFormField :label="t('admin.fields.accountId')">
-          <UInput
-            v-model="usageFilterAccountId"
-            :placeholder="t('admin.usageFilters.accountIdPlaceholder')"
-            size="xs"
-            class="w-60 font-mono"
-          />
-        </UFormField>
-        <UFormField :label="t('admin.usageDetail.traceId')">
-          <UInput
-            v-model="usageFilterTraceId"
-            :placeholder="t('admin.usageFilters.traceIdPlaceholder')"
-            size="xs"
-            class="w-52 font-mono"
-          />
-        </UFormField>
-        <UButton
-          type="submit"
-          size="xs"
-          color="primary"
-          variant="soft"
-          :loading="usageLoading"
-          :label="t('admin.usageFilters.apply')"
-        />
-        <UButton
-          v-if="usageFilterAccountId || usageFilterTraceId"
-          type="button"
-          size="xs"
-          color="neutral"
-          variant="ghost"
-          :label="t('admin.usageFilters.clear')"
-          @click="
-            usageFilterAccountId = '';
-            usageFilterTraceId = '';
-            loadUsage(false);
-          "
-        />
-      </form>
-
-      <AdminDataTable
-        section="usage"
-        :rows="filteredUsage"
-        :hide-columns="isScoped ? ['productId'] : undefined"
-        :can-create="false"
-        :can-edit="false"
-        :can-delete="false"
-      >
-        <template #actions>
-          <UButton
-            color="neutral"
-            variant="ghost"
-            size="xs"
-            icon="i-lucide-refresh-cw"
-            :loading="usageLoading"
-            @click="loadUsage(false)"
-          >
-            {{ t("common.refresh") }}
-          </UButton>
-        </template>
-        <template #row-actions="{ row }">
-          <UButton
-            size="xs"
-            color="neutral"
-            variant="ghost"
-            icon="i-lucide-eye"
-            :label="t('admin.usageDetail.open')"
-            @click="openUsageDetail(row as Record<string, any>)"
-          />
-        </template>
-      </AdminDataTable>
-
-      <div v-if="usageHasMore" class="flex justify-center">
-        <UButton
-          size="xs"
-          color="neutral"
-          variant="outline"
-          :loading="usageLoadingMore"
-          :label="t('admin.usageFilters.loadMore')"
-          @click="loadUsage(true)"
-        />
-      </div>
-    </div>
-
-    <AdminUsageDetailModal
-      v-model:open="isUsageDetailOpen"
-      :event="selectedUsageEvent"
-    />
+    <AdminDataTable
+      v-if="productId"
+      section="margin"
+      :title="t('admin.analytics.breakdownByAccount')"
+      :rows="accountMargins"
+      :columns="[
+        'accountId',
+        'requests',
+        'creditsChargedMilli',
+        'valueNanos',
+        'costNanos',
+        'marginNanos',
+      ]"
+      :can-create="false"
+      :can-edit="false"
+      :can-delete="false"
+      :aria-busy="marginLoading"
+    >
+      <template #cell-accountId="{ row }">
+        <NuxtLink
+          :to="{ query: { tab: 'usage', accountId: String(row.accountId) } }"
+          class="font-mono text-primary hover:underline"
+        >
+          {{ row.accountId }}
+        </NuxtLink>
+      </template>
+    </AdminDataTable>
+    <AdminUsageJournal v-else-if="canRead" />
   </div>
 </template>
