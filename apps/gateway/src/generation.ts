@@ -1,7 +1,5 @@
-import { createOpenAI } from "@ai-sdk/openai";
-import { createAnthropic } from "@ai-sdk/anthropic";
-import { createGoogleGenerativeAI } from "@ai-sdk/google";
-import { createOpenRouter } from "@openrouter/ai-sdk-provider";
+import { createProviderFactory } from "./llm-provider.js";
+import { getAiProviderCostMode } from "@billing/contracts";
 import {
   jsonSchema,
   type ModelMessage,
@@ -11,14 +9,13 @@ import {
 import {
   Catalog,
   createAiKit,
-  type ProviderFactory,
   type ProviderOptions,
   type StreamPart,
   type TokenUsage,
 } from "@bozonx/ai-kit";
 import {
-  isGatewayModelExecutable,
-  getAiProviderSpec,
+  supportsAiOperation,
+  type AiOperation,
   type ProviderCredentialConfig,
 } from "@billing/contracts";
 import type { z } from "zod";
@@ -84,6 +81,7 @@ export type AiModelTarget = {
   model: string;
   kind: string;
   variant: string;
+  capabilities?: unknown;
 };
 
 export interface LlmExecutionRequest {
@@ -121,59 +119,12 @@ export interface LlmExecutionResult {
   usage: MeteredUsagePayload;
 }
 
-function createProviderFactory(
-  provider: string,
-  config?: ProviderCredentialConfig | null,
-): ProviderFactory | undefined {
-  const spec = getAiProviderSpec(provider);
-  if (!spec?.llmAdapter) return undefined;
-  const baseURL = config?.baseUrl;
-  const organization = config?.organizationId;
-  switch (spec.llmAdapter) {
-    case "openai":
-      if (!baseURL && !organization) return undefined;
-      return ({ apiKey, modelId, fetch }) => {
-        const client = createOpenAI({ apiKey, baseURL, organization, fetch });
-        return baseURL ? client.chat(modelId) : client(modelId);
-      };
-    case "openai_chat":
-    case "openai_chat_override":
-      if (spec.llmAdapter === "openai_chat_override" && !baseURL)
-        return undefined;
-      return ({ apiKey, modelId, fetch }) =>
-        createOpenAI({
-          apiKey,
-          baseURL: baseURL ?? spec.baseUrl,
-          organization:
-            spec.llmAdapter === "openai_chat" ? organization : undefined,
-          fetch,
-        }).chat(modelId);
-    case "openrouter":
-      return ({ apiKey, modelId, fetch }) =>
-        createOpenRouter({
-          apiKey,
-          compatibility: "strict",
-          baseURL,
-          fetch,
-        }).chat(modelId, { usage: { include: true } });
-    case "anthropic":
-      return baseURL
-        ? ({ apiKey, modelId, fetch }) =>
-            createAnthropic({ apiKey, baseURL, fetch })(modelId)
-        : undefined;
-    case "google":
-      return baseURL
-        ? ({ apiKey, modelId, fetch }) =>
-            createGoogleGenerativeAI({ apiKey, baseURL, fetch })(modelId)
-        : undefined;
-  }
-}
-
 function buildKit(
   aiModel: AiModelTarget,
   keys: Record<string, string | undefined>,
   transport: typeof fetch,
   options: {
+    operation: AiOperation;
     hasImages?: boolean;
     hasTools?: boolean;
     hasStructuredOutput?: boolean;
@@ -182,7 +133,7 @@ function buildKit(
     onRawUsage: (raw: Record<string, unknown>) => Promise<void>;
   },
 ) {
-  if (!isGatewayModelExecutable(aiModel))
+  if (!supportsAiOperation(aiModel, options.operation))
     throw new ProviderRejected("UNSUPPORTED_MODEL");
   if (!keys[aiModel.provider])
     throw new ProviderRejected("PROVIDER_NOT_CONFIGURED");
@@ -279,6 +230,7 @@ export async function executeLlm(
       : undefined;
 
   const kit = buildKit(aiModel, keys, transport, {
+    operation: "text.generate",
     hasImages: request.hasImages,
     hasTools,
     hasStructuredOutput: Boolean(schemaObj),
@@ -342,7 +294,7 @@ export async function executeLlm(
     if (capture) await capture(usage);
   }
   if (!usage) {
-    if (aiModel.provider === "openrouter") {
+    if (getAiProviderCostMode(aiModel.provider) === "provider_cost") {
       throw new Error("MISSING_PROVIDER_USAGE");
     }
     if (result.usage.inputTokens === 0 && result.usage.outputTokens === 0) {
@@ -383,6 +335,7 @@ export async function* streamLlm(
   const hasTools = Boolean(request.tools && Object.keys(request.tools).length);
 
   const kit = buildKit(aiModel, keys, transport, {
+    operation: "text.stream",
     hasImages: request.hasImages,
     hasTools,
     hasStructuredOutput: false,
@@ -437,7 +390,11 @@ export async function* streamLlm(
     usage = providerUsage(aiModel.provider, rawUsage);
     if (capture) await capture(usage);
   }
-  if (!usage && sdkUsage && aiModel.provider !== "openrouter") {
+  if (
+    !usage &&
+    sdkUsage &&
+    getAiProviderCostMode(aiModel.provider) !== "provider_cost"
+  ) {
     usage = tokenUsageToMetered(aiModel.provider, sdkUsage);
     if (capture) await capture(usage);
   }

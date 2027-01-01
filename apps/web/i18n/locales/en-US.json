@@ -337,6 +337,8 @@
     "PROVIDER_RATE_LIMITED": "Provider rate limit reached during check.",
     "PROVIDER_UNREACHABLE": "Could not reach the provider to validate the key.",
     "PLAN_PUBLISHED_IMMUTABLE_FIELDS": "Plan kind and products cannot be changed after a version is published.",
+    "UNPRICED_METER": "The price table is missing a required meter.",
+    "AMBIGUOUS_PRICE_TIER": "Multiple price tiers match the same usage.",
     "MODEL_IN_USE": "This model cannot be deleted because it has linked prices, products, features, or usage history. Set its status to Deprecated or Disabled instead.",
     "MODEL_NOT_FOUND": "AI model not found.",
     "PRODUCT_MODEL_IN_USE": "This model cannot be removed from the product because it already has usage history. Disable it in access settings instead.",
@@ -1023,6 +1025,7 @@
       "info": "AI provider model catalog: manage availability, cost tables, and product access requirements.",
       "createRoute": "Add Model",
       "pricingSync": {
+        "unmappedPriceFields": "Price fields excluded from import: {fields}",
         "openButton": "Update Prices",
         "title": "Model Pricing & Catalog Sync",
         "description": "Fetch current models and pricing from external sources, review changes, and apply only what you select.",
@@ -1175,9 +1178,12 @@
         "tokens": "Tok",
         "requests": "Req"
       },
+      "billingIncrements": "Billing increment",
+      "billingIncrementsHint": "Set increments for base rates as JSON, for example audio_seconds → 60. Quantities round up to a multiple of the increment.",
       "priceTiers": "Price tiers (JSON)",
       "priceTiersHint": "An array of price items. Set tier to a context threshold or attributes such as resolution and quality.",
       "errors": {
+        "invalidBillingIncrements": "Enter positive integer increments for meters with base rates.",
         "invalidPriceTiers": "Check the price tier JSON and conditions.",
         "atLeastOnePriceRequired": "Specify at least one pricing position",
         "selectProduct": "Please select a product",

@@ -1,3 +1,4 @@
+import { ASYNC_PROVIDER_ADAPTERS, ProviderJobs } from "./provider-jobs.js";
 import {
   beginMeteredExecution,
   executeOperation,
@@ -94,6 +95,11 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     port: this.cfg.REDIS_PORT,
   });
   readonly pool = new Pool({ connectionString: this.cfg.DATABASE_URL });
+  readonly providerJobs = new ProviderJobs(
+    this.pool,
+    this.billing,
+    ASYNC_PROVIDER_ADAPTERS,
+  );
   readonly outbox = new CommitOutbox(this.pool, this.billing);
   readonly credentialCache = new CredentialCache(this.billing, {
     url: this.cfg.REDIS_URL,
@@ -136,6 +142,11 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     await this.credentialCache.start();
     this.timer = setInterval(() => {
       this.triggerFlush();
+      void this.providerJobs.tick().catch((error: unknown) => {
+        this.logger.warn(
+          `Provider job processing failed: ${error instanceof Error ? error.name : "Unknown"}`,
+        );
+      });
     }, 2000);
   }
 
@@ -144,6 +155,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     await this.auth.close();
     await this.wsTickets.close();
     await this.credentialCache.close();
+    await this.providerJobs.close();
     await this.pool.end();
   }
 
@@ -353,6 +365,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     requestedModel: string,
     headerAccountId?: string,
     headerFeatureId?: string,
+    operation?: "text.generate" | "text.stream",
   ) {
     const accountId = this.resolveAccountId(authContext, headerAccountId);
     const catalog = await this.getCatalog(authContext.productId);
@@ -361,6 +374,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       accountId,
       requestedModel,
       headerFeatureId,
+      operation,
     );
   }
 
@@ -641,6 +655,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       input.model,
       headers.accountId,
       headers.featureId,
+      "text.stream",
     );
     const execCtx = await this.resolveExecutionContext(
       authContext,

@@ -321,6 +321,8 @@ const tavilyAdapter: WebProviderAdapter = {
     };
     const body = JSON.stringify({
       query: req.query.trim(),
+      search_depth: "basic",
+      include_usage: true,
       max_results: count,
       ...(site ? { include_domains: [site] } : {}),
     });
@@ -344,7 +346,10 @@ const tavilyAdapter: WebProviderAdapter = {
       results,
       meters: { requests: "1" },
       usage: { requests: 1 },
-      rawUsage: { resultCount: results.length },
+      rawUsage: {
+        resultCount: results.length,
+        ...(asRecord(payload.usage) ? { providerUsage: payload.usage } : {}),
+      },
     };
   },
   buildFetchRequest(req, apiKey, baseUrl) {
@@ -360,7 +365,11 @@ const tavilyAdapter: WebProviderAdapter = {
       url: `${root}/extract`,
       method: "POST",
       headers,
-      body: JSON.stringify({ urls: [req.url] }),
+      body: JSON.stringify({
+        urls: [req.url],
+        extract_depth: "basic",
+        include_usage: true,
+      }),
     };
   },
   parseFetchResponse(rawText, requestedUrl) {
@@ -379,7 +388,10 @@ const tavilyAdapter: WebProviderAdapter = {
       content,
       meters: { requests: "1" },
       usage: { requests: 1 },
-      rawUsage: { contentLength: content.length },
+      rawUsage: {
+        contentLength: content.length,
+        ...(asRecord(payload.usage) ? { providerUsage: payload.usage } : {}),
+      },
     };
   },
 };
@@ -560,8 +572,9 @@ export async function handleWebSearchHttp(
   const adapter = WEB_PROVIDER_ADAPTERS[model.provider];
   if (!adapter) throw new BadRequestException({ code: "UNSUPPORTED_PROVIDER" });
 
-  const searchHoldMeters = getAiProviderSpec(model.provider)?.holdEstimates
-    ?.search;
+  const searchHoldMeters = getAiProviderSpec(model.provider)?.operations[
+    "web.search"
+  ]?.estimate;
   if (!searchHoldMeters)
     throw new BadRequestException({ code: "UNSUPPORTED_OPERATION" });
 
@@ -643,8 +656,9 @@ export async function handleWebFetchHttp(
   const adapter = WEB_PROVIDER_ADAPTERS[model.provider];
   if (!adapter) throw new BadRequestException({ code: "UNSUPPORTED_PROVIDER" });
   const { buildFetchRequest, parseFetchResponse } = adapter;
-  const fetchHoldMeters = getAiProviderSpec(model.provider)?.holdEstimates
-    ?.fetch;
+  const fetchHoldMeters = getAiProviderSpec(model.provider)?.operations[
+    "web.fetch"
+  ]?.estimate;
   if (!buildFetchRequest || !parseFetchResponse || !fetchHoldMeters)
     throw new BadRequestException({ code: "UNSUPPORTED_OPERATION" });
 

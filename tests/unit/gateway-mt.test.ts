@@ -194,11 +194,18 @@ function createMockService(overrides: Partial<Record<string, unknown>> = {}) {
 describe("MT contracts and helpers", () => {
   test("AI_PROVIDER_REGISTRY splits google and google_translate and enables deepl mt", () => {
     expect(AI_PROVIDER_REGISTRY.google?.kinds).not.toContain("mt");
-    expect(AI_PROVIDER_REGISTRY.google?.gatewayKinds).toEqual(["llm", "stt"]);
+    expect(
+      AI_PROVIDER_REGISTRY.google?.operations["speech.realtime"]?.variants,
+    ).toContain("standard");
     expect(AI_PROVIDER_REGISTRY.deepl?.kinds).toEqual(["mt"]);
-    expect(AI_PROVIDER_REGISTRY.deepl?.gatewayKinds).toEqual(["mt"]);
+    expect(
+      AI_PROVIDER_REGISTRY.deepl?.operations["text.translate"]?.variants,
+    ).toContain("standard");
     expect(AI_PROVIDER_REGISTRY.google_translate?.kinds).toEqual(["mt"]);
-    expect(AI_PROVIDER_REGISTRY.google_translate?.gatewayKinds).toEqual(["mt"]);
+    expect(
+      AI_PROVIDER_REGISTRY.google_translate?.operations["text.translate"]
+        ?.variants,
+    ).toContain("standard");
 
     expect(
       isGatewayModelExecutable({

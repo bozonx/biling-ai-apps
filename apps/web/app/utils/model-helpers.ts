@@ -4,6 +4,7 @@ export interface ModelPriceItem {
   per: string | number | bigint;
   tier?: Record<string, unknown> | null;
   minBillableUnits?: string | number | bigint | null;
+  billingIncrement?: string | number | bigint | null;
 }
 
 export interface ModelPriceSummary {

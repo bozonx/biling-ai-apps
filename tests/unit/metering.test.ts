@@ -1,5 +1,12 @@
-import { isGatewayModelExecutable } from "../../packages/contracts/src/index.js";
-import { modelCost } from "../../apps/api/src/metering.js";
+import {
+  isGatewayModelExecutable,
+  supportsAiOperation,
+} from "../../packages/contracts/src/index.js";
+import {
+  itemizedCost,
+  modelCost,
+  validateModelPrice,
+} from "../../apps/api/src/metering.js";
 import {
   providerUsage,
   usdToNanos,
@@ -74,7 +81,8 @@ test("normalizes cache and thinking without charging tokens twice", () => {
   ).toEqual({
     input_tokens: "6",
     cached_input_tokens: "4",
-    output_tokens: "5",
+    output_tokens: "2",
+    reasoning_tokens: "3",
   });
   expect(
     providerUsage("openrouter", {
@@ -641,4 +649,78 @@ test("prices attributes by specificity and rejects an ambiguous match", () => {
       with_audio: true,
     }),
   ).toThrow();
+});
+
+test("prices separate usage dimensions and rounds combined quantities to billing blocks", () => {
+  const base = {
+    meter: "video_seconds",
+    unitNanos: 2n,
+    per: 1n,
+    tier: null,
+    minBillableUnits: 3n,
+    billingIncrement: 5n,
+  };
+  const premium = {
+    ...base,
+    unitNanos: 4n,
+    tier: { type: "attributes", attributes: { resolution: "1080p" } },
+  };
+  expect(
+    itemizedCost(
+      [base, premium],
+      [
+        { meter: "video_seconds", quantity: "3" },
+        { meter: "video_seconds", quantity: "3" },
+        {
+          meter: "video_seconds",
+          quantity: "2",
+          dimensions: { resolution: "1080p" },
+        },
+      ],
+    ),
+  ).toBe(40n);
+});
+
+test("validates price coverage and duplicate selectors before publication", () => {
+  const model = { provider: "google", kind: "llm", variant: "standard" };
+  const input = {
+    meter: "input_tokens",
+    unitNanos: 1n,
+    per: 1n,
+    tier: null,
+    minBillableUnits: null,
+  };
+  const output = { ...input, meter: "output_tokens" };
+  expect(() => validateModelPrice(model, [input])).toThrow();
+  expect(() => validateModelPrice(model, [input, output, output])).toThrow();
+  expect(() => validateModelPrice(model, [input, output])).not.toThrow();
+});
+
+test("explicit model capabilities can narrow supported gateway operations", () => {
+  const model = {
+    provider: "openai",
+    kind: "llm",
+    variant: "standard",
+    capabilities: { gatewayOperations: ["text.stream"] },
+  };
+  expect(supportsAiOperation(model, "text.generate")).toBe(false);
+  expect(supportsAiOperation(model, "text.stream")).toBe(true);
+  expect(supportsAiOperation(model, "image.generate")).toBe(false);
+});
+
+test("splits inclusive reasoning counts in OpenAI and Anthropic usage", () => {
+  expect(
+    providerUsage("openai", {
+      prompt_tokens: 10,
+      completion_tokens: 8,
+      completion_tokens_details: { reasoning_tokens: 5 },
+    }).meters,
+  ).toEqual({ input_tokens: "10", output_tokens: "3", reasoning_tokens: "5" });
+  expect(
+    providerUsage("anthropic", {
+      input_tokens: 10,
+      output_tokens: 8,
+      output_tokens_details: { thinking_tokens: 5 },
+    }).meters,
+  ).toEqual({ input_tokens: "10", output_tokens: "3", reasoning_tokens: "5" });
 });

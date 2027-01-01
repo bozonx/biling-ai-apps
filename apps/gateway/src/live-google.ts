@@ -29,8 +29,9 @@ export const DEFAULT_GEMINI_LIVE_UPSTREAM_URL = GOOGLE.endpoints!.live!;
 
 export const GEMINI_AUDIO_TOKENS_PER_SECOND = 32;
 const INITIAL_HOLD_AUDIO_INPUT_TOKENS =
-  GOOGLE.holdEstimates!.stt!.audio_input_tokens!;
-const INITIAL_HOLD_OUTPUT_TOKENS = GOOGLE.holdEstimates!.stt!.output_tokens!;
+  GOOGLE.operations["speech.realtime"]!.estimate!.audio_input_tokens!;
+const INITIAL_HOLD_OUTPUT_TOKENS =
+  GOOGLE.operations["speech.realtime"]!.estimate!.output_tokens!;
 const SETUP_TIMEOUT_MS = 15_000;
 const HEARTBEAT_INTERVAL_MS = 90_000;
 const EXTEND_HOLD_SECONDS = 300;

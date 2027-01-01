@@ -234,13 +234,61 @@ export function getAiModelVariants(
 
 export type AiProviderCostMode = "price_table" | "provider_cost";
 
+export const AI_OPERATIONS = {
+  "text.generate": { kind: "llm", mode: "sync" },
+  "text.stream": { kind: "llm", mode: "stream" },
+  "speech.transcribe": { kind: "stt", mode: "sync" },
+  "speech.realtime": { kind: "stt", mode: "realtime" },
+  "speech.synthesize": { kind: "tts", mode: "sync" },
+  "text.translate": { kind: "mt", mode: "sync" },
+  "text.embed": { kind: "embed", mode: "sync" },
+  "web.search": { kind: "search", mode: "sync" },
+  "web.fetch": { kind: "search", mode: "sync" },
+  "image.generate": { kind: "image", mode: "sync" },
+  "image.edit": { kind: "image", mode: "sync" },
+  "video.generate": { kind: "video", mode: "async" },
+  "audio.generate": { kind: "tts", mode: "async" },
+} as const;
+
+export type AiOperation = keyof typeof AI_OPERATIONS;
+const aiOperationSchema = z.enum(Object.keys(AI_OPERATIONS) as AiOperation[]);
+const operationCapabilitiesSchema = z.object({
+  gatewayOperations: z
+    .array(aiOperationSchema)
+    .max(Object.keys(AI_OPERATIONS).length)
+    .optional(),
+});
+type OperationModel = {
+  provider: string;
+  kind: string;
+  variant: string;
+  capabilities?: unknown;
+};
+interface ProviderOperation {
+  variants: readonly AiModelVariant[];
+  estimate?: Readonly<Record<string, string>>;
+}
+type ProviderOperations = Partial<Record<AiOperation, ProviderOperation>>;
+
+const TEXT_OPERATIONS = {
+  "text.generate": { variants: ["standard", "reasoning"] },
+  "text.stream": { variants: ["standard", "reasoning"] },
+} as const;
+const PER_REQUEST = {
+  variants: ["standard"],
+  estimate: { requests: "1" },
+} as const;
+const DEEPGRAM_TRANSCRIPTION = {
+  variants: ["standard"],
+  estimate: { audio_seconds: "120" },
+} as const;
+
 export interface AiProviderSpec {
   id: string;
   costMode: AiProviderCostMode;
   kinds: readonly AiModelKind[];
   variants: readonly AiModelVariant[];
-  gatewayKinds: readonly AiModelKind[];
-  gatewayVariants: readonly AiModelVariant[];
+  operations: ProviderOperations;
   envKey?: string;
   baseUrl?: string;
   alternateBaseUrl?: { keySuffix: string; url: string };
@@ -254,27 +302,12 @@ export interface AiProviderSpec {
   };
   liteLlm?: { aliases: readonly string[]; modelPrefixes: readonly string[] };
   minimumAudioSeconds?: string;
-  tokenUsage?: "google" | "anthropic";
-  llmAdapter?:
-    | "openai"
-    | "openai_chat"
-    | "openai_chat_override"
-    | "anthropic"
-    | "google"
-    | "openrouter";
   endpoints?: { search?: string; fetch?: string; live?: string };
-  holdEstimates?: {
-    search?: Record<string, string>;
-    fetch?: Record<string, string>;
-    stt?: Record<string, string>;
-  };
-  webOperations?: readonly ("search" | "fetch")[];
 }
 
 export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   openai: {
     id: "openai",
-    llmAdapter: "openai",
     envKey: "OPENAI_API_KEY",
     baseUrl: "https://api.openai.com/v1",
     healthCheck: {
@@ -290,12 +323,10 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
     costMode: "price_table",
     kinds: ["llm", "stt", "tts", "image", "video", "embed"],
     variants: ["standard", "reasoning", "batch", "flex"],
-    gatewayKinds: ["llm"],
-    gatewayVariants: ["standard", "reasoning"],
+    operations: TEXT_OPERATIONS,
   },
   anthropic: {
     id: "anthropic",
-    llmAdapter: "anthropic",
     envKey: "ANTHROPIC_API_KEY",
     baseUrl: "https://api.anthropic.com/v1",
     healthCheck: {
@@ -304,21 +335,15 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
       headers: { "anthropic-version": "2023-06-01" },
     },
     liteLlm: { aliases: ["anthropic"], modelPrefixes: ["anthropic"] },
-    tokenUsage: "anthropic",
     costMode: "price_table",
     kinds: ["llm"],
     variants: ["standard", "reasoning", "batch"],
-    gatewayKinds: ["llm"],
-    gatewayVariants: ["standard", "reasoning"],
+    operations: TEXT_OPERATIONS,
   },
   google: {
     id: "google",
-    llmAdapter: "google",
     endpoints: {
       live: "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent",
-    },
-    holdEstimates: {
-      stt: { audio_input_tokens: "3840", output_tokens: "512" },
     },
     envKey: "GEMINI_API_KEY",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta",
@@ -327,16 +352,19 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
       aliases: ["gemini", "google"],
       modelPrefixes: ["gemini", "google"],
     },
-    tokenUsage: "google",
     costMode: "price_table",
     kinds: ["llm", "stt", "image", "video", "embed"],
     variants: ["standard", "reasoning", "batch"],
-    gatewayKinds: ["llm", "stt"],
-    gatewayVariants: ["standard", "reasoning"],
+    operations: {
+      ...TEXT_OPERATIONS,
+      "speech.realtime": {
+        variants: ["standard"],
+        estimate: { audio_input_tokens: "3840", output_tokens: "512" },
+      },
+    },
   },
   openrouter: {
     id: "openrouter",
-    llmAdapter: "openrouter",
     envKey: "OPENROUTER_API_KEY",
     baseUrl: "https://openrouter.ai/api/v1",
     healthCheck: {
@@ -347,12 +375,10 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
     costMode: "provider_cost",
     kinds: ["llm"],
     variants: ["standard", "reasoning"],
-    gatewayKinds: ["llm"],
-    gatewayVariants: ["standard", "reasoning"],
+    operations: TEXT_OPERATIONS,
   },
   deepseek: {
     id: "deepseek",
-    llmAdapter: "openai_chat_override",
     envKey: "DEEPSEEK_API_KEY",
     baseUrl: "https://api.deepseek.com/v1",
     healthCheck: {
@@ -364,12 +390,10 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
     costMode: "price_table",
     kinds: ["llm"],
     variants: ["standard", "reasoning"],
-    gatewayKinds: ["llm"],
-    gatewayVariants: ["standard", "reasoning"],
+    operations: TEXT_OPERATIONS,
   },
   groq: {
     id: "groq",
-    llmAdapter: "openai_chat",
     envKey: "GROQ_API_KEY",
     baseUrl: "https://api.groq.com/openai/v1",
     healthCheck: {
@@ -382,12 +406,10 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
     costMode: "price_table",
     kinds: ["llm", "stt"],
     variants: ["standard", "reasoning", "batch"],
-    gatewayKinds: ["llm"],
-    gatewayVariants: ["standard", "reasoning"],
+    operations: TEXT_OPERATIONS,
   },
   deepgram: {
     id: "deepgram",
-    holdEstimates: { stt: { audio_seconds: "120" } },
     envKey: "DEEPGRAM_API_KEY",
     baseUrl: "https://api.deepgram.com",
     healthCheck: {
@@ -400,8 +422,10 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
     costMode: "price_table",
     kinds: ["stt", "tts"],
     variants: ["standard"],
-    gatewayKinds: ["stt"],
-    gatewayVariants: ["standard"],
+    operations: {
+      "speech.transcribe": DEEPGRAM_TRANSCRIPTION,
+      "speech.realtime": DEEPGRAM_TRANSCRIPTION,
+    },
   },
   deepl: {
     id: "deepl",
@@ -416,8 +440,7 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
     costMode: "price_table",
     kinds: ["mt"],
     variants: ["standard"],
-    gatewayKinds: ["mt"],
-    gatewayVariants: ["standard"],
+    operations: { "text.translate": { variants: ["standard"] } },
   },
   google_translate: {
     id: "google_translate",
@@ -430,67 +453,56 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
     costMode: "price_table",
     kinds: ["mt"],
     variants: ["standard"],
-    gatewayKinds: ["mt"],
-    gatewayVariants: ["standard"],
+    operations: { "text.translate": { variants: ["standard"] } },
   },
   jina: {
     id: "jina",
     endpoints: { search: "/", fetch: "https://r.jina.ai" },
-    holdEstimates: { search: { tokens: "20000" }, fetch: { tokens: "50000" } },
     envKey: "JINA_API_KEY",
     baseUrl: "https://s.jina.ai",
-    webOperations: ["search", "fetch"],
     costMode: "price_table",
     kinds: ["search"],
     variants: ["standard"],
-    gatewayKinds: ["search"],
-    gatewayVariants: ["standard"],
+    operations: {
+      "web.search": { variants: ["standard"], estimate: { tokens: "20000" } },
+      "web.fetch": { variants: ["standard"], estimate: { tokens: "50000" } },
+    },
   },
   tavily: {
     id: "tavily",
-    holdEstimates: { search: { requests: "1" }, fetch: { requests: "1" } },
     envKey: "TAVILY_API_KEY",
     baseUrl: "https://api.tavily.com",
-    webOperations: ["search", "fetch"],
     costMode: "price_table",
     kinds: ["search"],
     variants: ["standard"],
-    gatewayKinds: ["search"],
-    gatewayVariants: ["standard"],
+    operations: { "web.search": PER_REQUEST, "web.fetch": PER_REQUEST },
   },
   brave: {
     id: "brave",
     endpoints: { search: "/res/v1/web/search" },
-    holdEstimates: { search: { requests: "1" } },
     envKey: "BRAVE_API_KEY",
     baseUrl: "https://api.search.brave.com",
-    webOperations: ["search"],
     costMode: "price_table",
     kinds: ["search"],
     variants: ["standard"],
-    gatewayKinds: ["search"],
-    gatewayVariants: ["standard"],
+    operations: { "web.search": PER_REQUEST },
   },
   serper: {
     id: "serper",
     endpoints: { search: "/search" },
-    holdEstimates: { search: { requests: "1" } },
     envKey: "SERPER_API_KEY",
     baseUrl: "https://google.serper.dev",
-    webOperations: ["search"],
     costMode: "price_table",
     kinds: ["search"],
     variants: ["standard"],
-    gatewayKinds: ["search"],
-    gatewayVariants: ["standard"],
+    operations: { "web.search": PER_REQUEST },
   },
   elevenlabs: {
     id: "elevenlabs",
     costMode: "price_table",
     kinds: ["tts"],
     variants: ["standard"],
-    gatewayKinds: [],
-    gatewayVariants: [],
+    operations: {},
   },
   mistral: {
     id: "mistral",
@@ -498,8 +510,7 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
     costMode: "price_table",
     kinds: ["llm"],
     variants: ["standard"],
-    gatewayKinds: [],
-    gatewayVariants: [],
+    operations: {},
   },
   cohere: {
     id: "cohere",
@@ -507,8 +518,7 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
     costMode: "price_table",
     kinds: ["embed"],
     variants: ["standard"],
-    gatewayKinds: [],
-    gatewayVariants: [],
+    operations: {},
   },
 };
 
@@ -538,16 +548,29 @@ export function getAiProviderCostMode(provider: string): AiProviderCostMode {
   return getAiProviderSpec(provider)?.costMode ?? "price_table";
 }
 
-export function isGatewayModelExecutable(model: {
-  provider: string;
-  kind: string;
-  variant: string;
-}): boolean {
+export function isGatewayModelExecutable(model: OperationModel): boolean {
   const spec = getAiProviderSpec(model.provider);
   if (!spec) return false;
+  return (Object.keys(spec.operations) as AiOperation[]).some((operation) =>
+    supportsAiOperation(model, operation),
+  );
+}
+
+export function supportsAiOperation(
+  model: OperationModel,
+  operation: AiOperation,
+): boolean {
+  const variants: readonly string[] | undefined = getAiProviderSpec(
+    model.provider,
+  )?.operations[operation]?.variants;
+  if (!variants?.includes(model.variant)) return false;
+  const capabilities = operationCapabilitiesSchema.safeParse(
+    model.capabilities ?? {},
+  );
+  if (!capabilities.success) return false;
   return (
-    (spec.gatewayKinds as readonly string[]).includes(model.kind) &&
-    (spec.gatewayVariants as readonly string[]).includes(model.variant)
+    capabilities.data.gatewayOperations?.includes(operation) ??
+    AI_OPERATIONS[operation].kind === model.kind
   );
 }
 
@@ -599,7 +622,10 @@ const kindCapabilities = {
 } satisfies Record<AiModelKind, z.ZodRawShape>;
 
 export function modelCapabilitiesSchema(kind: AiModelKind) {
-  return legacyModelCapabilitiesSchema.extend(kindCapabilities[kind]).strict();
+  return legacyModelCapabilitiesSchema
+    .extend(operationCapabilitiesSchema.shape)
+    .extend(kindCapabilities[kind])
+    .strict();
 }
 
 export function legacyModelCapabilities(value: unknown) {
@@ -1009,22 +1035,29 @@ export const meterNameSchema = z.string().min(1).max(80);
 
 // Unregistered names remain valid for custom price tables.
 export const AI_METER_REGISTRY = {
-  input_tokens: { unit: "token", kinds: ["llm", "embed", "stt"] },
+  input_tokens: {
+    unit: "token",
+    kinds: ["llm", "embed", "stt"],
+    contextInput: true,
+  },
   output_tokens: { unit: "token", kinds: ["llm", "stt"] },
   cached_input_tokens: {
     unit: "token",
     kinds: ["llm", "stt"],
     fallback: "input_tokens",
+    contextInput: true,
   },
   cache_write_tokens: {
     unit: "token",
     kinds: ["llm", "stt"],
     fallback: "input_tokens",
+    contextInput: true,
   },
   audio_input_tokens: {
     unit: "token",
     kinds: ["llm", "stt"],
     fallback: "input_tokens",
+    contextInput: true,
   },
   reasoning_tokens: {
     unit: "token",
@@ -1033,11 +1066,20 @@ export const AI_METER_REGISTRY = {
   },
   tokens: { unit: "token", kinds: ["search"] },
   audio_seconds: { unit: "second", kinds: ["stt", "tts"] },
+  audio_milliseconds: { unit: "millisecond", kinds: ["stt", "tts"] },
+  audio_output_tokens: {
+    unit: "token",
+    kinds: ["llm", "tts"],
+    fallback: "output_tokens",
+  },
   video_seconds: { unit: "second", kinds: ["video"] },
   characters: { unit: "character", kinds: ["mt", "tts"] },
   images: { unit: "image", kinds: ["image"] },
   requests: { unit: "request", kinds: AI_MODEL_KINDS },
   searches: { unit: "search", kinds: ["search"] },
+  pages: { unit: "page", kinds: ["search"] },
+  tool_calls: { unit: "call", kinds: ["llm"] },
+  compute_seconds: { unit: "second", kinds: AI_MODEL_KINDS },
   credits: { unit: "credit", kinds: ["search"] },
 } satisfies Record<
   string,
@@ -1045,6 +1087,7 @@ export const AI_METER_REGISTRY = {
     unit: string;
     kinds: readonly AiModelKind[];
     fallback?: string;
+    contextInput?: boolean;
   }
 >;
 
@@ -1060,6 +1103,19 @@ export const pricingDimensionsSchema = z.record(
   z.union([z.string().min(1).max(120), z.boolean(), z.number().finite()]),
 );
 export type PricingDimensions = z.infer<typeof pricingDimensionsSchema>;
+
+export const usageItemSchema = z
+  .object({
+    meter: meterNameSchema,
+    quantity: z
+      .string()
+      .regex(/^(0|[1-9][0-9]{0,18})$/)
+      .pipe(z.string().refine((v) => BigInt(v) <= 9223372036854775807n)),
+    dimensions: pricingDimensionsSchema.optional(),
+  })
+  .strict();
+export const usageItemsSchema = z.array(usageItemSchema).min(1).max(100);
+export type UsageItem = z.infer<typeof usageItemSchema>;
 
 export const modelPriceTierSchema = z.union([
   z
@@ -1085,6 +1141,10 @@ export const pricingSyncPriceItemSchema = z.object({
   per: unsignedInteger,
   tier: modelPriceTierSchema.nullable().optional(),
   minBillableUnits: unsignedInteger.nullable().optional(),
+  billingIncrement: unsignedInteger
+    .refine((v) => BigInt(v) > 0n)
+    .nullable()
+    .optional(),
 });
 export type PricingSyncPriceItem = z.infer<typeof pricingSyncPriceItemSchema>;
 
@@ -1122,6 +1182,7 @@ export const pricingSyncDiffEntrySchema = z.object({
   deprecationReason: pricingSyncDeprecationReasonSchema.nullable(),
   currentItems: z.array(pricingSyncPriceItemSchema),
   proposedItems: z.array(pricingSyncPriceItemSchema),
+  unmappedPriceFields: z.array(z.string()).optional(),
 });
 export type PricingSyncDiffEntry = z.infer<typeof pricingSyncDiffEntrySchema>;
 

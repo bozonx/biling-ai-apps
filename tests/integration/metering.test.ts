@@ -264,6 +264,9 @@ test("gateway reserves, records provider usage durably and retries commit across
       data: { expiresAt: new Date(Date.now() - 1000) },
     });
     await wallets.expireHolds();
+    expect(
+      await wallets.close(product.id, late.hold.id, "release"),
+    ).toMatchObject({ status: "expired" });
     await wallets.close(product.id, late.hold.id, "commit", undefined, {
       meters: { input_tokens: "2", output_tokens: "2" },
       status: "ok",
@@ -715,6 +718,138 @@ test("gateway OpenAI-compatible /models and /chat/completions (JSON + SSE) bill 
       balanceMilli: 49940n,
       heldMilli: 0n,
       debtMilli: 0n,
+    });
+    const { ProviderJobs } =
+      await import("../../apps/gateway/src/provider-jobs.js");
+    const gatewayService = gateway.get(GatewayService);
+    const feature = await db.productFeature.findFirstOrThrow({
+      where: { productId: product.id, key: "llm.chat" },
+    });
+    let submissions = 0;
+    const adapters = new Map([
+      [
+        "example",
+        {
+          async submit() {
+            submissions++;
+            return "external-id";
+          },
+          async poll(_request: unknown, externalId: string) {
+            expect(externalId).toBe("external-id");
+            return {
+              state: "succeeded" as const,
+              response: { text: "Completed" },
+              usage: {
+                meters: {},
+                items: [
+                  { meter: "output_tokens", quantity: "2" },
+                  { meter: "reasoning_tokens", quantity: "1" },
+                ],
+              },
+            };
+          },
+        },
+      ],
+    ]);
+    const jobInput = {
+      key: "async-example",
+      fingerprint: "request",
+      productId: product.id,
+      adapterId: "example",
+      request: {},
+      estimate: {
+        accountId: account.id,
+        featureId: feature.id,
+        modelId: googleRoute.id,
+        meters: { output_tokens: "3" },
+      },
+      deadline: new Date(Date.now() + 60_000),
+    };
+    const jobs = new ProviderJobs(
+      gatewayService.pool,
+      gatewayService.billing,
+      adapters,
+    );
+    expect(
+      await Promise.all([jobs.schedule(jobInput), jobs.schedule(jobInput)]),
+    ).toEqual([
+      { id: jobInput.key, result: null },
+      { id: jobInput.key, result: null },
+    ]);
+    await jobs.tick();
+    await gatewayService.pool.query(
+      "UPDATE gateway.provider_job SET due_at=now()",
+    );
+    const recovered = new ProviderJobs(
+      gatewayService.pool,
+      gatewayService.billing,
+      adapters,
+    );
+    await recovered.tick();
+    await gatewayService.outbox.flush();
+    expect(await recovered.schedule(jobInput)).toEqual({
+      id: jobInput.key,
+      result: { data: { text: "Completed" } },
+    });
+    expect(submissions).toBe(1);
+    expect(
+      await db.usageEvent.findFirst({
+        where: { productId: product.id, outputTokens: 3n },
+      }),
+    ).toMatchObject({
+      meters: { output_tokens: "2", reasoning_tokens: "1" },
+      usageItems: [
+        { meter: "output_tokens", quantity: "2" },
+        { meter: "reasoning_tokens", quantity: "1" },
+      ],
+      creditsChargedMilli: 12n,
+    });
+    await db.productEntitlementKey.create({
+      data: {
+        productId: product.id,
+        key: "byok.allowed",
+        type: "bool",
+        merge: "or",
+        enumValues: [],
+      },
+    });
+    await db.entitlementOverride.create({
+      data: {
+        productId: product.id,
+        accountId: account.id,
+        key: "byok.allowed",
+        value: true,
+        reason: "Integration test",
+        createdBy: identity.id,
+      },
+    });
+    await jobs.schedule({
+      key: "async-byok",
+      fingerprint: jobInput.fingerprint,
+      productId: product.id,
+      adapterId: jobInput.adapterId,
+      request: jobInput.request,
+      deadline: jobInput.deadline,
+      byok: {
+        accountId: account.id,
+        featureId: feature.id,
+        modelId: googleRoute.id,
+      },
+    });
+    await jobs.tick();
+    await gatewayService.pool.query(
+      "UPDATE gateway.provider_job SET due_at=now()",
+    );
+    await recovered.tick();
+    await gatewayService.outbox.flush();
+    expect(
+      await db.usageEvent.findFirst({
+        where: { productId: product.id, byok: true },
+      }),
+    ).toMatchObject({
+      creditsChargedMilli: 0n,
+      outputTokens: 3n,
+      holdId: null,
     });
   } finally {
     nock.cleanAll();

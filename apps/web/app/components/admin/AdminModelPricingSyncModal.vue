@@ -172,8 +172,15 @@ function summaryButtonClass(status: PricingSyncDiffStatus): string {
   return "transition-opacity";
 }
 
+function isSelectable(entry: PricingSyncDiffEntry) {
+  return (
+    entry.status === "deprecated" ||
+    (entry.status !== "up_to_date" && entry.proposedItems.length > 0)
+  );
+}
+
 const selectableFilteredEntries = computed(() =>
-  filteredEntries.value.filter((entry) => entry.status !== "up_to_date"),
+  filteredEntries.value.filter(isSelectable),
 );
 
 const allSelectableChecked = computed(() => {
@@ -278,7 +285,7 @@ function formatContext(tokens: number | null): string | null {
 }
 
 function toggleEntry(entry: PricingSyncDiffEntry, checked: boolean) {
-  if (entry.status === "up_to_date") return;
+  if (!isSelectable(entry)) return;
   const next = new Set(currentState.value.selectedKeys);
   if (checked) next.add(entry.key);
   else next.delete(entry.key);
@@ -299,7 +306,7 @@ function selectByStatus(status: "price_changed" | "deprecated" | "new") {
   if (!state.preview) return;
   const next = new Set(state.selectedKeys);
   for (const entry of filteredEntries.value) {
-    if (entry.status === status) next.add(entry.key);
+    if (entry.status === status && isSelectable(entry)) next.add(entry.key);
   }
   state.selectedKeys = next;
 }
@@ -658,7 +665,7 @@ watch(activeTab, () => {
                 <td class="px-3 py-2 align-top">
                   <UCheckbox
                     :model-value="currentState.selectedKeys.has(entry.key)"
-                    :disabled="entry.status === 'up_to_date'"
+                    :disabled="!isSelectable(entry)"
                     @update:model-value="
                       (val) => toggleEntry(entry, val === true)
                     "
@@ -793,6 +800,16 @@ watch(activeTab, () => {
                       {{ formatPriceLine(entry.proposedItems) }}
                     </div>
                   </template>
+                  <div
+                    v-if="entry.unmappedPriceFields?.length"
+                    class="text-warning"
+                  >
+                    {{
+                      t("admin.routes.pricingSync.unmappedPriceFields", {
+                        fields: entry.unmappedPriceFields.join(", "),
+                      })
+                    }}
+                  </div>
                 </td>
               </tr>
             </tbody>

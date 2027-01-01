@@ -951,6 +951,8 @@ model UsageEvent {
   traceId               String?
   rawUsage              Json?
   pricingDimensions     Json?
+  usageItems            Json?
+  billableItems         Json?
   occurredAt            DateTime    @db.Timestamptz(3)
   createdAt             DateTime    @default(now()) @db.Timestamptz(3)
 
@@ -1044,6 +1046,7 @@ model ModelPriceItem {
   /// Context threshold or usage attribute selector.
   tier             Json?
   minBillableUnits BigInt?
+  billingIncrement BigInt?
 
   priceVersion ModelPriceVersion @relation(fields: [priceVersionId], references: [id], onDelete: Cascade)
 

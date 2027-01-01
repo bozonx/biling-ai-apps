@@ -5,7 +5,7 @@ import {
   HttpException,
   ServiceUnavailableException,
 } from "@nestjs/common";
-import type { ByokMode, PricingDimensions } from "@billing/contracts";
+import type { ByokMode } from "@billing/contracts";
 import type { GatewayAuthContext } from "./auth.js";
 import type { GatewayService } from "./gateway.service.js";
 import type { MeteredUsagePayload } from "./provider-usage.js";
@@ -13,10 +13,10 @@ import type { MeteredUsagePayload } from "./provider-usage.js";
 type ExecutionCredentials = Awaited<
   ReturnType<GatewayService["resolveExecutionContext"]>
 >;
-type HoldEstimate = {
-  meters: Record<string, string>;
-  dimensions?: PricingDimensions;
-};
+type HoldEstimate = Pick<
+  MeteredUsagePayload,
+  "meters" | "dimensions" | "items"
+>;
 type UsageTarget = { accountId: string; featureId: string; modelId?: string };
 type ProviderError = { status: number; code: string };
 
@@ -145,11 +145,12 @@ export async function settleMeteredExecution(
     );
     void service.outbox.flush().catch(() => undefined);
   } else if (usage) {
-    const { meters, dimensions, rawUsage, status } = usage;
+    const { meters, dimensions, items, rawUsage, status } = usage;
     await service.recordByokUsageDurable(authContext, key, {
       ...usageTarget,
       meters,
       ...(dimensions ? { dimensions } : {}),
+      ...(items ? { items } : {}),
       ...(rawUsage ? { rawUsage } : {}),
       status: status ?? "ok",
     });

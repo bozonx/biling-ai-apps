@@ -6,7 +6,8 @@ import { z } from "zod";
 import {
   isGatewayModelExecutable,
   configuredWebOperations,
-  getAiProviderSpec,
+  supportsAiOperation,
+  type AiOperation,
   type AiModelKind,
   type GatewayCatalog,
 } from "@billing/contracts";
@@ -101,6 +102,7 @@ export function resolveTarget(
   accountId: string,
   options: {
     kind: AiModelKind;
+    operation?: AiOperation;
     fallbackKind?: AiModelKind;
     provider?: string;
     requestedModel?: string;
@@ -119,7 +121,10 @@ export function resolveTarget(
       model.status !== "disabled" &&
       isGatewayModelExecutable(model) &&
       (!provider || model.provider === provider) &&
-      (model.kind === kind || model.kind === fallbackKind) &&
+      (options.operation
+        ? supportsAiOperation(model, options.operation) ||
+          model.kind === fallbackKind
+        : model.kind === kind || model.kind === fallbackKind) &&
       (options.eligible?.(model) ?? true),
   );
   const primary = eligible.filter((model) => model.kind === kind);
@@ -205,6 +210,13 @@ export function resolveSttTarget(
     kind: "stt",
     fallbackKind: options?.allowLlmFallback ? "llm" : undefined,
     provider,
+    eligible: (model) =>
+      model.kind === "llm"
+        ? Boolean(options?.allowLlmFallback && preferred === "stt.live")
+        : supportsAiOperation(
+            model,
+            preferred === "stt.live" ? "speech.realtime" : "speech.transcribe",
+          ),
     requestedModel: requestedModel?.trim().replace(/^models\//, ""),
     headerFeatureId,
     preferredFeatureKeys: [
@@ -220,11 +232,13 @@ export function resolveChatTarget(
   accountId: string,
   requestedModel: string,
   headerFeatureId?: string,
+  operation: "text.generate" | "text.stream" = "text.generate",
 ) {
   if (!requestedModel)
     throw new BadRequestException({ code: "MODEL_NOT_FOUND" });
   return resolveTarget(catalog, accountId, {
     kind: "llm",
+    operation,
     requestedModel,
     headerFeatureId,
     preferredFeatureKeys: ["llm.chat", "llm.generate"],
@@ -241,6 +255,7 @@ export function resolveMtTarget(
     throw new BadRequestException({ code: "MODEL_NOT_FOUND" });
   return resolveTarget(catalog, accountId, {
     kind: "mt",
+    operation: "text.translate",
     requestedModel: requestedModel.trim(),
     headerFeatureId,
     preferredFeatureKeys: ["mt.translate"],
@@ -257,6 +272,7 @@ export function resolveWebTarget(
   const preferred = operation === "search" ? "web.search" : "web.fetch";
   return resolveTarget(catalog, accountId, {
     kind: "search",
+    operation: operation === "search" ? "web.search" : "web.fetch",
     requestedModel: requestedModel?.trim(),
     headerFeatureId,
     preferredFeatureKeys: [
@@ -267,9 +283,6 @@ export function resolveWebTarget(
     preferredModel: (model) =>
       configuredWebOperations(model.capabilities)?.includes(operation) ?? false,
     eligible: (model) =>
-      (
-        configuredWebOperations(model.capabilities) ??
-        getAiProviderSpec(model.provider)?.webOperations
-      )?.includes(operation) ?? false,
+      configuredWebOperations(model.capabilities)?.includes(operation) ?? true,
   });
 }

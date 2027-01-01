@@ -62,6 +62,7 @@ const version = computed(
 const effectiveFrom = ref(getDefaultEffectiveFrom());
 const publishImmediately = ref(false);
 const tieredItems = ref("[]");
+const billingIncrements = ref("{}");
 const preservedBaseItems = ref<ModelPriceItem[]>([]);
 const tieredItemsSchema = z.array(
   pricingSyncPriceItemSchema.refine((item) => Boolean(item.tier)),
@@ -148,12 +149,22 @@ watch(
       customMeter.value = "";
       customCostPerUnit.value = undefined;
       tieredItems.value = "[]";
+      billingIncrements.value = "{}";
       preservedBaseItems.value = [];
       customPer.value = 1;
 
       const sourceItems = props.editVersion?.items ?? props.initialItems;
       if (sourceItems && sourceItems.length > 0) {
         const baseItems = sourceItems.filter((i) => !i.tier);
+        billingIncrements.value = JSON.stringify(
+          Object.fromEntries(
+            baseItems
+              .filter((item) => item.billingIncrement != null)
+              .map((item) => [item.meter, String(item.billingIncrement)]),
+          ),
+          null,
+          2,
+        );
         tieredItems.value = JSON.stringify(
           sourceItems.filter((item) => item.tier).map(toPriceItemInput),
           null,
@@ -236,6 +247,9 @@ function toPriceItemInput(item: ModelPriceItem) {
     unitNanos: String(item.unitNanos),
     per: String(item.per),
     ...(item.tier ? { tier: item.tier } : {}),
+    ...(item.billingIncrement != null
+      ? { billingIncrement: String(item.billingIncrement) }
+      : {}),
     ...(item.minBillableUnits != null
       ? { minBillableUnits: String(item.minBillableUnits) }
       : {}),
@@ -247,6 +261,26 @@ function parseTieredItems() {
     return tieredItemsSchema.safeParse(
       JSON.parse(tieredItems.value.trim() || "[]"),
     );
+  } catch {
+    return undefined;
+  }
+}
+
+function parseBillingIncrements() {
+  try {
+    return z
+      .record(
+        z.string(),
+        z
+          .string()
+          .regex(/^[1-9][0-9]{0,18}$/)
+          .refine(
+            (value) =>
+              /^[1-9][0-9]{0,18}$/.test(value) &&
+              BigInt(value) <= 9223372036854775807n,
+          ),
+      )
+      .safeParse(JSON.parse(billingIncrements.value.trim() || "{}"));
   } catch {
     return undefined;
   }
@@ -276,7 +310,24 @@ async function onSubmit() {
       formError.value = t("admin.routes.errors.invalidPriceTiers");
       return;
     }
-    const items = [...builtItems, ...preservedBaseItems.value, ...tiers.data];
+    const baseItems = [...builtItems, ...preservedBaseItems.value];
+    const increments = parseBillingIncrements();
+    if (
+      !increments?.success ||
+      Object.keys(increments.data).some(
+        (meter) => !baseItems.some((item) => item.meter === meter),
+      )
+    ) {
+      formError.value = t("admin.routes.errors.invalidBillingIncrements");
+      return;
+    }
+    const items = [
+      ...baseItems.map((item) => ({
+        ...item,
+        billingIncrement: increments.data[item.meter],
+      })),
+      ...tiers.data,
+    ];
 
     if (!items.length) {
       formError.value = t("admin.routes.errors.atLeastOnePriceRequired");
@@ -328,7 +379,7 @@ async function onSubmit() {
       );
 
       if (createdVersion?.id) {
-        await admin.executeAction(
+        const published = await admin.executeAction(
           "publish",
           ["target", "id", "effectiveFrom"],
           {
@@ -337,6 +388,11 @@ async function onSubmit() {
             effectiveFrom: effectiveFromIso,
           },
         );
+        if (!published) {
+          formError.value = admin.error ? t(admin.error) : t("admin.failed");
+          emit("success");
+          return;
+        }
       }
     }
 
@@ -634,6 +690,17 @@ async function onSubmit() {
         :description="t('admin.routes.priceTiersHint')"
       >
         <UTextarea v-model="tieredItems" class="w-full font-mono" :rows="4" />
+      </UFormField>
+
+      <UFormField
+        :label="t('admin.routes.billingIncrements')"
+        :description="t('admin.routes.billingIncrementsHint')"
+      >
+        <UTextarea
+          v-model="billingIncrements"
+          class="w-full font-mono"
+          :rows="2"
+        />
       </UFormField>
 
       <!-- Publish immediately toggle -->

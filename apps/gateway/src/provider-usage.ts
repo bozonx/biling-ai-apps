@@ -1,5 +1,6 @@
+import { tokenUsageFormat } from "./llm-provider.js";
 import type { TokenUsage } from "@bozonx/ai-kit";
-import { getAiProviderCostMode, getAiProviderSpec } from "@billing/contracts";
+import { getAiProviderCostMode } from "@billing/contracts";
 import type { Delivery } from "./outbox.js";
 
 export type MeteredUsagePayload = NonNullable<
@@ -21,51 +22,76 @@ export function usdToNanos(value: number): string {
   return nanos.toString();
 }
 
+function count(value: unknown): bigint {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
+    throw new Error("INVALID_PROVIDER_USAGE");
+  return BigInt(value);
+}
+
+function tokenMeters(
+  input: bigint,
+  output: bigint,
+  cached: bigint,
+  reasoning: bigint,
+  cacheWrite = 0n,
+) {
+  if (input < 0n || output < 0n) throw new Error("INVALID_PROVIDER_USAGE");
+  return {
+    input_tokens: String(input),
+    output_tokens: String(output),
+    ...(cached ? { cached_input_tokens: String(cached) } : {}),
+    ...(reasoning ? { reasoning_tokens: String(reasoning) } : {}),
+    ...(cacheWrite ? { cache_write_tokens: String(cacheWrite) } : {}),
+  };
+}
+
+const tokenNormalizers = {
+  google(raw: Record<string, unknown>) {
+    const cached = count(raw.cachedContentTokenCount ?? 0);
+    return tokenMeters(
+      count(raw.promptTokenCount) +
+        count(raw.toolUsePromptTokenCount ?? 0) -
+        cached,
+      count(raw.candidatesTokenCount ?? 0),
+      cached,
+      count(raw.thoughtsTokenCount ?? 0),
+    );
+  },
+  anthropic(raw: Record<string, unknown>) {
+    const details = raw.output_tokens_details as
+      { thinking_tokens?: number } | undefined;
+    const reasoning = count(details?.thinking_tokens ?? 0);
+    return tokenMeters(
+      count(raw.input_tokens),
+      count(raw.output_tokens) - reasoning,
+      count(raw.cache_read_input_tokens ?? 0),
+      reasoning,
+      count(raw.cache_creation_input_tokens ?? 0),
+    );
+  },
+  openai(raw: Record<string, unknown>) {
+    const inputDetails = (raw.prompt_tokens_details ??
+      raw.input_tokens_details) as { cached_tokens?: number } | undefined;
+    const outputDetails = (raw.completion_tokens_details ??
+      raw.output_tokens_details) as { reasoning_tokens?: number } | undefined;
+    const cached = count(
+      inputDetails?.cached_tokens ?? raw.prompt_cache_hit_tokens ?? 0,
+    );
+    const reasoning = count(outputDetails?.reasoning_tokens ?? 0);
+    return tokenMeters(
+      count(raw.prompt_tokens ?? raw.input_tokens) - cached,
+      count(raw.completion_tokens ?? raw.output_tokens) - reasoning,
+      cached,
+      reasoning,
+    );
+  },
+};
+
 export function providerUsage(
   provider: string,
   raw: Record<string, unknown>,
 ): MeteredUsagePayload {
-  const count = (value: unknown) => {
-    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
-      throw new Error("INVALID_PROVIDER_USAGE");
-    return BigInt(value);
-  };
-  const meters: Record<string, string> = {};
-  const usageFormat = getAiProviderSpec(provider)?.tokenUsage;
-  if (usageFormat === "google") {
-    const cached = count(raw.cachedContentTokenCount ?? 0);
-    meters.input_tokens = (count(raw.promptTokenCount) - cached).toString();
-    meters.output_tokens = (
-      count(raw.candidatesTokenCount ?? 0) + count(raw.thoughtsTokenCount ?? 0)
-    ).toString();
-    if (cached) meters.cached_input_tokens = cached.toString();
-  } else if (usageFormat === "anthropic") {
-    meters.input_tokens = count(raw.input_tokens).toString();
-    meters.output_tokens = count(raw.output_tokens).toString();
-    if (raw.cache_read_input_tokens)
-      meters.cached_input_tokens = count(
-        raw.cache_read_input_tokens,
-      ).toString();
-    if (raw.cache_creation_input_tokens)
-      meters.cache_write_tokens = count(
-        raw.cache_creation_input_tokens,
-      ).toString();
-  } else {
-    const details = (raw.prompt_tokens_details ?? raw.input_tokens_details) as
-      { cached_tokens?: number } | undefined;
-    const cached = count(
-      details?.cached_tokens ?? raw.prompt_cache_hit_tokens ?? 0,
-    );
-    meters.input_tokens = (
-      count(raw.prompt_tokens ?? raw.input_tokens) - cached
-    ).toString();
-    meters.output_tokens = count(
-      raw.completion_tokens ?? raw.output_tokens,
-    ).toString();
-    if (cached) meters.cached_input_tokens = cached.toString();
-  }
-  if (Object.values(meters).some((v) => BigInt(v) < 0n))
-    throw new Error("INVALID_PROVIDER_USAGE");
+  const meters = tokenNormalizers[tokenUsageFormat(provider)](raw);
   const usage: MeteredUsagePayload = { meters, rawUsage: raw };
   if (getAiProviderCostMode(provider) === "provider_cost") {
     const cost = raw.cost;
@@ -82,18 +108,14 @@ export function tokenUsageToMetered(
 ): MeteredUsagePayload {
   if (getAiProviderCostMode(provider) === "provider_cost")
     throw new Error("MISSING_PROVIDER_COST");
-  const cached = Math.max(0, usage.cachedInputTokens);
-  const input = Math.max(0, usage.inputTokens - cached);
-  const reasoning =
-    getAiProviderSpec(provider)?.tokenUsage === "google"
-      ? Math.max(0, usage.reasoningTokens ?? 0)
-      : 0;
-  const output = Math.max(0, usage.outputTokens + reasoning);
-  const meters: Record<string, string> = {
-    input_tokens: String(input),
-    output_tokens: String(output),
-  };
-  if (cached > 0) meters.cached_input_tokens = String(cached);
+  const cached = count(usage.cachedInputTokens);
+  const reasoning = count(usage.reasoningTokens ?? 0);
+  const meters = tokenMeters(
+    count(usage.inputTokens) - cached,
+    count(usage.outputTokens) - reasoning,
+    cached,
+    reasoning,
+  );
   return {
     meters,
     rawUsage: {

@@ -1,3 +1,4 @@
+import type { UsageItem } from "@billing/contracts";
 import type { PricingDimensions } from "@billing/contracts";
 import { BillingHttpError } from "@billing/client";
 import {
@@ -180,6 +181,7 @@ export class InternalBillingClient {
       actorId?: string;
       meters: Record<string, string>;
       dimensions?: PricingDimensions;
+      items?: UsageItem[];
     },
     idempotencyKey: string,
   ) {
@@ -206,6 +208,7 @@ export class InternalBillingClient {
     usage: {
       meters: Record<string, string>;
       dimensions?: PricingDimensions;
+      items?: UsageItem[];
       providerCostNanos?: string;
       rawUsage?: Record<string, unknown>;
       status?: "ok" | "partial" | "error";
@@ -252,6 +255,7 @@ export class InternalBillingClient {
       actorId?: string;
       meters: Record<string, string>;
       dimensions?: PricingDimensions;
+      items?: UsageItem[];
       rawUsage?: Record<string, unknown>;
       status?: "ok" | "partial" | "error";
     },

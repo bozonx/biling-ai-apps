@@ -1,3 +1,4 @@
+import { usageItemsSchema } from "@billing/contracts";
 import { pricingDimensionsSchema } from "@billing/contracts";
 import { legacyModelCapabilities } from "@billing/contracts";
 import {
@@ -333,8 +334,12 @@ export class InternalController {
               actorId: z.uuid().optional(),
               meters: metersSchema,
               dimensions: pricingDimensionsSchema.optional(),
+              items: usageItemsSchema.optional(),
             })
-            .strict(),
+            .strict()
+            .refine(
+              (usage) => !usage.items || Object.keys(usage.meters).length === 0,
+            ),
           body,
         ),
       ),
@@ -438,10 +443,14 @@ export class InternalController {
           actorId: z.uuid().optional(),
           meters: metersSchema,
           dimensions: pricingDimensionsSchema.optional(),
+          items: usageItemsSchema.optional(),
           rawUsage: z.record(z.string(), z.unknown()).optional(),
           status: z.enum(["ok", "partial", "error"]).default("ok"),
         })
-        .strict(),
+        .strict()
+        .refine(
+          (usage) => !usage.items || Object.keys(usage.meters).length === 0,
+        ),
       body,
     );
     return byokUsageResponseSchema.parse(

@@ -46,6 +46,7 @@ export interface ParsedExternalModel {
   supportsDiarization: boolean;
   deprecationDate: string | null;
   items: PricingSyncPriceItem[];
+  unmappedPriceFields?: string[];
 }
 
 export interface ExistingPriceVersionForDiff {
@@ -58,6 +59,7 @@ export interface ExistingPriceVersionForDiff {
     per: bigint;
     tier: unknown;
     minBillableUnits: bigint | null;
+    billingIncrement?: bigint | null;
   }>;
 }
 
@@ -203,6 +205,61 @@ function deduplicateModels(
   return [...byKey.values()];
 }
 
+const LITELLM_TOKEN_RATES = {
+  input_cost_per_token: "input_tokens",
+  output_cost_per_token: "output_tokens",
+  cache_read_input_token_cost: "cached_input_tokens",
+  cache_creation_input_token_cost: "cache_write_tokens",
+  input_cost_per_audio_token: "audio_input_tokens",
+  output_cost_per_reasoning_token: "reasoning_tokens",
+} as const;
+
+const LITELLM_UNIT_RATES: Partial<Record<AiModelKind, Record<string, string>>> =
+  {
+    stt: { input_cost_per_second: "audio_seconds" },
+    tts: {
+      input_cost_per_second: "audio_seconds",
+      input_cost_per_character: "characters",
+    },
+    mt: { input_cost_per_character: "characters" },
+    image: { output_cost_per_image: "images" },
+    video: { output_cost_per_second: "video_seconds" },
+  };
+
+function parseLiteLlmPrices(
+  value: Record<string, unknown>,
+  provider: string,
+  kind: AiModelKind,
+) {
+  const items: PricingSyncPriceItem[] = [];
+  const unitRates = LITELLM_UNIT_RATES[kind] ?? {};
+  for (const [field, meter] of Object.entries(LITELLM_TOKEN_RATES)) {
+    const item = tokenCostItem(meter, value[field]);
+    if (item) items.push(item);
+  }
+  for (const [field, meter] of Object.entries(unitRates)) {
+    const item = unitCostItem(meter, value[field]);
+    if (!item) continue;
+    const minimum =
+      kind === "stt" && meter === "audio_seconds"
+        ? getAiProviderSpec(provider)?.minimumAudioSeconds
+        : undefined;
+    items.push(minimum ? { ...item, minBillableUnits: minimum } : item);
+  }
+  const unmappedPriceFields = Object.entries(value)
+    .filter(
+      ([field, amount]) =>
+        /(?:^|_)cost(?:_|$)/.test(field) &&
+        typeof amount === "number" &&
+        amount > 0 &&
+        !Object.hasOwn(LITELLM_TOKEN_RATES, field) &&
+        !Object.hasOwn(unitRates, field),
+    )
+    .map(([field]) => field)
+    .sort();
+  return { items, unmappedPriceFields };
+}
+
 export function parseLiteLlmDump(
   raw: Record<string, unknown>,
 ): ParsedExternalModel[] {
@@ -228,54 +285,12 @@ export function parseLiteLlmDump(
     const model = normalizeLiteLlmModelId(rawKey, provider);
     if (!model) continue;
 
-    const items: PricingSyncPriceItem[] = [];
-    const pushItem = (item: PricingSyncPriceItem | null) => {
-      if (item) items.push(item);
-    };
-
-    pushItem(tokenCostItem("input_tokens", value.input_cost_per_token));
-    pushItem(tokenCostItem("output_tokens", value.output_cost_per_token));
-    pushItem(
-      tokenCostItem("cached_input_tokens", value.cache_read_input_token_cost),
+    const { items, unmappedPriceFields } = parseLiteLlmPrices(
+      value,
+      provider,
+      kind,
     );
-    pushItem(
-      tokenCostItem(
-        "cache_write_tokens",
-        value.cache_creation_input_token_cost,
-      ),
-    );
-    pushItem(
-      tokenCostItem("audio_input_tokens", value.input_cost_per_audio_token),
-    );
-
-    if (kind === "stt" || kind === "tts") {
-      const audioItem = unitCostItem(
-        "audio_seconds",
-        value.input_cost_per_second,
-      );
-      if (audioItem) {
-        const minSeconds =
-          kind === "stt"
-            ? getAiProviderSpec(provider)?.minimumAudioSeconds
-            : undefined;
-        pushItem(
-          minSeconds
-            ? { ...audioItem, minBillableUnits: minSeconds }
-            : audioItem,
-        );
-      }
-    }
-    if (kind === "tts" || kind === "mt") {
-      pushItem(unitCostItem("characters", value.input_cost_per_character));
-    }
-    if (kind === "image") {
-      pushItem(unitCostItem("images", value.output_cost_per_image));
-    }
-    if (kind === "video") {
-      pushItem(unitCostItem("video_seconds", value.output_cost_per_second));
-    }
-
-    if (items.length === 0) continue;
+    if (!items.length && !unmappedPriceFields.length) continue;
 
     const deprecationDate =
       typeof value.deprecation_date === "string" &&
@@ -306,6 +321,7 @@ export function parseLiteLlmDump(
       supportsDiarization: Boolean(value.supports_diarization),
       deprecationDate,
       items,
+      ...(unmappedPriceFields.length ? { unmappedPriceFields } : {}),
     });
   }
 
@@ -411,6 +427,9 @@ function toSerializedPriceItems(
     ...(isRecord(item.tier)
       ? { tier: modelPriceTierSchema.parse(item.tier) }
       : {}),
+    ...(item.billingIncrement != null
+      ? { billingIncrement: String(item.billingIncrement) }
+      : {}),
     ...(item.minBillableUnits !== null
       ? { minBillableUnits: item.minBillableUnits.toString() }
       : {}),
@@ -471,20 +490,16 @@ function mergeProposedMinBillableUnits(
     }
   }
   return extItems.map((item) => {
-    if (item.minBillableUnits !== undefined && item.minBillableUnits !== null) {
-      return item;
-    }
-    const existingItem = currentBaseByMeter.get(item.meter);
-    if (
-      existingItem?.minBillableUnits !== undefined &&
-      existingItem.minBillableUnits !== null
-    ) {
-      return {
-        ...item,
-        minBillableUnits: existingItem.minBillableUnits,
-      };
-    }
-    return item;
+    const existing = currentBaseByMeter.get(item.meter);
+    return {
+      ...item,
+      ...(existing?.billingIncrement
+        ? { billingIncrement: existing.billingIncrement }
+        : {}),
+      ...(item.minBillableUnits == null && existing?.minBillableUnits != null
+        ? { minBillableUnits: existing.minBillableUnits }
+        : {}),
+    };
   });
 }
 
@@ -580,6 +595,7 @@ export function computePricingSyncDiff(
           deprecationReason: "deprecation_date",
           currentItems: toSerializedPriceItems(currentVersion),
           proposedItems: ext.items,
+          unmappedPriceFields: ext.unmappedPriceFields,
         });
       }
       continue;
@@ -611,6 +627,7 @@ export function computePricingSyncDiff(
         deprecationReason: null,
         currentItems: [],
         proposedItems: ext.items,
+        unmappedPriceFields: ext.unmappedPriceFields,
       });
       continue;
     }
@@ -661,6 +678,7 @@ export function computePricingSyncDiff(
       deprecationReason: null,
       currentItems,
       proposedItems,
+      unmappedPriceFields: ext.unmappedPriceFields,
     });
   }
 
@@ -751,6 +769,9 @@ function toPrismaPriceItemCreate(item: PricingSyncPriceItem) {
     unitNanos: BigInt(item.unitNanos),
     per: BigInt(item.per),
     ...(item.tier ? { tier: item.tier as Prisma.InputJsonValue } : {}),
+    ...(item.billingIncrement
+      ? { billingIncrement: BigInt(item.billingIncrement) }
+      : {}),
     ...(item.minBillableUnits
       ? { minBillableUnits: BigInt(item.minBillableUnits) }
       : {}),
@@ -898,6 +919,7 @@ export class PricingSyncService {
             unitNanos: item.unitNanos,
             per: item.per,
             tier: item.tier as Prisma.InputJsonValue,
+            billingIncrement: item.billingIncrement,
             ...(item.minBillableUnits !== null
               ? { minBillableUnits: item.minBillableUnits }
               : {}),

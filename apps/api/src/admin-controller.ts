@@ -1,3 +1,4 @@
+import { validateModelPrice } from "./metering.js";
 import { meterNameSchema, modelPriceTierSchema } from "@billing/contracts";
 import {
   legacyModelCapabilities,
@@ -110,6 +111,7 @@ const modelPriceItemSchema = z.object({
   unitNanos: z.string().regex(/^(0|[1-9][0-9]{0,18})$/),
   per: amount,
   minBillableUnits: amount.optional(),
+  billingIncrement: amount.optional(),
   tier: modelPriceTierSchema.nullable().optional(),
 });
 const quotaOverPolicySchema = z.object({
@@ -2428,6 +2430,8 @@ export class AdminController {
           });
           break;
         case "productAiModel": {
+          if (input.isActive !== false)
+            await this.validateActiveModelPrice(tx, input.modelId, now);
           if (input.requires && Object.keys(input.requires).length > 0) {
             await this.validateRequires(tx, input.productId, input.requires);
           }
@@ -2462,6 +2466,8 @@ export class AdminController {
             await this.validateRequires(tx, input.productId, input.requires);
           }
           for (const modelId of uniqueModelIds) {
+            if (input.isActive !== false)
+              await this.validateActiveModelPrice(tx, modelId, now);
             await tx.productAiModel.upsert({
               where: {
                 productId_modelId: {
@@ -2634,6 +2640,14 @@ export class AdminController {
               });
             }
           }
+          if (input.target === "modelPrice") {
+            const draft = await tx.modelPriceVersion.findUnique({
+              where: { id: input.id },
+              include: { aiModel: true, items: true },
+            });
+            if (draft && !draft.publishedAt)
+              validateModelPrice(draft.aiModel, draft.items);
+          }
           const rows =
             input.target === "version"
               ? await tx.planVersion.updateMany(args)
@@ -2670,6 +2684,10 @@ export class AdminController {
                 create: input.items.map((item) => ({
                   ...item,
                   tier: item.tier ?? undefined,
+                  billingIncrement:
+                    item.billingIncrement === undefined
+                      ? null
+                      : BigInt(item.billingIncrement),
                   minBillableUnits:
                     item.minBillableUnits === undefined
                       ? undefined
@@ -2709,6 +2727,10 @@ export class AdminController {
                       create: input.items.map((item) => ({
                         ...item,
                         tier: item.tier ?? undefined,
+                        billingIncrement:
+                          item.billingIncrement === undefined
+                            ? null
+                            : BigInt(item.billingIncrement),
                         minBillableUnits:
                           item.minBillableUnits === undefined
                             ? undefined
@@ -3289,6 +3311,8 @@ export class AdminController {
           ) {
             throw new ConflictException({ code: "MODEL_IN_USE" });
           }
+          if (input.status === "active")
+            await this.validateActiveModelPrice(tx, input.id, now);
           result = await tx.aiModel.update({
             where: { id: input.id },
             data: {
@@ -3318,6 +3342,8 @@ export class AdminController {
           break;
         }
         case "updateProductAiModel": {
+          if (input.isActive === true)
+            await this.validateActiveModelPrice(tx, input.modelId, now);
           if (input.requires && Object.keys(input.requires).length > 0) {
             await this.validateRequires(tx, input.productId, input.requires);
           }
@@ -3735,6 +3761,23 @@ export class AdminController {
         throw new BadRequestException({ code: "INVALID_REQUIRES_VALUE" });
       }
     }
+  }
+
+  private async validateActiveModelPrice(
+    tx: Prisma.TransactionClient,
+    modelId: string,
+    at: Date,
+  ) {
+    const price = await tx.modelPriceVersion.findFirst({
+      where: {
+        modelId,
+        publishedAt: { not: null },
+        effectiveFrom: { lte: at },
+      },
+      orderBy: [{ effectiveFrom: "desc" }, { version: "desc" }],
+      include: { aiModel: true, items: true },
+    });
+    if (price) validateModelPrice(price.aiModel, price.items);
   }
 
   private async lockPlan(tx: Prisma.TransactionClient, planId: string) {

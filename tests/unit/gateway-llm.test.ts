@@ -112,11 +112,13 @@ test("converts OpenAI messages with system, images, tool_calls, and tool results
     formatOpenAiUsage({
       input_tokens: "10",
       cached_input_tokens: "5",
-      output_tokens: "4",
+      output_tokens: "3",
+      reasoning_tokens: "1",
     }),
   ).toEqual({
     prompt_tokens: 15,
     completion_tokens: 4,
+    completion_tokens_details: { reasoning_tokens: 1 },
     total_tokens: 19,
     prompt_tokens_details: { cached_tokens: 5 },
   });
@@ -144,7 +146,8 @@ test("normalizes DeepSeek cache hits and SSE merged usage", async () => {
     }).meters,
   ).toEqual({
     input_tokens: "40",
-    output_tokens: "16",
+    output_tokens: "8",
+    reasoning_tokens: "4",
     cached_input_tokens: "10",
   });
 
@@ -460,7 +463,8 @@ test("streams Google Gemini SSE chunks and meters thoughtsTokenCount + cachedCon
   expect(finalUsage?.meters).toEqual({
     input_tokens: "20",
     cached_input_tokens: "5",
-    output_tokens: "17",
+    output_tokens: "10",
+    reasoning_tokens: "7",
   });
   expect(scope.isDone()).toBe(true);
 });

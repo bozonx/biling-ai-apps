@@ -324,26 +324,30 @@ export function toAiToolChoice(
   return { type: "tool", toolName: choice.function.name };
 }
 
+const providerOptions: Partial<
+  Record<string, (request: OpenAiChatRequest) => ProviderOptions | undefined>
+> = {
+  deepseek: ({ thinking }) =>
+    thinking
+      ? { deepseek: { thinking: thinking as Record<string, string> } }
+      : undefined,
+  openai: ({ reasoning_effort }) =>
+    reasoning_effort
+      ? { openai: { reasoningEffort: reasoning_effort } }
+      : undefined,
+  openrouter: ({ reasoning_effort }) =>
+    reasoning_effort
+      ? { openrouter: { reasoning: { effort: reasoning_effort } } }
+      : undefined,
+};
+
 export function toProviderOptions(
   provider: string,
   request: OpenAiChatRequest,
 ): ProviderOptions | undefined {
-  if (provider === "deepseek" && request.thinking) {
-    return {
-      deepseek: { thinking: request.thinking as Record<string, string> },
-    } as ProviderOptions;
-  }
-  if (provider === "openai" && request.reasoning_effort) {
-    return {
-      openai: { reasoningEffort: request.reasoning_effort },
-    } as ProviderOptions;
-  }
-  if (provider === "openrouter" && request.reasoning_effort) {
-    return {
-      openrouter: { reasoning: { effort: request.reasoning_effort } },
-    } as ProviderOptions;
-  }
-  return undefined;
+  return Object.hasOwn(providerOptions, provider)
+    ? providerOptions[provider]?.(request)
+    : undefined;
 }
 
 export function estimateOpenAiInputTokens(request: OpenAiChatRequest): number {
@@ -393,12 +397,22 @@ export function mapFinishReason(
 
 export function formatOpenAiUsage(meters: Record<string, string>) {
   const input =
-    Number(meters.input_tokens ?? 0) + Number(meters.cached_input_tokens ?? 0);
-  const output = Number(meters.output_tokens ?? 0);
+    Number(meters.input_tokens ?? 0) +
+    Number(meters.cached_input_tokens ?? 0) +
+    Number(meters.cache_write_tokens ?? 0) +
+    Number(meters.audio_input_tokens ?? 0);
+  const reasoning = Number(meters.reasoning_tokens ?? 0);
+  const output =
+    Number(meters.output_tokens ?? 0) +
+    Number(meters.audio_output_tokens ?? 0) +
+    reasoning;
   return {
     prompt_tokens: input,
     completion_tokens: output,
     total_tokens: input + output,
+    ...(reasoning
+      ? { completion_tokens_details: { reasoning_tokens: reasoning } }
+      : {}),
     ...(meters.cached_input_tokens
       ? {
           prompt_tokens_details: {

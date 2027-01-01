@@ -23,7 +23,8 @@ import type { GatewayAuthContext } from "./auth.js";
 import type { GatewayService } from "./module.js";
 
 const DEEPGRAM = AI_PROVIDER_REGISTRY.deepgram!;
-const INITIAL_HOLD_AUDIO_SECONDS = DEEPGRAM.holdEstimates!.stt!.audio_seconds!;
+const INITIAL_HOLD_AUDIO_SECONDS =
+  DEEPGRAM.operations["speech.realtime"]!.estimate!.audio_seconds!;
 const HEARTBEAT_INTERVAL_MS = 90_000;
 const EXTEND_HOLD_SECONDS = 300;
 

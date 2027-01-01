@@ -197,9 +197,13 @@ async function waitFor<T>(
 
 describe("STT & Gemini Live contracts and metering", () => {
   test("AI_PROVIDER_REGISTRY marks deepgram stt and google llm+stt as gateway executable", () => {
-    expect(AI_PROVIDER_REGISTRY.deepgram?.gatewayKinds).toContain("stt");
+    expect(
+      AI_PROVIDER_REGISTRY.deepgram?.operations["speech.realtime"]?.variants,
+    ).toContain("standard");
     expect(AI_PROVIDER_REGISTRY.google?.kinds).toContain("stt");
-    expect(AI_PROVIDER_REGISTRY.google?.gatewayKinds).toEqual(["llm", "stt"]);
+    expect(
+      AI_PROVIDER_REGISTRY.google?.operations["speech.realtime"]?.variants,
+    ).toContain("standard");
     expect(
       isGatewayModelExecutable({
         provider: "deepgram",

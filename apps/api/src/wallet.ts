@@ -3,7 +3,7 @@ import {
   type PricingDimensions,
 } from "@billing/contracts";
 import { isDeepStrictEqual } from "node:util";
-import { priceUsage, type MeteredUsage } from "./metering.js";
+import { priceUsage, sumUsageItems, type MeteredUsage } from "./metering.js";
 import {
   reserveLimits,
   extendLimits,
@@ -636,6 +636,7 @@ export class WalletService {
       actorId?: string;
       meters: Record<string, string>;
       dimensions?: PricingDimensions;
+      items?: MeteredUsage["items"];
       rawUsage?: Record<string, unknown>;
       status: "ok" | "partial" | "error";
     },
@@ -668,6 +669,7 @@ export class WalletService {
       if (!feature) {
         throw new BadRequestException({ code: "FEATURE_NOT_FOUND" });
       }
+      const meters = input.items ? sumUsageItems(input.items) : input.meters;
       const usage = await tx.usageEvent.create({
         data: {
           accountId: input.accountId,
@@ -677,10 +679,13 @@ export class WalletService {
           modelId: model?.id,
           provider: model?.provider,
           model: model?.model,
-          meters: input.meters,
+          meters,
+          usageItems: input.items,
           pricingDimensions: input.dimensions,
-          inputTokens: BigInt(input.meters.input_tokens ?? "0"),
-          outputTokens: BigInt(input.meters.output_tokens ?? "0"),
+          inputTokens: BigInt(meters.input_tokens ?? "0"),
+          outputTokens:
+            BigInt(meters.output_tokens ?? "0") +
+            BigInt(meters.reasoning_tokens ?? "0"),
           costNanos: 0n,
           costSource: "byok",
           creditsChargedMilli: 0n,
@@ -882,6 +887,7 @@ export class WalletService {
       modelId?: string;
       meters: Record<string, string>;
       dimensions?: PricingDimensions;
+      items?: MeteredUsage["items"];
       actorId?: string;
     },
   ) {
@@ -927,7 +933,7 @@ export class WalletService {
         new Date(),
         undefined,
         undefined,
-        { dimensions: input.dimensions },
+        { dimensions: input.dimensions, items: input.items },
       );
       const hold = await this.reserveInTx(
         tx,
@@ -1122,6 +1128,9 @@ export class WalletService {
         (hold.pricingDimensions === null
           ? undefined
           : pricingDimensionsSchema.parse(hold.pricingDimensions));
+      const meters = metered?.items
+        ? sumUsageItems(metered.items)
+        : metered?.meters;
       const priced =
         metered && hold.modelId
           ? await priceUsage(
@@ -1134,9 +1143,10 @@ export class WalletService {
               metered.providerCostNanos,
               {
                 dimensions,
+                items: metered.items,
                 isZeroError:
                   metered.status === "error" &&
-                  Object.values(metered.meters).every((v) => BigInt(v) === 0n),
+                  Object.values(meters ?? {}).every((v) => BigInt(v) === 0n),
               },
             )
           : undefined;
@@ -1175,6 +1185,7 @@ export class WalletService {
         (hold.status !== "open" || hold.expiresAt > new Date())
       )
         return hold;
+      if (action === "release" && hold.status === "expired") return hold;
       if (hold.status === status) {
         if (action === "commit" && actual) {
           const previous = await tx.usageEvent.findFirst({
@@ -1184,7 +1195,16 @@ export class WalletService {
             !previous ||
             previous.creditsChargedMilli !== charged ||
             previous.costNanos !== actual.costNanos ||
-            (metered && !isDeepStrictEqual(previous.meters, metered.meters))
+            (metered &&
+              (!isDeepStrictEqual(previous.meters, meters) ||
+                !isDeepStrictEqual(
+                  previous.usageItems ?? null,
+                  metered.items ?? null,
+                ) ||
+                !isDeepStrictEqual(
+                  previous.pricingDimensions ?? null,
+                  dimensions ?? null,
+                )))
           )
             fail("IDEMPOTENCY_CONFLICT");
         }
@@ -1274,10 +1294,14 @@ export class WalletService {
             markupPolicyVersionId: hold.markupPolicyVersionId,
             provider: priced?.model.provider,
             model: priced?.model.model,
-            meters: metered?.meters,
+            meters,
+            usageItems: metered?.items,
+            billableItems: priced?.billableItems,
             pricingDimensions: dimensions,
-            inputTokens: BigInt(metered?.meters.input_tokens ?? "0"),
-            outputTokens: BigInt(metered?.meters.output_tokens ?? "0"),
+            inputTokens: BigInt(meters?.input_tokens ?? "0"),
+            outputTokens:
+              BigInt(meters?.output_tokens ?? "0") +
+              BigInt(meters?.reasoning_tokens ?? "0"),
             rawUsage: metered?.rawUsage as Prisma.InputJsonObject | undefined,
             costSource:
               priced?.costSource ??

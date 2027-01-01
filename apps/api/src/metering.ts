@@ -1,12 +1,18 @@
 import { ConflictException } from "@nestjs/common";
 import { ceilDivide } from "@billing/core";
 import {
+  AI_METER_REGISTRY,
+  type AiOperation,
   getAiProviderCostMode,
+  getAiProviderSpec,
+  supportsAiOperation,
   getMeterFallback,
   meterNameSchema,
   modelPriceTierSchema,
   pricingDimensionsSchema,
   type PricingDimensions,
+  usageItemsSchema,
+  type UsageItem,
 } from "@billing/contracts";
 import { z } from "zod";
 import type { Prisma } from "./generated/prisma/client.js";
@@ -38,11 +44,13 @@ export const meteredUsageSchema = z
   .object({
     meters: metersSchema,
     dimensions: pricingDimensionsSchema.optional(),
+    items: usageItemsSchema.optional(),
     providerCostNanos: meterAmount.optional(),
     rawUsage: z.record(z.string(), z.unknown()).optional(),
     status: z.enum(["ok", "partial", "error"]).default("ok"),
   })
-  .strict();
+  .strict()
+  .refine((usage) => !usage.items || Object.keys(usage.meters).length === 0);
 export type MeteredUsage = z.infer<typeof meteredUsageSchema>;
 export function modelCost(
   items: {
@@ -50,10 +58,13 @@ export function modelCost(
     unitNanos: bigint;
     per: bigint;
     minBillableUnits: bigint | null;
+    billingIncrement?: bigint | null;
     tier: unknown;
   }[],
   meters: Record<string, string>,
   dimensions: PricingDimensions = {},
+  context = contextTokens(meters),
+  billableItems?: UsageItem[],
 ) {
   const itemMeters = new Set(items.map((i) => i.meter));
   const effectiveMeters = new Map<string, bigint>();
@@ -65,11 +76,6 @@ export function modelCost(
       throw new ConflictException({ code: "UNPRICED_METER" });
     effectiveMeters.set(target, (effectiveMeters.get(target) ?? 0n) + units);
   }
-  const context =
-    BigInt(meters.input_tokens ?? "0") +
-    BigInt(meters.cached_input_tokens ?? "0") +
-    BigInt(meters.cache_write_tokens ?? "0") +
-    BigInt(meters.audio_input_tokens ?? "0");
   let cost = 0n;
   for (const [meter, units] of effectiveMeters.entries()) {
     let best:
@@ -100,11 +106,7 @@ export function modelCost(
       ) {
         best = { item, attributes: attributes.length, from };
         ambiguous = false;
-      } else if (
-        attributes.length > 0 &&
-        attributes.length === best.attributes &&
-        from === best.from
-      ) {
+      } else if (attributes.length === best.attributes && from === best.from) {
         ambiguous = true;
       }
     }
@@ -112,14 +114,111 @@ export function modelCost(
       throw new ConflictException({ code: "AMBIGUOUS_PRICE_TIER" });
     if (!best) throw new ConflictException({ code: "UNPRICED_METER" });
     const { item } = best;
-    cost += ceilDivide(
-      (units < (item.minBillableUnits ?? 0n) ? item.minBillableUnits! : units) *
-        item.unitNanos,
-      item.per,
-    );
+    const minimum = item.minBillableUnits ?? 0n;
+    const increment = item.billingIncrement ?? 1n;
+    const billable =
+      ceilDivide(units < minimum ? minimum : units, increment) * increment;
+    cost += ceilDivide(billable * item.unitNanos, item.per);
+    billableItems?.push({ meter, quantity: String(billable), dimensions });
   }
   return cost;
 }
+const contextMeters = Object.entries(AI_METER_REGISTRY)
+  .filter(([, spec]) => "contextInput" in spec && spec.contextInput)
+  .map(([name]) => name);
+
+function contextTokens(meters: Record<string, string>) {
+  return contextMeters.reduce(
+    (total, meter) => total + BigInt(meters[meter] ?? "0"),
+    0n,
+  );
+}
+
+export function sumUsageItems(items: UsageItem[]): Record<string, string> {
+  const totals = new Map<string, bigint>();
+  for (const { meter, quantity } of items) {
+    const total = (totals.get(meter) ?? 0n) + BigInt(quantity);
+    if (total > 9223372036854775807n)
+      throw new ConflictException({ code: "PRICING_OVERFLOW" });
+    totals.set(meter, total);
+  }
+  return Object.fromEntries(
+    [...totals].map(([meter, total]) => [meter, String(total)]),
+  );
+}
+
+export function itemizedCost(
+  prices: Parameters<typeof modelCost>[0],
+  items: UsageItem[],
+  commonDimensions: PricingDimensions = {},
+  billableItems?: UsageItem[],
+) {
+  const groups = new Map<
+    string,
+    { dimensions: PricingDimensions; items: UsageItem[] }
+  >();
+  for (const item of items) {
+    const dimensions = { ...commonDimensions, ...item.dimensions };
+    const key = JSON.stringify(
+      Object.entries(dimensions).sort(([a], [b]) => a.localeCompare(b)),
+    );
+    const group = groups.get(key);
+    if (group) group.items.push(item);
+    else groups.set(key, { dimensions, items: [item] });
+  }
+  const context = contextTokens(sumUsageItems(items));
+  let cost = 0n;
+  for (const group of groups.values())
+    cost += modelCost(
+      prices,
+      sumUsageItems(group.items),
+      group.dimensions,
+      context,
+      billableItems,
+    );
+  return cost;
+}
+
+export function validateModelPrice(
+  model: Parameters<typeof supportsAiOperation>[0],
+  prices: Parameters<typeof modelCost>[0],
+) {
+  const selectors = new Set<string>();
+  for (const line of prices) {
+    const tier =
+      line.tier == null ? null : modelPriceTierSchema.parse(line.tier);
+    const attributes =
+      tier && "attributes" in tier
+        ? Object.entries(tier.attributes).sort()
+        : [];
+    const threshold =
+      tier && "from" in tier
+        ? tier.from
+        : tier && "fromContextTokens" in tier
+          ? tier.fromContextTokens
+          : 0;
+    const key = JSON.stringify([line.meter, threshold ?? 0, attributes]);
+    if (selectors.has(key))
+      throw new ConflictException({ code: "AMBIGUOUS_PRICE_TIER" });
+    selectors.add(key);
+  }
+  const operations = getAiProviderSpec(model.provider)?.operations;
+  if (!operations) return;
+  for (const [operation, spec] of Object.entries(operations) as Array<
+    [AiOperation, NonNullable<(typeof operations)[AiOperation]>]
+  >) {
+    if (!supportsAiOperation(model, operation)) continue;
+    const required =
+      spec.estimate ??
+      (operation === "text.generate" || operation === "text.stream"
+        ? { input_tokens: "1", output_tokens: "1" }
+        : operation === "text.translate"
+          ? { characters: "1" }
+          : undefined);
+    if (required) modelCost(prices, required);
+  }
+}
+
 export async function priceUsage(
   tx: Prisma.TransactionClient,
   productId: string,
@@ -136,6 +235,7 @@ export async function priceUsage(
     isZeroError?: boolean;
     estimate?: boolean;
     dimensions?: PricingDimensions;
+    items?: UsageItem[];
   },
 ) {
   const active = { publishedAt: { not: null }, effectiveFrom: { lte: at } };
@@ -177,9 +277,23 @@ export async function priceUsage(
     effectiveProviderCostNanos === undefined
   )
     throw new ConflictException({ code: "MISSING_PROVIDER_COST" });
+  const billableItems: UsageItem[] = [];
   const cost =
     effectiveProviderCostNanos === undefined
-      ? modelCost(price.items, meters, options?.dimensions)
+      ? options?.items
+        ? itemizedCost(
+            price.items,
+            options.items,
+            options.dimensions,
+            billableItems,
+          )
+        : modelCost(
+            price.items,
+            meters,
+            options?.dimensions,
+            undefined,
+            billableItems,
+          )
       : BigInt(effectiveProviderCostNanos);
   const tiers = tiersSchema.parse(markup.tiers);
   const tier = [...tiers]
@@ -202,6 +316,8 @@ export async function priceUsage(
     price,
     rate,
     markup,
+    billableItems:
+      effectiveProviderCostNanos === undefined ? billableItems : undefined,
     costSource:
       effectiveProviderCostNanos === undefined ? "price_table" : "provider",
   };
