@@ -2,6 +2,8 @@ import "reflect-metadata";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+import type { Server } from "node:http";
 import { NestFactory } from "@nestjs/core";
 import {
   FastifyAdapter,
@@ -22,6 +24,14 @@ const TEST_PRODUCT_KEY = formatPrefixedApiKey(
   "product",
   "TestMeteringKey123456",
 );
+
+function completionGate() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
 
 @Module({
   providers: [
@@ -253,6 +263,82 @@ test("gateway reserves, records provider usage durably and retries commit across
         where: { idempotencyKey: "provider-rejected" },
       }),
     ).toMatchObject({ status: "committed" });
+    for (const stream of [false, true]) {
+      const key = stream ? "cancelled-stream" : "cancelled-completion";
+      const abortClient = new AbortController();
+      const reserved = completionGate();
+      const clientClosed = completionGate();
+      const resumeReserve = completionGate();
+      const httpServer: Server = gateway.getHttpServer();
+      httpServer.prependOnceListener("request", (_request, response) => {
+        response.once("close", clientClosed.resolve);
+      });
+      const reserve = restarted.billing.reserveMetered.bind(restarted.billing);
+      restarted.billing.reserveMetered = async (...args) => {
+        const result = await reserve(...args);
+        reserved.resolve();
+        await resumeReserve.promise;
+        return result;
+      };
+      const upstream = nock("https://generativelanguage.googleapis.com")
+        .post(/generateContent|streamGenerateContent/)
+        .reply(500);
+      const request = fetch(
+        `${await gateway.getUrl()}/api/v1/chat/completions`,
+        {
+          method: "POST",
+          signal: abortClient.signal,
+          headers: {
+            authorization: `Bearer ${TEST_PRODUCT_KEY}`,
+            "idempotency-key": key,
+            "x-billing-account-id": account.id,
+            "x-billing-feature-id": feature.id,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            model: "google/gemini-2.5-flash",
+            messages: input.messages,
+            max_tokens: 20,
+            stream,
+          }),
+        },
+      ).then(
+        (result) => result,
+        (error: unknown) => error,
+      );
+      try {
+        await Promise.race([
+          reserved.promise,
+          request.then(() => {
+            throw new Error("Request completed before the reserve");
+          }),
+        ]);
+        abortClient.abort();
+        await clientClosed.promise;
+        expect(await request).toMatchObject({ name: "AbortError" });
+      } finally {
+        resumeReserve.resolve();
+        restarted.billing.reserveMetered = reserve;
+      }
+      let holdStatus: string | undefined;
+      for (let attempt = 0; attempt < 100; attempt++) {
+        await restarted.outbox.flush();
+        const hold = await db.creditHold.findFirst({
+          where: { idempotencyKey: key },
+        });
+        holdStatus = hold?.status;
+        if (holdStatus === "released") break;
+        await delay(20);
+      }
+      expect(holdStatus).toBe("released");
+      expect(upstream.isDone()).toBe(false);
+      nock.cleanAll();
+    }
+    expect(await wallets.balance(account.id, product.id)).toMatchObject({
+      balanceMilli: 99968n,
+      heldMilli: 0n,
+    });
+
     const late = await wallets.reserveMetered(product.id, "late", {
       accountId: account.id,
       featureId: feature.id,
@@ -269,8 +355,13 @@ test("gateway reserves, records provider usage durably and retries commit across
     ).toMatchObject({ status: "expired" });
     await wallets.close(product.id, late.hold.id, "commit", undefined, {
       meters: { input_tokens: "2", output_tokens: "2" },
-      status: "ok",
+      status: "partial",
     });
+    expect(await wallets.history(account.id, product.id)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ partialUsage: true, deltaMilli: -12n }),
+      ]),
+    );
     expect(
       await db.usageEvent.findFirst({ where: { holdId: late.hold.id } }),
     ).toMatchObject({ isLate: true, creditsChargedMilli: 12n });

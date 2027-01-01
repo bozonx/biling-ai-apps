@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException } from "@nestjs/common";
 import { BillingHttpError } from "../../packages/client/src/index.js";
 import { TtlCache } from "../../apps/gateway/src/ttl-cache.js";
+import { runMeteredOperation } from "../../apps/gateway/src/execution.js";
 import { CommitOutbox } from "../../apps/gateway/src/outbox.js";
 import {
   resolveCorsConfig,
@@ -15,6 +16,50 @@ import {
   handleDeepgramBatchHttp,
 } from "../../apps/gateway/src/stt-deepgram.js";
 import type { GatewayService } from "../../apps/gateway/src/module.js";
+
+test("releases the reserved credits if the client disconnects before dispatch", async () => {
+  const deliveries: unknown[] = [];
+  const service = {
+    outbox: {
+      async enqueue(_key: string, delivery: unknown) {
+        deliveries.push(delivery);
+      },
+      async flush() {},
+    },
+  } as unknown as GatewayService;
+  let executed = false;
+  await expect(
+    runMeteredOperation(
+      service,
+      {
+        authContext: { productId: "product" },
+        idempotencyKey: "request",
+        signal: AbortSignal.abort(),
+      } as Parameters<typeof runMeteredOperation>[1],
+      {
+        accountId: "account",
+        featureId: "feature",
+        modelId: "model",
+        provider: "openai",
+      },
+      { state: "platform", hold: { id: "hold" } } as Parameters<
+        typeof runMeteredOperation
+      >[3],
+      {
+        async execute() {
+          executed = true;
+          throw new Error("Unexpected provider request");
+        },
+      },
+      { mode: "platform", keys: {} } as Parameters<
+        typeof runMeteredOperation
+      >[5],
+    ),
+  ).rejects.toMatchObject({ response: { code: "CLIENT_DISCONNECTED" } });
+
+  expect(executed).toBe(false);
+  expect(deliveries).toEqual([{ holdId: "hold", action: "release" }]);
+});
 
 describe("TtlCache", () => {
   test("expires entries after TTL and evicts least-recently-used entry at maxSize", async () => {

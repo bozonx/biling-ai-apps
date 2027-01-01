@@ -188,6 +188,54 @@ test("normalizes DeepSeek cache hits and SSE merged usage", async () => {
   });
 });
 
+test("settles observed OpenRouter usage when the SSE connection aborts", async () => {
+  const abort = new AbortController();
+  let upstream!: ReadableStreamDefaultController<Uint8Array>;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      upstream = controller;
+      controller.enqueue(
+        new TextEncoder().encode(
+          'data: {"id":"gen-1","model":"test/model","choices":[{"index":0,"delta":{"content":"Hi"},"finish_reason":null}],"usage":{"prompt_tokens":12,"completion_tokens":4,"cost":0.000025}}\n\n',
+        ),
+      );
+    },
+  });
+  const captured: unknown[] = [];
+  const gen = streamLlm(
+    {
+      provider: "openrouter",
+      model: "test/model",
+      kind: "llm",
+      variant: "standard",
+    },
+    { messages: [{ role: "user", content: "Hi" }], abortSignal: abort.signal },
+    { openrouter: "test-key" },
+    async () =>
+      new Response(body, { headers: { "content-type": "text/event-stream" } }),
+    async (usage) => {
+      captured.push(usage);
+    },
+  );
+  const consume = async () => {
+    for await (const part of gen) {
+      if (part.type === "text-delta") {
+        abort.abort();
+        upstream.error(abort.signal.reason);
+      }
+    }
+  };
+
+  await expect(consume()).rejects.toThrow();
+  expect(captured).toEqual([
+    expect.objectContaining({
+      status: "partial",
+      providerCostNanos: "25000",
+      meters: { input_tokens: "12", output_tokens: "4" },
+    }),
+  ]);
+});
+
 test("streams OpenRouter SSE chunks and captures actual usage.cost", async () => {
   const sseBody = [
     'data: {"id":"gen-1","object":"chat.completion.chunk","created":1,"model":"test/model","choices":[{"index":0,"delta":{"role":"assistant","content":"Hel"},"finish_reason":null}]}\n\n',

@@ -130,6 +130,7 @@ function buildKit(
     hasStructuredOutput?: boolean;
     providerConfigs?: ProviderConfigsMap;
     onRejected: (status?: number) => void;
+    onUsageSnapshot?: (raw: Record<string, unknown>) => void;
     onRawUsage: (raw: Record<string, unknown>) => Promise<void>;
   },
 ) {
@@ -184,7 +185,11 @@ function buildKit(
           options.onRejected(response.status);
           return response;
         }
-        return inspectProviderResponse(response, options.onRawUsage);
+        return inspectProviderResponse(
+          response,
+          options.onRawUsage,
+          options.onUsageSnapshot,
+        );
       },
     },
   });
@@ -344,6 +349,9 @@ export async function* streamLlm(
       rejected = true;
       rejectedStatus = status;
     },
+    onUsageSnapshot: (raw) => {
+      rawUsage = raw;
+    },
     onRawUsage: async (raw) => {
       rawUsage = raw;
       capturedUsage = providerUsage(aiModel.provider, raw);
@@ -351,6 +359,7 @@ export async function* streamLlm(
     },
   });
 
+  const signal = withTimeout(request.abortSignal, STREAM_TIMEOUT_MS);
   try {
     for await (const part of kit.stream({
       policy: { taskClass: "chat", requestedModel: "selected" },
@@ -367,7 +376,7 @@ export async function* streamLlm(
       ...(request.providerOptions
         ? { providerOptions: request.providerOptions }
         : {}),
-      abortSignal: withTimeout(request.abortSignal, STREAM_TIMEOUT_MS),
+      abortSignal: signal,
     })) {
       if (part.type === "usage") {
         sdkUsage = part.usage;
@@ -378,9 +387,27 @@ export async function* streamLlm(
       }
       yield part;
     }
+    signal.throwIfAborted();
   } catch (error) {
     if (rejected && !(error instanceof ProviderRejected)) {
       throw new ProviderRejected("Provider rejected request", rejectedStatus);
+    }
+    if (!capturedUsage && capture) {
+      let partialUsage: MeteredUsagePayload | undefined;
+      try {
+        if (rawUsage) partialUsage = providerUsage(aiModel.provider, rawUsage);
+      } catch {
+        // Some providers send incomplete counters before their final usage.
+      }
+      if (
+        !partialUsage &&
+        sdkUsage &&
+        (sdkUsage.inputTokens > 0 || sdkUsage.outputTokens > 0) &&
+        getAiProviderCostMode(aiModel.provider) !== "provider_cost"
+      ) {
+        partialUsage = tokenUsageToMetered(aiModel.provider, sdkUsage);
+      }
+      if (partialUsage) await capture({ ...partialUsage, status: "partial" });
     }
     throw error;
   }

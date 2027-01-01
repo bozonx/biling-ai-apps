@@ -154,6 +154,7 @@ export function mergeRawUsage(
 export async function inspectProviderResponse(
   response: Response,
   onRawUsage: (raw: Record<string, unknown>) => Promise<void> | void,
+  onUsageSnapshot?: (raw: Record<string, unknown>) => void,
 ): Promise<Response> {
   const contentType = response.headers.get("content-type") ?? "";
   if (contentType.includes("text/event-stream") && response.body) {
@@ -168,7 +169,10 @@ export async function inspectProviderResponse(
       try {
         const parsed: unknown = JSON.parse(data);
         const found = extractRawUsageFromChunk(parsed);
-        if (found) merged = mergeRawUsage(merged, found);
+        if (found) {
+          merged = mergeRawUsage(merged, found);
+          onUsageSnapshot?.(merged);
+        }
       } catch {
         // Ignore non-JSON SSE lines
       }

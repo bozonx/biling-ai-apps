@@ -378,7 +378,11 @@ export class InternalController {
     const input = parse(
       z
         .object({
-          reason: z.enum(["provider_outcome_unknown", "delivery_delayed"]),
+          reason: z.enum([
+            "provider_outcome_unknown",
+            "client_disconnected",
+            "delivery_delayed",
+          ]),
         })
         .strict(),
       body,

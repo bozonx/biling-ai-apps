@@ -476,8 +476,27 @@ export class WalletService {
       orderBy: { walletSeq: "desc" },
       take: 50,
     });
+    const operationIds = ops
+      .filter(({ kind }) => kind === "commit")
+      .map(({ id }) => id);
+    const partialOperations = new Set(
+      operationIds.length
+        ? (
+            await this.db.usageEvent.findMany({
+              where: {
+                accountId,
+                productId,
+                status: "partial",
+                operationId: { in: operationIds },
+              },
+              select: { operationId: true },
+            })
+          ).map(({ operationId }) => operationId)
+        : [],
+    );
     return ops.map(({ ledgerEntries, ...op }) => ({
       ...op,
+      ...(partialOperations.has(op.id) ? { partialUsage: true } : {}),
       deltaMilli: ledgerEntries
         .filter((e) => e.reason !== "debt")
         .reduce((sum, e) => sum + e.amountMilli, 0n),

@@ -39,6 +39,11 @@ export interface OperationAdapter<Response> {
   lease?: Omit<HoldLease, "onError">;
 }
 
+export const clientDisconnected = {
+  status: 499,
+  code: "CLIENT_DISCONNECTED",
+};
+
 export class UpstreamFailure extends Error {
   constructor(
     readonly mapped: ProviderError,
@@ -84,6 +89,12 @@ export async function beginMeteredExecution(
     authContext: { productId, actorId },
     idempotencyKey: key,
   } = options;
+  if (options.signal?.aborted) {
+    throw new HttpException(
+      { code: clientDisconnected.code },
+      clientDisconnected.status,
+    );
+  }
   const input = { ...target, ...(actorId ? { actorId } : {}) };
   if (mode === "byok") {
     if (!input.modelId) throw new Error("BYOK requires a resolved model");
@@ -101,6 +112,12 @@ export async function beginMeteredExecution(
       state: "cached",
       response: cachedResponse(replay ? existing.response : null),
     } as const;
+  }
+  if (options.signal?.aborted) {
+    throw new HttpException(
+      { code: clientDisconnected.code },
+      clientDisconnected.status,
+    );
   }
   const { hold, model } = await service.billing
     .reserveMetered(
@@ -269,6 +286,14 @@ export async function runMeteredOperation<Response>(
       response,
     );
 
+  if (options.signal?.aborted) {
+    await record(undefined, { error: clientDisconnected });
+    throw new HttpException(
+      { code: clientDisconnected.code },
+      clientDisconnected.status,
+    );
+  }
+
   const leaseAbort = adapter.lease && hold ? new AbortController() : undefined;
   const stopLease =
     adapter.lease && hold && leaseAbort
@@ -304,11 +329,28 @@ export async function runMeteredOperation<Response>(
         ? error
         : (adapter.mapError?.(error, credentials.mode === "byok") ??
           new UpstreamFailure({ status: 503, code: "PROVIDER_FAILED" }, true));
-    if (captured) {
+    if (
+      failure.mapped.code === clientDisconnected.code &&
+      !failure.outcomeUnknown &&
+      !captured
+    ) {
+      await record(undefined, { error: failure.mapped });
+    } else if (captured) {
       await record(
         { ...captured, status: "partial" },
         { error: failure.mapped },
       );
+    } else if (hold && failure.outcomeUnknown && options.signal?.aborted) {
+      await service.outbox.enqueue(
+        key,
+        {
+          holdId: hold.id,
+          action: "report_discrepancy",
+          reason: "client_disconnected",
+        },
+        { error: clientDisconnected },
+      );
+      void service.outbox.flush().catch(() => undefined);
     } else if (hold && failure.outcomeUnknown) {
       await service.billing
         .reportDiscrepancy(

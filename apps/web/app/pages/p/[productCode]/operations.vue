@@ -94,9 +94,14 @@ const columns = computed(() => [
         :empty-description="t('operations.emptyDescription')"
       >
         <template #cell-kind="{ row }">
-          <UBadge color="neutral" variant="subtle">{{
-            operationKindLabel(row.kind)
-          }}</UBadge>
+          <div class="flex flex-wrap items-center gap-2">
+            <UBadge color="neutral" variant="subtle">{{
+              operationKindLabel(row.kind)
+            }}</UBadge>
+            <UBadge v-if="row.partialUsage" color="neutral" variant="outline">
+              {{ t("operations.partialUsage") }}
+            </UBadge>
+          </div>
         </template>
         <template #cell-deltaMilli="{ row }">
           <AppCredits :milli="row.deltaMilli" signed class="font-medium" />

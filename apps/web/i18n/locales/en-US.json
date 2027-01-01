@@ -189,6 +189,7 @@
     }
   },
   "operations": {
+    "partialUsage": "Partial usage",
     "titleForProduct": "Operations — {product}",
     "pageTitle": "Operations — {product}",
     "description": "Balance change history",

@@ -189,6 +189,7 @@
     }
   },
   "operations": {
+    "partialUsage": "Частичный расход",
     "titleForProduct": "Операции — {product}",
     "pageTitle": "Операции — {product}",
     "description": "История изменений баланса",

@@ -1,6 +1,7 @@
 import { ASYNC_PROVIDER_ADAPTERS, ProviderJobs } from "./provider-jobs.js";
 import {
   beginMeteredExecution,
+  clientDisconnected,
   executeOperation,
   requestFingerprint,
   runMeteredOperation,
@@ -552,6 +553,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     const toolChoice = toAiToolChoice(input.tool_choice);
     const providerOptions = toProviderOptions(targetModel.provider, input);
 
+    let upstreamStarted = false;
     return executeOperation(
       this,
       { authContext, idempotencyKey: key, ...headers },
@@ -587,7 +589,11 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
               abortSignal: signal,
             },
             credentials.keys,
-            fetch,
+            (input, init) => {
+              signal?.throwIfAborted();
+              upstreamStarted = true;
+              return fetch(input, init);
+            },
             captureUsage,
             credentials.configs,
           );
@@ -626,7 +632,13 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
 
           return { response: completion, usage: result.usage };
         },
-        mapError: mapLlmOperationError,
+        mapError: (error, byok) =>
+          headers.signal?.aborted
+            ? new UpstreamFailure(
+                clientDisconnected,
+                upstreamStarted && !(error instanceof ProviderRejected),
+              )
+            : mapLlmOperationError(error, byok),
       },
     );
   }
@@ -677,6 +689,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       maxOutputTokens ?? DEFAULT_CHAT_MAX_OUTPUT_TOKENS;
     const estimatedInput = estimateOpenAiInputTokens(input);
 
+    if (reply.raw.destroyed) return;
     const execution = await beginMeteredExecution(
       this,
       { authContext, idempotencyKey: key },
@@ -700,9 +713,13 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     const toolChoice = toAiToolChoice(input.tool_choice);
     const providerOptions = toProviderOptions(model.provider, input);
 
+    let clientClosed = false;
     const abortController = new AbortController();
     const onClose = () => {
-      if (!reply.raw.writableEnded) abortController.abort();
+      if (!reply.raw.writableEnded) {
+        clientClosed = true;
+        abortController.abort();
+      }
     };
     reply.raw.on("close", onClose);
     if (reply.raw.destroyed) onClose();
@@ -735,7 +752,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     const created = Math.floor(Date.now() / 1000);
     let sentRole = false;
     let toolIndex = 0;
-    let captured = false;
+    let upstreamStarted = false;
     let capturedUsage: MeteredUsagePayload | undefined;
 
     const writeChunk = (payload: unknown) => {
@@ -760,6 +777,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     };
 
     try {
+      abortController.signal.throwIfAborted();
       const stream = streamLlm(
         model,
         {
@@ -776,17 +794,13 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
           abortSignal: abortController.signal,
         },
         execCtx.keys,
-        fetch,
+        (input, init) => {
+          abortController.signal.throwIfAborted();
+          upstreamStarted = true;
+          return fetch(input, init);
+        },
         async (usage) => {
           capturedUsage = usage;
-          if (!isByok && hold) {
-            await this.outbox.enqueue(
-              key,
-              { holdId: hold.id, action: "commit", usage },
-              { streamed: true },
-            );
-          }
-          captured = true;
         },
         execCtx.configs,
       );
@@ -906,6 +920,20 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
         reply.raw.write("data: [DONE]\n\n");
       }
     } catch (error) {
+      const failure = clientClosed
+        ? clientDisconnected
+        : { code: "PROVIDER_FAILED" };
+      if (clientClosed && !upstreamStarted) {
+        await settleMeteredExecution(
+          this,
+          { authContext, idempotencyKey: key },
+          { accountId, featureId, modelId },
+          hold?.id,
+          undefined,
+          { error: failure },
+        );
+        return;
+      }
       if (isByok) {
         await this.recordByokUsageDurable(authContext, key, {
           accountId,
@@ -917,6 +945,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
             : {}),
           status: capturedUsage ? "partial" : "error",
         });
+        if (clientClosed) return;
         const mapped = mapByokProviderError(error);
         if (!streamStarted) {
           throw new HttpException({ code: mapped.code }, mapped.status);
@@ -936,9 +965,9 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
               action: "commit",
               usage: { ...capturedUsage, status: "partial" },
             },
-            { error: { code: "PROVIDER_FAILED" } },
+            { error: failure },
           );
-        } else if (!captured && error instanceof ProviderRejected) {
+        } else if (error instanceof ProviderRejected) {
           await this.outbox.enqueue(
             key,
             {
@@ -952,13 +981,24 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
                   : {}),
               },
             },
-            { error: { code: "PROVIDER_FAILED" } },
+            { error: failure },
           );
-        } else if (!captured) {
+        } else if (clientClosed) {
+          await this.outbox.enqueue(
+            key,
+            {
+              holdId: hold.id,
+              action: "report_discrepancy",
+              reason: "client_disconnected",
+            },
+            { error: failure },
+          );
+        } else {
           await this.billing
             .reportDiscrepancy(productId, hold.id, "provider_outcome_unknown")
             .catch(() => undefined);
         }
+        if (clientClosed) return;
         if (!streamStarted) {
           if (error instanceof ProviderRejected) {
             const status =

@@ -45,6 +45,7 @@ export const operationSchema = z.object({
   kind: z.string(),
   walletSeq: unsignedInteger,
   deltaMilli: signedInteger.optional(),
+  partialUsage: z.boolean().optional(),
   balanceAfterMilli: unsignedInteger,
   debtAfterMilli: unsignedInteger,
   createdAt: z.iso.datetime(),

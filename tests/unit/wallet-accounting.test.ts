@@ -56,11 +56,19 @@ describe("WalletService accounting fixes", () => {
       creditOperation: {
         findMany: async () => ops,
       },
+      usageEvent: {
+        findMany: async () => [{ operationId: "op-debt-commit" }],
+      },
     } as unknown as Database;
 
     const service = new WalletService(db);
     const result = await service.history(ACCOUNT_ID, PRODUCT_ID);
     expect(result.map((r) => r.deltaMilli)).toEqual([300n, -40n, 0n]);
+    expect(result.map((r) => r.partialUsage)).toEqual([
+      undefined,
+      true,
+      undefined,
+    ]);
   });
 
   test("dailyUsage() counts consumption and debt-incurred usage while excluding expiry and repayment", async () => {

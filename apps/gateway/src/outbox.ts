@@ -12,6 +12,11 @@ export type Delivery =
       usage?: Parameters<InternalBillingClient["commitMetered"]>[2];
     }
   | {
+      action: "report_discrepancy";
+      holdId: string;
+      reason: "client_disconnected";
+    }
+  | {
       action: "byok_usage";
       idempotencyKey: string;
       payload: Parameters<InternalBillingClient["recordByokUsage"]>[1];
@@ -189,6 +194,12 @@ export class CommitOutbox {
             row.product_id,
             row.payload.payload,
             row.payload.idempotencyKey,
+          );
+        else if (row.payload.action === "report_discrepancy")
+          await this.billing.reportDiscrepancy(
+            row.product_id,
+            row.payload.holdId,
+            row.payload.reason,
           );
         else if (row.payload.action === "release")
           await this.billing.releaseHold(row.product_id, row.payload.holdId);
