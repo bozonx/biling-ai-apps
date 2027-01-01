@@ -171,7 +171,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
         .catch(rethrowBillingError);
       const allowed = entitlements["byok.allowed"] === true;
       if (!allowed) {
-        if (effectiveMode === "byok" || trimmedTransient) {
+        if (effectiveMode === "byok") {
           throw new ForbiddenException({ code: "BYOK_NOT_ALLOWED" });
         }
       } else {

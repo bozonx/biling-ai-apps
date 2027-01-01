@@ -411,6 +411,7 @@ export function buildModelPriceItems(input: {
   charactersUsdPer1M?: number;
   customMeter?: string;
   customUsdPerUnit?: number;
+  customPer?: number;
 }): ModelPriceItem[] {
   const items: ModelPriceItem[] = [];
 
@@ -532,10 +533,16 @@ export function buildModelPriceItems(input: {
     input.customUsdPerUnit >= 0
   ) {
     const nanos = Math.round(input.customUsdPerUnit * 1e9);
+    const per =
+      typeof input.customPer === "number" &&
+      Number.isFinite(input.customPer) &&
+      input.customPer > 0
+        ? Math.floor(input.customPer)
+        : 1;
     items.push({
       meter: input.customMeter,
       unitNanos: String(nanos),
-      per: "1",
+      per: String(per),
     });
   }
 

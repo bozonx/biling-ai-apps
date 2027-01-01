@@ -460,7 +460,9 @@ const braveAdapter: WebProviderAdapter = {
     });
     if (req.country) params.set("country", req.country.toLowerCase());
     if (req.language) params.set("search_lang", req.language);
-    if (req.page && req.page > 1) params.set("offset", String(req.page - 1));
+    if (req.page && req.page > 1) {
+      params.set("offset", String(Math.min(req.page - 1, 9)));
+    }
     return {
       url: `${endpoint}?${params.toString()}`,
       method: "GET",

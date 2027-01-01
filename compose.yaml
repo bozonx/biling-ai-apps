@@ -93,6 +93,10 @@ services:
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       DEEPL_API_KEY: ${DEEPL_API_KEY:-}
       GOOGLE_TRANSLATE_API_KEY: ${GOOGLE_TRANSLATE_API_KEY:-}
+      JINA_API_KEY: ${JINA_API_KEY:-}
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
+      BRAVE_API_KEY: ${BRAVE_API_KEY:-}
+      SERPER_API_KEY: ${SERPER_API_KEY:-}
       GATEWAY_CORS_ORIGIN: ${GATEWAY_CORS_ORIGIN:-}
     depends_on:
       api: { condition: service_healthy }

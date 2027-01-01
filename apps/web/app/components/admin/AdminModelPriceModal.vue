@@ -95,6 +95,7 @@ const charactersCostPer1M = ref<number | undefined>(undefined);
 // Custom Meter Fields
 const customMeter = ref("");
 const customCostPerUnit = ref<number | undefined>(undefined);
+const customPer = ref<number>(1);
 
 watch(
   () => [isOpen.value, props.editVersion] as const,
@@ -162,8 +163,9 @@ watch(
           customMeter.value = customItem.meter;
           const nanos = Number(customItem.unitNanos);
           const per = Number(customItem.per) || 1;
+          customPer.value = per > 0 ? per : 1;
           if (!Number.isNaN(nanos) && nanos >= 0) {
-            customCostPerUnit.value = +(nanos / 1e9 / per).toFixed(6);
+            customCostPerUnit.value = +(nanos / 1e9).toFixed(6);
           }
         }
         return;
@@ -190,9 +192,11 @@ watch(
       } else if (props.modelKind === "search") {
         if (props.modelProvider === "jina") {
           customMeter.value = "tokens";
-          customCostPerUnit.value = 0.00002;
+          customPer.value = 1_000_000;
+          customCostPerUnit.value = 0.02;
         } else {
           customMeter.value = "requests";
+          customPer.value = 1;
           customCostPerUnit.value =
             props.modelProvider === "serper"
               ? 0.001
@@ -226,6 +230,7 @@ async function onSubmit() {
       charactersUsdPer1M: charactersCostPer1M.value,
       customMeter: customMeter.value || undefined,
       customUsdPerUnit: customCostPerUnit.value,
+      customPer: customPer.value,
     });
     const items = [...builtItems, ...preservedTieredItems.value];
 
@@ -540,7 +545,11 @@ async function onSubmit() {
 
       <!-- Custom unit pricing -->
       <div
-        v-if="modelKind === 'image' || modelKind === 'video'"
+        v-if="
+          modelKind === 'image' ||
+          modelKind === 'video' ||
+          modelKind === 'search'
+        "
         class="space-y-3 rounded-lg border border-default p-3 bg-muted/10"
       >
         <div class="font-medium text-xs text-muted">
