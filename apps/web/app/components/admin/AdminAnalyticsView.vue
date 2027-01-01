@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { formatUsdFromNanos } from "~/utils/credits";
+import { calcMarginPercent } from "~/utils/markup-helpers";
 const props = defineProps<{
   productId?: string;
   title?: string;
@@ -15,11 +17,120 @@ const products = computed(
     (admin.catalog.products as Array<Record<string, any>> | undefined) ?? [],
 );
 
+const marginPeriods = computed(() => [
+  { days: 7, label: t("admin.productDetail.aiEconomy.periods.7d") },
+  { days: 30, label: t("admin.productDetail.aiEconomy.periods.30d") },
+  { days: 90, label: t("admin.productDetail.aiEconomy.periods.90d") },
+  { days: 0, label: t("admin.productDetail.aiEconomy.periods.all") },
+]);
+const marginDays = ref(0);
+const periodMargins = ref<Array<Record<string, unknown>>>([]);
+const marginLoading = ref(false);
+const marginError = ref(false);
+
+watch(
+  [() => props.productId, marginDays],
+  async ([productId, days], _, onCleanup) => {
+    periodMargins.value = [];
+    marginLoading.value = false;
+    marginError.value = false;
+    if (!productId || !days) return;
+
+    let current = true;
+    onCleanup(() => {
+      current = false;
+    });
+    marginLoading.value = true;
+    try {
+      const from = new Date(Date.now() - days * 86_400_000).toISOString();
+      const rows = await admin.fetchMargin({ productId, from });
+      if (current) periodMargins.value = rows;
+    } catch {
+      if (current) marginError.value = true;
+    } finally {
+      if (current) marginLoading.value = false;
+    }
+  },
+);
+
 const filteredMargins = computed(() => {
-  const list =
-    (admin.catalog.margin as Array<Record<string, any>> | undefined) ?? [];
+  const list = (admin.catalog.margin ?? []) as Array<Record<string, unknown>>;
   if (!props.productId) return list;
-  return list.filter((m) => m.productId === props.productId);
+  return marginDays.value
+    ? periodMargins.value
+    : list.filter((m) => m.productId === props.productId);
+});
+
+interface ModelMargin {
+  modelId: string | null;
+  provider: string;
+  model: string;
+  requests: number;
+  creditsChargedMilli: bigint;
+  valueNanos: bigint;
+  costNanos: bigint;
+  marginNanos: bigint;
+}
+
+const modelsById = computed(() => {
+  const models = (admin.catalog.aiModels ?? []) as Array<{
+    id: string;
+    model: string;
+    provider: string;
+    variant: string;
+  }>;
+  return new Map(models.map((model) => [model.id, model]));
+});
+
+const modelMargins = computed(() => {
+  if (!isScoped.value) return [];
+  const byModel = new Map<string, ModelMargin>();
+  for (const row of filteredMargins.value) {
+    const modelId = typeof row.modelId === "string" ? row.modelId : null;
+    const catalogModel = modelId ? modelsById.value.get(modelId) : undefined;
+    const provider = String(catalogModel?.provider ?? row.provider ?? "");
+    const model = String(catalogModel?.model ?? row.model ?? "");
+    const key = modelId ?? JSON.stringify([provider, model]);
+    const entry = byModel.get(key) ?? {
+      modelId,
+      provider,
+      model,
+      requests: 0,
+      creditsChargedMilli: 0n,
+      valueNanos: 0n,
+      costNanos: 0n,
+      marginNanos: 0n,
+    };
+    entry.requests += Number(row.requests ?? 0);
+    entry.creditsChargedMilli += BigInt(String(row.creditsChargedMilli ?? "0"));
+    entry.valueNanos += BigInt(String(row.valueNanos ?? "0"));
+    entry.costNanos += BigInt(String(row.costNanos ?? "0"));
+    entry.marginNanos += BigInt(String(row.marginNanos ?? "0"));
+    byModel.set(key, entry);
+  }
+  return [...byModel.values()].map((row) => {
+    const percent = calcMarginPercent(
+      Number(row.valueNanos),
+      Number(row.marginNanos),
+    );
+    return {
+      ...row,
+      variant: row.modelId
+        ? modelsById.value.get(row.modelId)?.variant
+        : undefined,
+      creditsChargedMilli: row.creditsChargedMilli.toString(),
+      valueNanos: row.valueNanos.toString(),
+      costNanos: row.costNanos.toString(),
+      marginNanos: row.marginNanos.toString(),
+      marginRate:
+        percent === null
+          ? null
+          : new Intl.NumberFormat(locale.value, {
+              style: "percent",
+              maximumFractionDigits: 1,
+            }).format(percent / 100),
+    };
+  });
 });
 
 const usageRows = ref<Array<Record<string, any>>>([]);
@@ -206,10 +317,85 @@ function formatUsdNanos(nanos: number): string {
       />
     </div>
 
+    <div v-if="isScoped" id="model-margins" class="scroll-mt-20 space-y-2">
+      <UAlert
+        v-if="marginError"
+        color="error"
+        :title="t('admin.productDetail.aiEconomy.marginLoadError')"
+      />
+      <AdminDataTable
+        section="margin"
+        :title="t('admin.productDetail.aiEconomy.modelMargins')"
+        :rows="modelMargins"
+        :columns="[
+          'model',
+          'provider',
+          'requests',
+          'creditsChargedMilli',
+          'valueNanos',
+          'costNanos',
+          'marginNanos',
+        ]"
+        :can-create="false"
+        :can-edit="false"
+        :can-delete="false"
+        :aria-busy="marginLoading"
+      >
+        <template #actions>
+          <div class="flex flex-wrap items-center gap-1">
+            <UButton
+              v-for="period in marginPeriods"
+              :key="period.days"
+              size="xs"
+              :color="marginDays === period.days ? 'primary' : 'neutral'"
+              :variant="marginDays === period.days ? 'soft' : 'ghost'"
+              :aria-pressed="marginDays === period.days"
+              @click="marginDays = period.days"
+            >
+              {{ period.label }}
+            </UButton>
+            <UIcon
+              v-if="marginLoading"
+              name="i-lucide-loader-2"
+              class="size-4 animate-spin text-muted"
+            />
+          </div>
+        </template>
+        <template #cell-model="{ row }">
+          <NuxtLink
+            v-if="row.modelId && modelsById.has(String(row.modelId))"
+            :to="`/admin/models/${row.modelId}`"
+            class="font-medium text-primary hover:underline"
+          >
+            {{ row.model }}
+          </NuxtLink>
+          <span v-else>{{ row.model || "—" }}</span>
+          <div v-if="row.variant" class="text-xs text-muted">
+            {{ row.variant }}
+          </div>
+        </template>
+        <template #cell-marginNanos="{ row }">
+          <div
+            :class="
+              Number(row.marginNanos) < 0
+                ? 'text-error'
+                : Number(row.marginNanos) > 0
+                  ? 'text-success'
+                  : 'text-muted'
+            "
+          >
+            {{ formatUsdFromNanos(String(row.marginNanos), locale) }}
+          </div>
+          <div v-if="row.marginRate !== null" class="text-xs text-muted">
+            {{ row.marginRate }}
+          </div>
+        </template>
+      </AdminDataTable>
+    </div>
     <AdminDataTable
+      v-else
       section="margin"
       :rows="filteredMargins"
-      :hide-columns="isScoped ? ['productId'] : undefined"
       :can-create="false"
       :can-edit="false"
       :can-delete="false"

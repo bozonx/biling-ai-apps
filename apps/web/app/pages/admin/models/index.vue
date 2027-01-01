@@ -3,7 +3,7 @@ import {
   getModelPriceSummary,
   getAssignedProductsForModel,
 } from "~/utils/model-helpers";
-import { AI_MODEL_KINDS, isGatewayModelExecutable } from "@billing/contracts";
+import { AI_MODEL_KINDS } from "@billing/contracts";
 
 definePageMeta({ layout: "admin" });
 
@@ -92,14 +92,6 @@ const modelPriceSummaries = computed(
       ]),
     ),
 );
-
-function isModelGatewayExecutable(m: Record<string, any>): boolean {
-  return isGatewayModelExecutable({
-    provider: String(m.provider ?? ""),
-    kind: String(m.kind ?? ""),
-    variant: String(m.variant ?? ""),
-  });
-}
 </script>
 
 <template>
@@ -240,15 +232,6 @@ function isModelGatewayExecutable(m: Record<string, any>): boolean {
                 <div class="flex flex-wrap items-center gap-1.5">
                   <UBadge color="primary" variant="subtle" size="xs">
                     {{ aiModel.kind }}
-                  </UBadge>
-                  <UBadge
-                    v-if="isModelGatewayExecutable(aiModel)"
-                    color="info"
-                    variant="outline"
-                    size="xs"
-                    class="text-[10px]"
-                  >
-                    {{ t("admin.routes.gatewayShort") }}
                   </UBadge>
                 </div>
               </td>

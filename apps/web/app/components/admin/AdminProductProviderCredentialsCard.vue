@@ -285,9 +285,6 @@ async function confirmDelete() {
                 class="rounded bg-muted/50 px-1.5 py-0.5 text-xs text-muted"
                 >{{ row.keyHint }}</code
               >
-              <UBadge class="ms-2" color="neutral" variant="outline" size="xs">
-                v{{ row.keyVersion }}
-              </UBadge>
             </td>
             <td class="px-4 py-3">
               <UBadge

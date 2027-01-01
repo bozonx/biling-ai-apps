@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import {
-  getAiProviderCostMode,
-  isGatewayModelExecutable,
-} from "@billing/contracts";
+import { getAiProviderCostMode } from "@billing/contracts";
+import type { DropdownMenuItem } from "@nuxt/ui";
 import {
   parseModelPriceItems,
   getAssignedProductsForModel,
@@ -27,16 +25,6 @@ const aiModel = computed(() => {
   const list = admin.catalog.aiModels as Array<Record<string, any>> | undefined;
   return list?.find((m) => m.id === modelId.value) ?? null;
 });
-
-const isGatewayExecutable = computed(() =>
-  aiModel.value
-    ? isGatewayModelExecutable({
-        provider: String(aiModel.value.provider ?? ""),
-        kind: String(aiModel.value.kind ?? ""),
-        variant: String(aiModel.value.variant ?? ""),
-      })
-    : false,
-);
 
 const isProviderCostMode = computed(() =>
   aiModel.value
@@ -287,6 +275,63 @@ async function confirmDeletePriceVersion() {
   }
 }
 
+const isStatusConfirmOpen = ref(false);
+const isUpdatingStatus = ref(false);
+const nextStatus = computed<"active" | "disabled">(() =>
+  aiModel.value?.status === "disabled" ? "active" : "disabled",
+);
+const canDeleteModel = computed(
+  () =>
+    modelPriceVersions.value.length === 0 &&
+    assignedProducts.value.length === 0,
+);
+const modelActions = computed<DropdownMenuItem[]>(() => [
+  {
+    label:
+      nextStatus.value === "disabled"
+        ? t("admin.routes.deactivateModel")
+        : t("admin.routes.activateModel"),
+    icon:
+      nextStatus.value === "disabled"
+        ? "i-lucide-pause-circle"
+        : "i-lucide-play-circle",
+    onSelect: () => {
+      isStatusConfirmOpen.value = true;
+    },
+  },
+  { type: "separator" },
+  {
+    label: t("common.delete"),
+    icon: "i-lucide-trash-2",
+    color: "error",
+    disabled: !canDeleteModel.value,
+    description: canDeleteModel.value
+      ? undefined
+      : t("admin.routes.deleteModelDisabledHint"),
+    onSelect: () => {
+      isDeleteModelConfirmOpen.value = true;
+    },
+  },
+]);
+
+async function confirmToggleStatus() {
+  if (!aiModel.value?.id) return;
+  isUpdatingStatus.value = true;
+  try {
+    const ok = await admin.updateEntity(
+      "aiModel",
+      aiModel.value.id,
+      ["status"],
+      {
+        status: nextStatus.value,
+      },
+    );
+    if (ok) isStatusConfirmOpen.value = false;
+  } finally {
+    isUpdatingStatus.value = false;
+  }
+}
+
 async function confirmDeleteModel() {
   if (!aiModel.value?.id) return;
   isDeletingModel.value = true;
@@ -497,19 +542,6 @@ async function confirmDeleteModel() {
             <!-- Quick model status summary -->
             <div class="flex flex-wrap items-center gap-2 pt-1">
               <UBadge
-                :color="isGatewayExecutable ? 'info' : 'neutral'"
-                variant="subtle"
-                size="sm"
-                :icon="isGatewayExecutable ? 'i-lucide-zap' : 'i-lucide-server'"
-              >
-                {{
-                  isGatewayExecutable
-                    ? t("admin.routes.gatewayExecutable")
-                    : t("admin.routes.s2sOnly")
-                }}
-              </UBadge>
-
-              <UBadge
                 v-if="isProviderCostMode"
                 color="info"
                 variant="outline"
@@ -555,25 +587,15 @@ async function confirmDeleteModel() {
             >
               {{ t("common.edit") }}
             </UButton>
-            <UTooltip
-              :text="
-                modelPriceVersions.length > 0 || assignedProducts.length > 0
-                  ? t('admin.routes.deleteModelDisabledHint')
-                  : t('common.delete')
-              "
-            >
+            <UDropdownMenu :items="modelActions" :content="{ align: 'end' }">
               <UButton
-                color="error"
+                color="neutral"
                 variant="ghost"
                 size="sm"
-                icon="i-lucide-trash-2"
-                :disabled="
-                  modelPriceVersions.length > 0 || assignedProducts.length > 0
-                "
-                :aria-label="t('common.delete')"
-                @click="isDeleteModelConfirmOpen = true"
+                icon="i-lucide-ellipsis-vertical"
+                :aria-label="t('admin.moreActions')"
               />
-            </UTooltip>
+            </UDropdownMenu>
           </div>
         </div>
       </UCard>
@@ -1245,6 +1267,32 @@ async function confirmDeleteModel() {
         :edit-product="editingProduct"
         @success="admin.load()"
         @delete="editingProduct && openRemoveProductConfirm(editingProduct)"
+      />
+
+      <AppConfirmModal
+        v-model:open="isStatusConfirmOpen"
+        :title="
+          nextStatus === 'disabled'
+            ? t('admin.routes.deactivateModel')
+            : t('admin.routes.activateModel')
+        "
+        :description="
+          nextStatus === 'disabled'
+            ? t('admin.routes.deactivateModelConfirm', {
+                model: `${aiModel.provider}/${aiModel.model}`,
+              })
+            : t('admin.routes.activateModelConfirm', {
+                model: `${aiModel.provider}/${aiModel.model}`,
+              })
+        "
+        :confirm-text="
+          nextStatus === 'disabled'
+            ? t('admin.routes.deactivateModel')
+            : t('admin.routes.activateModel')
+        "
+        :color="nextStatus === 'disabled' ? 'warning' : 'success'"
+        :loading="isUpdatingStatus"
+        @confirm="confirmToggleStatus"
       />
 
       <!-- Delete AI Model Confirmation -->

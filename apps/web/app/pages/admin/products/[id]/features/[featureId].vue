@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { DropdownMenuItem } from "@nuxt/ui";
 definePageMeta({ layout: "admin" });
 
 const { t } = useI18n();
@@ -137,6 +138,31 @@ async function confirmToggleStatus() {
 const isDeleteConfirmOpen = ref(false);
 const isDeleting = ref(false);
 
+const featureActions = computed<DropdownMenuItem[]>(() => [
+  {
+    label:
+      nextStatus.value === "disabled"
+        ? t("admin.featureDetail.deactivate")
+        : t("admin.featureDetail.activate"),
+    icon:
+      nextStatus.value === "disabled"
+        ? "i-lucide-pause-circle"
+        : "i-lucide-play-circle",
+    onSelect: () => {
+      isStatusConfirmOpen.value = true;
+    },
+  },
+  { type: "separator" },
+  {
+    label: t("common.delete"),
+    icon: "i-lucide-trash-2",
+    color: "error",
+    onSelect: () => {
+      isDeleteConfirmOpen.value = true;
+    },
+  },
+]);
+
 async function confirmDelete() {
   if (!feature.value?.id) return;
   isDeleting.value = true;
@@ -242,32 +268,15 @@ async function confirmDelete() {
             >
               {{ t("common.edit") }}
             </UButton>
-            <UButton
-              :color="feature.status === 'active' ? 'warning' : 'success'"
-              variant="soft"
-              size="sm"
-              :icon="
-                feature.status === 'active'
-                  ? 'i-lucide-pause-circle'
-                  : 'i-lucide-play-circle'
-              "
-              @click="isStatusConfirmOpen = true"
-            >
-              {{
-                feature.status === "active"
-                  ? t("admin.featureDetail.deactivate")
-                  : t("admin.featureDetail.activate")
-              }}
-            </UButton>
-            <UButton
-              color="error"
-              variant="soft"
-              size="sm"
-              icon="i-lucide-trash-2"
-              @click="isDeleteConfirmOpen = true"
-            >
-              {{ t("common.delete") }}
-            </UButton>
+            <UDropdownMenu :items="featureActions" :content="{ align: 'end' }">
+              <UButton
+                color="neutral"
+                variant="ghost"
+                size="sm"
+                icon="i-lucide-ellipsis-vertical"
+                :aria-label="t('admin.moreActions')"
+              />
+            </UDropdownMenu>
           </div>
         </div>
       </UCard>
@@ -407,8 +416,8 @@ async function confirmDelete() {
         :description="
           t('admin.featureDetail.deleteConfirm', { key: feature.key })
         "
-        :confirm-label="t('common.delete')"
-        confirm-color="error"
+        :confirm-text="t('common.delete')"
+        color="error"
         :loading="isDeleting"
         @confirm="confirmDelete"
       />

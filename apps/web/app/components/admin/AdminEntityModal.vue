@@ -9,6 +9,11 @@ import {
   type SelectOption,
 } from "~/utils/admin-field-config";
 
+import {
+  creditsToMilliString,
+  milliToCreditsInput,
+} from "~/utils/markup-helpers";
+
 const props = withDefaults(
   defineProps<{
     action: string;
@@ -97,6 +102,10 @@ function initValues() {
     const config = getFieldConfig(props.action, field);
 
     const existing = props.initialData?.[field];
+    if (field === "creditsMilli") {
+      values[field] = milliToCreditsInput(existing ?? "1");
+      continue;
+    }
     if (existing !== undefined && existing !== null) {
       if (config.control === "json") {
         values[field] =
@@ -518,6 +527,14 @@ async function onSubmit() {
       return;
     }
   }
+  if (fields.value.includes("creditsMilli")) {
+    const creditsMilli = creditsToMilliString(submitValues.creditsMilli);
+    if (!creditsMilli || creditsMilli === "0") {
+      formError.value = t("admin.modal.creditsInvalid");
+      return;
+    }
+    submitValues.creditsMilli = creditsMilli;
+  }
   for (const field of fields.value) {
     const config = getFieldConfig(props.action, field);
     if (
@@ -754,6 +771,15 @@ function handleClose() {
             <USwitch
               v-model="values[field]"
               :disabled="isFieldDisabled(field)"
+            />
+          </template>
+
+          <template v-else-if="field === 'creditsMilli'">
+            <UInput
+              v-model="values[field]"
+              inputmode="decimal"
+              class="w-full"
+              required
             />
           </template>
 

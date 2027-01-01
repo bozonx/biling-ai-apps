@@ -38,15 +38,6 @@ function formatDuration(secondsRaw: unknown): string {
   return `${formattedSec} ${t("admin.productDetail.duration.sec")}`;
 }
 
-function hasJsonContent(value: unknown): boolean {
-  return (
-    Boolean(value) &&
-    typeof value === "object" &&
-    !Array.isArray(value) &&
-    Object.keys(value as Record<string, unknown>).length > 0
-  );
-}
-
 interface ProductDisplayConfig {
   iconUrl?: string;
   title?: { ru?: string; "en-US"?: string };
@@ -171,7 +162,6 @@ const parsedProductSettings = computed<{
   defaultPlanId: string | null;
   debtPolicy: DebtPolicy;
   welcomeGrant: ParsedWelcomeGrant | null;
-  extraSettings: Record<string, unknown>;
 }>(() => {
   const raw = product.value?.settings;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
@@ -179,7 +169,6 @@ const parsedProductSettings = computed<{
       defaultPlanId: null,
       debtPolicy: "carry_over",
       welcomeGrant: null,
-      extraSettings: {},
     };
   }
   const obj = raw as Record<string, unknown>;
@@ -219,14 +208,7 @@ const parsedProductSettings = computed<{
     }
   }
 
-  const extraSettings: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(obj)) {
-    if (k === "defaultPlanId" || k === "welcomeGrant" || k === "debtPolicy")
-      continue;
-    extraSettings[k] = v;
-  }
-
-  return { defaultPlanId, debtPolicy, welcomeGrant, extraSettings };
+  return { defaultPlanId, debtPolicy, welcomeGrant };
 });
 
 const debtPolicyOptionItems = computed(() => [
@@ -268,8 +250,6 @@ const editDebtPolicy = ref<DebtPolicy>("carry_over");
 const editWelcomeGrantEnabled = ref(false);
 const editWelcomeGrantCredits = ref("100");
 const editWelcomeGrantValidityDays = ref<number | string>("");
-const editExtraSettingsJson = ref("{}");
-const showExtraSettingsEditor = ref(false);
 const isSavingSettings = ref(false);
 const settingsError = ref("");
 
@@ -291,11 +271,6 @@ function openEditSettingsModal() {
     editWelcomeGrantCredits.value = "100";
     editWelcomeGrantValidityDays.value = "";
   }
-  const hasExtra = hasJsonContent(parsed.extraSettings);
-  editExtraSettingsJson.value = hasExtra
-    ? JSON.stringify(parsed.extraSettings, null, 2)
-    : "{}";
-  showExtraSettingsEditor.value = hasExtra;
   settingsError.value = "";
   isEditSettingsModalOpen.value = true;
 }
@@ -304,24 +279,10 @@ async function submitEditSettings() {
   if (!product.value?.id) return;
   settingsError.value = "";
 
-  let nextSettings: Record<string, unknown> = {};
-  try {
-    const trimmed = editExtraSettingsJson.value.trim();
-    if (trimmed) {
-      const parsed = JSON.parse(trimmed);
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        settingsError.value = t("admin.invalidJson");
-        return;
-      }
-      nextSettings = { ...(parsed as Record<string, unknown>) };
-      delete nextSettings.defaultPlanId;
-      delete nextSettings.debtPolicy;
-      delete nextSettings.welcomeGrant;
-    }
-  } catch {
-    settingsError.value = t("admin.invalidJson");
-    return;
-  }
+  const nextSettings = { ...product.value.settings };
+  delete nextSettings.defaultPlanId;
+  delete nextSettings.debtPolicy;
+  delete nextSettings.welcomeGrant;
 
   if (editDefaultPlanId.value && editDefaultPlanId.value !== NO_DEFAULT_PLAN) {
     nextSettings.defaultPlanId = editDefaultPlanId.value;
@@ -676,21 +637,6 @@ async function submitEditDisplay() {
             {{ t("admin.productDetail.display.notSet") }}
           </span>
         </AppSettingRow>
-        <template v-if="hasJsonContent(parsedProductSettings.extraSettings)">
-          <USeparator />
-          <AppSettingRow
-            :title="t('admin.productDetail.customSettings')"
-            align="start"
-          >
-            <div class="max-w-xl w-full">
-              <pre
-                class="rounded-lg bg-muted/40 p-3 text-xs font-mono overflow-x-auto text-default"
-                >{{
-                  JSON.stringify(parsedProductSettings.extraSettings, null, 2)
-                }}</pre>
-            </div>
-          </AppSettingRow>
-        </template>
       </AppSection>
 
       <AdminDataTable
@@ -887,28 +833,6 @@ async function submitEditDisplay() {
                   />
                 </UFormField>
               </div>
-            </div>
-            <USeparator />
-            <div class="space-y-2">
-              <UButton
-                color="neutral"
-                variant="ghost"
-                size="xs"
-                :icon="
-                  showExtraSettingsEditor
-                    ? 'i-lucide-chevron-down'
-                    : 'i-lucide-chevron-right'
-                "
-                @click="showExtraSettingsEditor = !showExtraSettingsEditor"
-              >
-                {{ t("admin.productDetail.customSettingsToggle") }}
-              </UButton>
-              <UFormField v-if="showExtraSettingsEditor">
-                <AppJsonTextarea
-                  v-model="editExtraSettingsJson"
-                  :template="{}"
-                />
-              </UFormField>
             </div>
           </form>
         </template>

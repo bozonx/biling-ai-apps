@@ -400,8 +400,8 @@ export const useAdminStore = defineStore("admin", () => {
       pending.fingerprint = "";
       await load();
       return true;
-    } catch {
-      error.value = localeKey("admin.failed");
+    } catch (e) {
+      error.value = errorMessageKey(e);
       return false;
     } finally {
       busy.value = false;

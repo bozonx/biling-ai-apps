@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { DropdownMenuItem } from "@nuxt/ui";
 const props = defineProps<{
   planId: string;
   mode: "product" | "bundle";
@@ -378,6 +379,16 @@ function formatLimitRulesForProduct(limits: unknown, code: string): string[] {
 
 const isEditModalOpen = ref(false);
 const isDeleteConfirmOpen = ref(false);
+const planActions = computed<DropdownMenuItem[]>(() => [
+  {
+    label: t("common.delete"),
+    icon: "i-lucide-trash-2",
+    color: "error",
+    onSelect: () => {
+      isDeleteConfirmOpen.value = true;
+    },
+  },
+]);
 const isDeleting = ref(false);
 const isHistoryExpanded = ref(false);
 const isVersionModalOpen = ref(false);
@@ -1084,15 +1095,15 @@ async function confirmDelete() {
             >
               {{ t("common.edit") }}
             </UButton>
-            <UButton
-              color="error"
-              variant="soft"
-              size="sm"
-              icon="i-lucide-trash-2"
-              @click="isDeleteConfirmOpen = true"
-            >
-              {{ t("common.delete") }}
-            </UButton>
+            <UDropdownMenu :items="planActions" :content="{ align: 'end' }">
+              <UButton
+                color="neutral"
+                variant="ghost"
+                size="sm"
+                icon="i-lucide-ellipsis-vertical"
+                :aria-label="t('admin.moreActions')"
+              />
+            </UDropdownMenu>
           </div>
         </div>
 
@@ -2541,6 +2552,28 @@ async function confirmDelete() {
             : undefined
         "
       />
+
+      <UCard class="ring-error/40">
+        <template #header>
+          <h2 class="font-semibold text-error">
+            {{ t("admin.planDetail.dangerZone") }}
+          </h2>
+        </template>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <p class="text-sm text-muted">
+            {{ t("admin.planDetail.deleteHint") }}
+          </p>
+          <UButton
+            color="error"
+            variant="soft"
+            size="sm"
+            icon="i-lucide-trash-2"
+            @click="isDeleteConfirmOpen = true"
+          >
+            {{ t("common.delete") }}
+          </UButton>
+        </div>
+      </UCard>
 
       <!-- Delete Confirmation Modal -->
       <AppConfirmModal

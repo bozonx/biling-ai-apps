@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup lang="ts" generic="Row = unknown">
 import {
   adminSectionColumns,
   adminEditFieldDefinitions,
@@ -12,7 +12,7 @@ import { getAdminPlanPath } from "~/utils/admin-navigation";
 const props = withDefaults(
   defineProps<{
     section: string;
-    rows?: unknown[];
+    rows?: Row[];
     columns?: string[];
     hideColumns?: string[];
     title?: string;
@@ -94,7 +94,7 @@ function formatEnum(value: unknown): string {
 
 const effectiveRows = computed(() => {
   if (props.rows !== undefined) return props.rows;
-  return admin.catalog[props.section] ?? [];
+  return (admin.catalog[props.section] ?? []) as Row[];
 });
 
 const effectiveColumns = computed(() => {
@@ -435,9 +435,9 @@ function getFeatureFixedPrice(featureId: unknown): Record<string, any> | null {
 }
 
 function formatFeatureFixedPrice(price: Record<string, any>): string {
-  const credits = (Number(price.creditsMilli ?? 0) / 1000).toLocaleString(
-    undefined,
-    { maximumFractionDigits: 3 },
+  const credits = formatCredits(
+    String(price.creditsMilli ?? "0"),
+    locale.value,
   );
   const per = Number(price.per ?? 1);
   const unit = String(price.unit ?? "");
@@ -514,7 +514,7 @@ async function confirmDelete() {
 <template>
   <UCard :ui="{ body: 'p-0 overflow-x-auto' }">
     <template #header>
-      <div class="flex items-center justify-between gap-4">
+      <div class="flex flex-wrap items-center justify-between gap-4">
         <div class="flex items-center gap-2">
           <h2 class="font-semibold text-base">
             {{ sectionTitle }}
@@ -925,6 +925,12 @@ async function confirmDelete() {
                       {{ formatRawUnits((row as any)[col], locale) }}
                     </span>
                   </template>
+                  <span v-else class="text-muted">—</span>
+                </template>
+                <template v-else-if="col === 'creditsMilli'">
+                  <span v-if="hasNumericValue((row as any)[col])">
+                    {{ formatCredits(String((row as any)[col]), locale) }}
+                  </span>
                   <span v-else class="text-muted">—</span>
                 </template>
                 <template v-else-if="isCreditMilliColumn(col)">

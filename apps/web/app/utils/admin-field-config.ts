@@ -178,7 +178,7 @@ export function getFieldConfig(
   if (field === "creditGrantIntervalCount") {
     return { control: "number", min: 1, max: 120, step: 1 };
   }
-  if (["creditsMilli", "amountMilli"].includes(field)) {
+  if (field === "amountMilli") {
     return { control: "number", min: 1, step: 1 };
   }
   if (["minChargeMilli", "max"].includes(field)) {
