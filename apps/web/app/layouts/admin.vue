@@ -3,7 +3,6 @@ import {
   ADMIN_NAVIGATION,
   extractProductIdFromPath,
   filterNavGroups,
-  findAdminNavItem,
   getProductNavigation,
   productNavPath,
   switchProductPath,
@@ -113,8 +112,6 @@ const sidebarProducts = computed(() => {
   const list = active.length > 0 ? active : products.value;
   return list.slice(0, 5);
 });
-
-const current = computed(() => findAdminNavItem(route.path));
 
 function sectionCount(sectionKey?: string): number | null {
   if (!sectionKey) return null;
@@ -261,14 +258,6 @@ const userMenuItems = computed(() => {
             <UIcon name="i-lucide-shield" class="size-4 text-primary" />
             <span>{{ t("admin.title") }}</span>
           </NuxtLink>
-
-          <span
-            v-if="!activeProductId && current"
-            class="text-xs text-muted hidden sm:inline border-l border-default pl-3 ml-1 truncate"
-          >
-            {{ current.group.labelKey ? `${t(current.group.labelKey)} · ` : ""
-            }}{{ t(current.item.labelKey) }}
-          </span>
 
           <div class="ml-auto flex items-center gap-2 sm:gap-3">
             <UDropdownMenu :items="userMenuItems" :content="{ align: 'end' }">
