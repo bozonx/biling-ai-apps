@@ -215,7 +215,7 @@ describe("admin navigation", () => {
       "admin.nav.overview",
     );
     expect(findAdminNavItem("/admin/products")?.item.labelKey).toBe(
-      "admin.nav.products",
+      "admin.nav.allProducts",
     );
     expect(findAdminNavItem("/admin/settings")?.item.labelKey).toBe(
       "admin.nav.settings",

@@ -4,14 +4,12 @@ import {
   extractProductIdFromPath,
   filterNavGroups,
   getProductNavigation,
-  productNavPath,
   switchProductPath,
 } from "~/utils/admin-navigation";
 import { localeKey } from "~/utils/locale-keys";
 
 const { t } = useI18n();
 const route = useRoute();
-const router = useRouter();
 const admin = useAdminStore();
 
 const mobileMenuOpen = ref(false);
@@ -34,30 +32,25 @@ const products = computed(
 
 const activeProductId = computed(() => extractProductIdFromPath(route.path));
 
-const activeProduct = computed(() => {
-  if (!activeProductId.value) return null;
-  return (
-    products.value.find(
-      (p) => p.id === activeProductId.value || p.code === activeProductId.value,
-    ) ?? null
-  );
-});
-
-const productSelectOptions = computed(() =>
-  products.value.map((p) => ({
-    label: `${p.name} (${p.code})`,
-    value: String(p.id),
-  })),
+const activeProduct = computed(() =>
+  products.value.find(
+    (product) =>
+      product.id === activeProductId.value ||
+      product.code === activeProductId.value,
+  ),
 );
 
-const selectedProductModel = computed({
-  get: () => String(activeProduct.value?.id ?? activeProductId.value ?? ""),
-  set: (newId: string) => {
-    if (newId && newId !== activeProduct.value?.id) {
-      void router.push(switchProductPath(route.path, newId));
-    }
+const headerNavigation = useTemplateRef<HTMLElement>("headerNavigation");
+
+watch(
+  [headerNavigation, activeProductId, activeProduct],
+  ([navigation]) => {
+    navigation
+      ?.querySelector('[aria-current="true"]')
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   },
-});
+  { flush: "post" },
+);
 
 const productNavigation = computed(() =>
   activeProductId.value
@@ -86,15 +79,6 @@ const restGlobalGroups = computed(() =>
   visibleGlobalGroups.value.filter((g) => Boolean(g.labelKey)),
 );
 
-const allProductsNavItems = computed(() => [
-  {
-    labelKey: localeKey("admin.nav.allProducts"),
-    to: "/admin/products",
-    icon: "i-lucide-boxes",
-    sectionKey: "products",
-  },
-]);
-
 const globalSettingsNavItems = computed(() =>
   admin.can("catalog:write")
     ? [
@@ -106,12 +90,6 @@ const globalSettingsNavItems = computed(() =>
       ]
     : [],
 );
-
-const sidebarProducts = computed(() => {
-  const active = products.value.filter((p) => p.status === "active");
-  const list = active.length > 0 ? active : products.value;
-  return list.slice(0, 5);
-});
 
 function sectionCount(sectionKey?: string): number | null {
   if (!sectionKey) return null;
@@ -251,15 +229,44 @@ const userMenuItems = computed(() => {
             @click="mobileMenuOpen = !mobileMenuOpen"
           />
 
-          <NuxtLink
-            to="/admin"
-            class="font-semibold text-sm tracking-tight shrink-0 flex items-center gap-2"
+          <nav
+            ref="headerNavigation"
+            :aria-label="t('admin.title')"
+            class="flex h-full min-w-0 flex-1 items-stretch gap-1 overflow-x-auto overscroll-x-contain"
           >
-            <UIcon name="i-lucide-shield" class="size-4 text-primary" />
-            <span>{{ t("admin.title") }}</span>
-          </NuxtLink>
+            <NuxtLink
+              to="/admin"
+              aria-current-value="true"
+              :aria-current="!activeProductId ? 'true' : undefined"
+              class="flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 border-transparent px-3 text-sm font-medium text-muted hover:bg-muted/50 hover:text-default aria-[current=true]:border-primary aria-[current=true]:text-primary"
+            >
+              <UIcon name="i-lucide-shield" class="size-4" />
+              <span>{{ t("admin.title") }}</span>
+            </NuxtLink>
 
-          <div class="ml-auto flex items-center gap-2 sm:gap-3">
+            <template v-if="admin.can('catalog:read')">
+              <NuxtLink
+                v-for="product in products"
+                :key="product.id"
+                :to="switchProductPath(route.path, String(product.id))"
+                aria-current-value="true"
+                :aria-current="product === activeProduct ? 'true' : undefined"
+                class="flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 border-transparent px-3 text-sm font-medium text-muted hover:bg-muted/50 hover:text-default aria-[current=true]:border-primary aria-[current=true]:text-primary"
+              >
+                <span
+                  class="size-2 rounded-full"
+                  :class="
+                    product.status === 'active'
+                      ? 'bg-emerald-500'
+                      : 'bg-neutral-400'
+                  "
+                />
+                {{ product.name }}
+              </NuxtLink>
+            </template>
+          </nav>
+
+          <div class="flex shrink-0 items-center">
             <UDropdownMenu :items="userMenuItems" :content="{ align: 'end' }">
               <UButton
                 color="neutral"
@@ -299,26 +306,7 @@ const userMenuItems = computed(() => {
       >
         <!-- Product Workspace Navigation -->
         <nav v-if="activeProductId" class="flex flex-col min-h-full p-3">
-          <div class="space-y-2 pb-3 border-b border-default">
-            <NuxtLink
-              to="/admin"
-              class="flex items-center gap-2 px-2 py-1.5 text-xs font-medium text-muted hover:text-default rounded-md hover:bg-muted/50 transition-colors"
-            >
-              <UIcon name="i-lucide-arrow-left" class="size-3.5 shrink-0" />
-              <span class="truncate">{{ t("admin.nav.backToGlobal") }}</span>
-            </NuxtLink>
-
-            <USelect
-              v-if="productSelectOptions.length > 0"
-              v-model="selectedProductModel"
-              :items="productSelectOptions"
-              size="sm"
-              class="w-full"
-              :aria-label="t('admin.productDetail.switchProduct')"
-            />
-          </div>
-
-          <div class="flex-1 pt-4 space-y-5">
+          <div class="flex-1 space-y-5">
             <AdminSidebarNavGroup
               v-for="(group, groupIndex) in productMainGroups"
               :key="group.labelKey ?? `product-group-${groupIndex}`"
@@ -349,32 +337,6 @@ const userMenuItems = computed(() => {
               :current-path="route.path"
               :section-count="sectionCount"
             />
-
-            <!-- Products list directly in global menu -->
-            <AdminSidebarNavGroup
-              v-if="admin.can('catalog:read')"
-              :label="t('admin.nav.groups.products')"
-              :items="allProductsNavItems"
-              :current-path="route.path"
-              :section-count="sectionCount"
-            >
-              <NuxtLink
-                v-for="prod in sidebarProducts"
-                :key="prod.id"
-                :to="productNavPath(String(prod.id), '')"
-                class="flex items-center gap-2 px-2.5 py-1.5 text-sm rounded-md transition-colors text-muted hover:bg-muted/50 hover:text-default"
-              >
-                <span
-                  class="size-2 rounded-full shrink-0"
-                  :class="
-                    prod.status === 'active'
-                      ? 'bg-emerald-500'
-                      : 'bg-neutral-400'
-                  "
-                />
-                <span class="truncate">{{ prod.name }}</span>
-              </NuxtLink>
-            </AdminSidebarNavGroup>
 
             <!-- Remaining global groups -->
             <AdminSidebarNavGroup

@@ -53,6 +53,13 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
     labelKey: localeKey("admin.nav.groups.catalog"),
     items: [
       {
+        labelKey: localeKey("admin.nav.allProducts"),
+        to: "/admin/products",
+        icon: "i-lucide-boxes",
+        sectionKey: "products",
+        permission: "catalog:read",
+      },
+      {
         labelKey: localeKey("admin.nav.plans"),
         to: "/admin/bundles",
         icon: "i-lucide-boxes",
@@ -65,11 +72,6 @@ export const ADMIN_NAVIGATION: AdminNavGroup[] = [
         sectionKey: "aiModels",
         permission: "catalog:read",
       },
-    ],
-  },
-  {
-    labelKey: localeKey("admin.nav.groups.customers"),
-    items: [
       {
         labelKey: localeKey("admin.nav.accounts"),
         to: "/admin/accounts",
@@ -307,21 +309,6 @@ export function findAdminNavItem(path: string): {
   const productId = extractProductIdFromPath(path);
   if (productId) {
     return findProductNavItem(path, productId);
-  }
-
-  if (path === "/admin/products" || path === "/admin/products/") {
-    return {
-      group: {
-        labelKey: localeKey("admin.nav.groups.products"),
-        icon: "i-lucide-package",
-        items: [],
-      },
-      item: {
-        labelKey: localeKey("admin.nav.products"),
-        to: "/admin/products",
-        icon: "i-lucide-package",
-      },
-    };
   }
 
   for (const group of ADMIN_NAVIGATION) {

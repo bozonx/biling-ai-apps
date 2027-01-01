@@ -381,7 +381,6 @@
     "secret": "Save this key: it is shown only once",
     "nav": {
       "overview": "Overview",
-      "products": "Products",
       "plans": "Bundles",
       "margins": "Margins & Usage",
       "accounts": "Accounts",
@@ -389,12 +388,9 @@
       "staff": "Staff",
       "audit": "Audit Log",
       "settings": "Settings",
-      "backToGlobal": "Global Admin",
       "allProducts": "All Products",
       "groups": {
-        "products": "Products",
         "catalog": "Shared Catalog",
-        "customers": "Customers",
         "operations": "Operations",
         "system": "System"
       },
@@ -1216,7 +1212,6 @@
         "apiKey": "Active API key"
       },
       "backToProducts": "Back to products",
-      "switchProduct": "Switch product",
       "settings": "Product settings",
       "lateCommitWindow": "Late commit window",
       "lateCommitWindowHint": "Time window in seconds for finalized capture after hold placement.",

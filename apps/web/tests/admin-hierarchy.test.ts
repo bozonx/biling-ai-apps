@@ -15,7 +15,7 @@ import enLocale from "../i18n/locales/en-US.json";
 describe("admin hierarchy navigation", () => {
   test("resolves global and product workspace items for nested routes", () => {
     expect(findAdminNavItem("/admin/products")?.item.labelKey).toBe(
-      "admin.nav.products",
+      "admin.nav.allProducts",
     );
     expect(findAdminNavItem("/admin/products/prod-123")?.item.labelKey).toBe(
       "admin.nav.product.summary",
