@@ -221,7 +221,7 @@ export function getAiModelVariants(
   provider: string,
   kind?: string,
 ): readonly AiModelVariant[] {
-  const providerVariants = AI_PROVIDER_REGISTRY[provider]?.variants ?? [
+  const providerVariants = getAiProviderSpec(provider)?.variants ?? [
     "standard",
   ];
   if (!kind || !(kind in AI_MODEL_VARIANTS_BY_KIND)) {
@@ -241,13 +241,52 @@ export interface AiProviderSpec {
   variants: readonly AiModelVariant[];
   gatewayKinds: readonly AiModelKind[];
   gatewayVariants: readonly AiModelVariant[];
-  supportsCredentialTest?: boolean;
+  envKey?: string;
+  baseUrl?: string;
+  alternateBaseUrl?: { keySuffix: string; url: string };
+  healthCheck?: {
+    path: string;
+    basePath?: string;
+    authHeader: string;
+    authPrefix?: string;
+    headers?: Record<string, string>;
+    organizationHeader?: string;
+  };
+  liteLlm?: { aliases: readonly string[]; modelPrefixes: readonly string[] };
+  minimumAudioSeconds?: string;
+  tokenUsage?: "google" | "anthropic";
+  llmAdapter?:
+    | "openai"
+    | "openai_chat"
+    | "openai_chat_override"
+    | "anthropic"
+    | "google"
+    | "openrouter";
+  endpoints?: { search?: string; fetch?: string; live?: string };
+  holdEstimates?: {
+    search?: Record<string, string>;
+    fetch?: Record<string, string>;
+    stt?: Record<string, string>;
+  };
+  webOperations?: readonly ("search" | "fetch")[];
 }
 
 export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   openai: {
     id: "openai",
-    supportsCredentialTest: true,
+    llmAdapter: "openai",
+    envKey: "OPENAI_API_KEY",
+    baseUrl: "https://api.openai.com/v1",
+    healthCheck: {
+      path: "/models",
+      authHeader: "Authorization",
+      authPrefix: "Bearer ",
+      organizationHeader: "OpenAI-Organization",
+    },
+    liteLlm: {
+      aliases: ["openai", "text-completion-openai"],
+      modelPrefixes: ["openai"],
+    },
     costMode: "price_table",
     kinds: ["llm", "stt", "tts", "image", "video", "embed"],
     variants: ["standard", "reasoning", "batch", "flex"],
@@ -256,7 +295,16 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   },
   anthropic: {
     id: "anthropic",
-    supportsCredentialTest: true,
+    llmAdapter: "anthropic",
+    envKey: "ANTHROPIC_API_KEY",
+    baseUrl: "https://api.anthropic.com/v1",
+    healthCheck: {
+      path: "/models",
+      authHeader: "x-api-key",
+      headers: { "anthropic-version": "2023-06-01" },
+    },
+    liteLlm: { aliases: ["anthropic"], modelPrefixes: ["anthropic"] },
+    tokenUsage: "anthropic",
     costMode: "price_table",
     kinds: ["llm"],
     variants: ["standard", "reasoning", "batch"],
@@ -265,7 +313,21 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   },
   google: {
     id: "google",
-    supportsCredentialTest: true,
+    llmAdapter: "google",
+    endpoints: {
+      live: "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent",
+    },
+    holdEstimates: {
+      stt: { audio_input_tokens: "3840", output_tokens: "512" },
+    },
+    envKey: "GEMINI_API_KEY",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+    healthCheck: { path: "/models?pageSize=1", authHeader: "x-goog-api-key" },
+    liteLlm: {
+      aliases: ["gemini", "google"],
+      modelPrefixes: ["gemini", "google"],
+    },
+    tokenUsage: "google",
     costMode: "price_table",
     kinds: ["llm", "stt", "image", "video", "embed"],
     variants: ["standard", "reasoning", "batch"],
@@ -274,7 +336,14 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   },
   openrouter: {
     id: "openrouter",
-    supportsCredentialTest: true,
+    llmAdapter: "openrouter",
+    envKey: "OPENROUTER_API_KEY",
+    baseUrl: "https://openrouter.ai/api/v1",
+    healthCheck: {
+      path: "/auth/key",
+      authHeader: "Authorization",
+      authPrefix: "Bearer ",
+    },
     costMode: "provider_cost",
     kinds: ["llm"],
     variants: ["standard", "reasoning"],
@@ -283,7 +352,15 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   },
   deepseek: {
     id: "deepseek",
-    supportsCredentialTest: true,
+    llmAdapter: "openai_chat_override",
+    envKey: "DEEPSEEK_API_KEY",
+    baseUrl: "https://api.deepseek.com/v1",
+    healthCheck: {
+      path: "/models",
+      authHeader: "Authorization",
+      authPrefix: "Bearer ",
+    },
+    liteLlm: { aliases: ["deepseek"], modelPrefixes: ["deepseek"] },
     costMode: "price_table",
     kinds: ["llm"],
     variants: ["standard", "reasoning"],
@@ -292,7 +369,16 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   },
   groq: {
     id: "groq",
-    supportsCredentialTest: true,
+    llmAdapter: "openai_chat",
+    envKey: "GROQ_API_KEY",
+    baseUrl: "https://api.groq.com/openai/v1",
+    healthCheck: {
+      path: "/models",
+      authHeader: "Authorization",
+      authPrefix: "Bearer ",
+    },
+    liteLlm: { aliases: ["groq"], modelPrefixes: ["groq"] },
+    minimumAudioSeconds: "10",
     costMode: "price_table",
     kinds: ["llm", "stt"],
     variants: ["standard", "reasoning", "batch"],
@@ -301,7 +387,16 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   },
   deepgram: {
     id: "deepgram",
-    supportsCredentialTest: true,
+    holdEstimates: { stt: { audio_seconds: "120" } },
+    envKey: "DEEPGRAM_API_KEY",
+    baseUrl: "https://api.deepgram.com",
+    healthCheck: {
+      path: "/projects",
+      basePath: "/v1",
+      authHeader: "Authorization",
+      authPrefix: "Token ",
+    },
+    liteLlm: { aliases: ["deepgram"], modelPrefixes: ["deepgram"] },
     costMode: "price_table",
     kinds: ["stt", "tts"],
     variants: ["standard"],
@@ -310,7 +405,14 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   },
   deepl: {
     id: "deepl",
-    supportsCredentialTest: true,
+    envKey: "DEEPL_API_KEY",
+    baseUrl: "https://api.deepl.com",
+    healthCheck: {
+      path: "/v2/usage",
+      authHeader: "Authorization",
+      authPrefix: "DeepL-Auth-Key ",
+    },
+    alternateBaseUrl: { keySuffix: ":fx", url: "https://api-free.deepl.com" },
     costMode: "price_table",
     kinds: ["mt"],
     variants: ["standard"],
@@ -319,7 +421,12 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   },
   google_translate: {
     id: "google_translate",
-    supportsCredentialTest: true,
+    envKey: "GOOGLE_TRANSLATE_API_KEY",
+    baseUrl: "https://translation.googleapis.com",
+    healthCheck: {
+      path: "/language/translate/v2/languages?target=en",
+      authHeader: "x-goog-api-key",
+    },
     costMode: "price_table",
     kinds: ["mt"],
     variants: ["standard"],
@@ -328,6 +435,11 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   },
   jina: {
     id: "jina",
+    endpoints: { search: "/", fetch: "https://r.jina.ai" },
+    holdEstimates: { search: { tokens: "20000" }, fetch: { tokens: "50000" } },
+    envKey: "JINA_API_KEY",
+    baseUrl: "https://s.jina.ai",
+    webOperations: ["search", "fetch"],
     costMode: "price_table",
     kinds: ["search"],
     variants: ["standard"],
@@ -336,6 +448,10 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   },
   tavily: {
     id: "tavily",
+    holdEstimates: { search: { requests: "1" }, fetch: { requests: "1" } },
+    envKey: "TAVILY_API_KEY",
+    baseUrl: "https://api.tavily.com",
+    webOperations: ["search", "fetch"],
     costMode: "price_table",
     kinds: ["search"],
     variants: ["standard"],
@@ -344,6 +460,11 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   },
   brave: {
     id: "brave",
+    endpoints: { search: "/res/v1/web/search" },
+    holdEstimates: { search: { requests: "1" } },
+    envKey: "BRAVE_API_KEY",
+    baseUrl: "https://api.search.brave.com",
+    webOperations: ["search"],
     costMode: "price_table",
     kinds: ["search"],
     variants: ["standard"],
@@ -352,6 +473,11 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   },
   serper: {
     id: "serper",
+    endpoints: { search: "/search" },
+    holdEstimates: { search: { requests: "1" } },
+    envKey: "SERPER_API_KEY",
+    baseUrl: "https://google.serper.dev",
+    webOperations: ["search"],
     costMode: "price_table",
     kinds: ["search"],
     variants: ["standard"],
@@ -368,6 +494,7 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   },
   mistral: {
     id: "mistral",
+    liteLlm: { aliases: ["mistral"], modelPrefixes: ["mistral"] },
     costMode: "price_table",
     kinds: ["llm"],
     variants: ["standard"],
@@ -376,6 +503,7 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   },
   cohere: {
     id: "cohere",
+    liteLlm: { aliases: ["cohere", "cohere_chat"], modelPrefixes: ["cohere"] },
     costMode: "price_table",
     kinds: ["embed"],
     variants: ["standard"],
@@ -386,12 +514,28 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
 
 export const AI_PROVIDERS = Object.keys(AI_PROVIDER_REGISTRY);
 
+export function getAiProviderSpec(
+  provider: string,
+): AiProviderSpec | undefined {
+  return Object.hasOwn(AI_PROVIDER_REGISTRY, provider)
+    ? AI_PROVIDER_REGISTRY[provider]
+    : undefined;
+}
+
+export function getAiProviderBaseUrl(provider: string, apiKey?: string) {
+  const spec = getAiProviderSpec(provider);
+  const alternate = spec?.alternateBaseUrl;
+  return alternate && apiKey?.trim().endsWith(alternate.keySuffix)
+    ? alternate.url
+    : spec?.baseUrl;
+}
+
 export function supportsProviderCredentialTest(provider: string): boolean {
-  return AI_PROVIDER_REGISTRY[provider]?.supportsCredentialTest === true;
+  return Boolean(getAiProviderSpec(provider)?.healthCheck);
 }
 
 export function getAiProviderCostMode(provider: string): AiProviderCostMode {
-  return AI_PROVIDER_REGISTRY[provider]?.costMode ?? "price_table";
+  return getAiProviderSpec(provider)?.costMode ?? "price_table";
 }
 
 export function isGatewayModelExecutable(model: {
@@ -399,7 +543,7 @@ export function isGatewayModelExecutable(model: {
   kind: string;
   variant: string;
 }): boolean {
-  const spec = AI_PROVIDER_REGISTRY[model.provider];
+  const spec = getAiProviderSpec(model.provider);
   if (!spec) return false;
   return (
     (spec.gatewayKinds as readonly string[]).includes(model.kind) &&
@@ -407,29 +551,109 @@ export function isGatewayModelExecutable(model: {
   );
 }
 
+export const legacyModelCapabilitiesSchema = z.object({
+  contextWindowTokens: z.number().int().positive().nullable().optional(),
+  maxOutputTokens: z.number().int().positive().nullable().optional(),
+  canUseImages: z.boolean().optional(),
+  canUseAudio: z.boolean().optional(),
+  canUseVideo: z.boolean().optional(),
+  canUsePdf: z.boolean().optional(),
+  canUseTools: z.boolean().optional(),
+  supportsReasoning: z.boolean().optional(),
+  supportsStructuredOutput: z.boolean().optional(),
+  supportsWebSearch: z.boolean().optional(),
+  supportsDiarization: z.boolean().optional(),
+});
+
+const capabilityList = z.array(z.string().trim().min(1).max(120)).max(100);
+const timedMediaCapabilities = {
+  maxDurationSeconds: z.number().positive().optional(),
+  formats: capabilityList.optional(),
+};
+const kindCapabilities = {
+  llm: {},
+  stt: timedMediaCapabilities,
+  tts: { ...timedMediaCapabilities, voices: capabilityList.optional() },
+  image: {
+    resolutions: capabilityList.optional(),
+    qualities: capabilityList.optional(),
+    formats: capabilityList.optional(),
+  },
+  video: {
+    ...timedMediaCapabilities,
+    resolutions: capabilityList.optional(),
+    frameRates: z.array(z.number().positive()).max(100).optional(),
+    supportsAudio: z.boolean().optional(),
+  },
+  mt: { languages: capabilityList.optional() },
+  embed: {
+    dimensions: z.array(z.number().int().positive()).max(100).optional(),
+  },
+  search: {
+    operations: z
+      .array(z.enum(["search", "fetch"]))
+      .min(1)
+      .max(2)
+      .optional(),
+  },
+} satisfies Record<AiModelKind, z.ZodRawShape>;
+
+export function modelCapabilitiesSchema(kind: AiModelKind) {
+  return legacyModelCapabilitiesSchema.extend(kindCapabilities[kind]).strict();
+}
+
+export function legacyModelCapabilities(value: unknown) {
+  const parsed = legacyModelCapabilitiesSchema.parse(value);
+  return {
+    contextWindowTokens: parsed.contextWindowTokens ?? null,
+    maxOutputTokens: parsed.maxOutputTokens ?? null,
+    canUseImages: parsed.canUseImages ?? false,
+    canUseAudio: parsed.canUseAudio ?? false,
+    canUseVideo: parsed.canUseVideo ?? false,
+    canUsePdf: parsed.canUsePdf ?? false,
+    canUseTools: parsed.canUseTools ?? false,
+    supportsReasoning: parsed.supportsReasoning ?? false,
+    supportsStructuredOutput: parsed.supportsStructuredOutput ?? false,
+    supportsWebSearch: parsed.supportsWebSearch ?? false,
+    supportsDiarization: parsed.supportsDiarization ?? false,
+  };
+}
+
+export function configuredWebOperations(value: unknown) {
+  return z.object(kindCapabilities.search).parse(value ?? {}).operations;
+}
+
 export const gatewayCatalogSchema = z.object({
   models: z.array(
-    z.object({
-      id: z.uuid(),
-      provider: z.string(),
-      model: z.string(),
-      variant: z.string(),
-      kind: aiModelKindSchema,
-      status: aiModelStatusSchema,
-      hasActivePrice: z.boolean(),
-      displayName: z.string().nullable().optional(),
-      contextWindowTokens: z.number().int().positive().nullable().optional(),
-      maxOutputTokens: z.number().int().positive().nullable().optional(),
-      canUseImages: z.boolean().default(false),
-      canUseAudio: z.boolean().default(false),
-      canUseVideo: z.boolean().default(false),
-      canUsePdf: z.boolean().default(false),
-      canUseTools: z.boolean().default(false),
-      supportsReasoning: z.boolean().default(false),
-      supportsStructuredOutput: z.boolean().default(false),
-      supportsWebSearch: z.boolean().default(false),
-      supportsDiarization: z.boolean().default(false),
-    }),
+    z
+      .object({
+        id: z.uuid(),
+        provider: z.string(),
+        model: z.string(),
+        variant: z.string(),
+        kind: aiModelKindSchema,
+        status: aiModelStatusSchema,
+        hasActivePrice: z.boolean(),
+        displayName: z.string().nullable().optional(),
+        contextWindowTokens: z.number().int().positive().nullable().optional(),
+        maxOutputTokens: z.number().int().positive().nullable().optional(),
+        canUseImages: z.boolean().default(false),
+        canUseAudio: z.boolean().default(false),
+        canUseVideo: z.boolean().default(false),
+        canUsePdf: z.boolean().default(false),
+        canUseTools: z.boolean().default(false),
+        supportsReasoning: z.boolean().default(false),
+        supportsStructuredOutput: z.boolean().default(false),
+        supportsWebSearch: z.boolean().default(false),
+        supportsDiarization: z.boolean().default(false),
+        capabilities: z.record(z.string(), z.unknown()).optional(),
+      })
+      .refine(
+        ({ kind, capabilities }) =>
+          capabilities === undefined ||
+          modelCapabilitiesSchema(kind).safeParse(capabilities).success,
+        { path: ["capabilities"] },
+      ),
   ),
   features: z.array(
     z.object({
@@ -781,11 +1005,85 @@ export type PricingSyncDeprecationReason = z.infer<
   typeof pricingSyncDeprecationReasonSchema
 >;
 
+export const meterNameSchema = z.string().min(1).max(80);
+
+// Unregistered names remain valid for custom price tables.
+export const AI_METER_REGISTRY = {
+  input_tokens: { unit: "token", kinds: ["llm", "embed", "stt"] },
+  output_tokens: { unit: "token", kinds: ["llm", "stt"] },
+  cached_input_tokens: {
+    unit: "token",
+    kinds: ["llm", "stt"],
+    fallback: "input_tokens",
+  },
+  cache_write_tokens: {
+    unit: "token",
+    kinds: ["llm", "stt"],
+    fallback: "input_tokens",
+  },
+  audio_input_tokens: {
+    unit: "token",
+    kinds: ["llm", "stt"],
+    fallback: "input_tokens",
+  },
+  reasoning_tokens: {
+    unit: "token",
+    kinds: ["llm"],
+    fallback: "output_tokens",
+  },
+  tokens: { unit: "token", kinds: ["search"] },
+  audio_seconds: { unit: "second", kinds: ["stt", "tts"] },
+  video_seconds: { unit: "second", kinds: ["video"] },
+  characters: { unit: "character", kinds: ["mt", "tts"] },
+  images: { unit: "image", kinds: ["image"] },
+  requests: { unit: "request", kinds: AI_MODEL_KINDS },
+  searches: { unit: "search", kinds: ["search"] },
+  credits: { unit: "credit", kinds: ["search"] },
+} satisfies Record<
+  string,
+  {
+    unit: string;
+    kinds: readonly AiModelKind[];
+    fallback?: string;
+  }
+>;
+
+export function getMeterFallback(meter: string): string | undefined {
+  const registry: Readonly<
+    Partial<Record<string, { unit: string; fallback?: string }>>
+  > = AI_METER_REGISTRY;
+  return Object.hasOwn(registry, meter) ? registry[meter]?.fallback : undefined;
+}
+
+export const pricingDimensionsSchema = z.record(
+  z.string().regex(/^[a-z][a-z0-9_]{0,79}$/),
+  z.union([z.string().min(1).max(120), z.boolean(), z.number().finite()]),
+);
+export type PricingDimensions = z.infer<typeof pricingDimensionsSchema>;
+
+export const modelPriceTierSchema = z.union([
+  z
+    .object({
+      type: z.literal("context_tokens"),
+      from: z.number().int().nonnegative(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("attributes"),
+      attributes: pricingDimensionsSchema.refine(
+        (value) => Object.keys(value).length > 0,
+      ),
+    })
+    .strict(),
+  z.object({ fromContextTokens: z.number().int().nonnegative() }),
+]);
+
 export const pricingSyncPriceItemSchema = z.object({
   meter: z.string().min(1),
   unitNanos: unsignedInteger,
   per: unsignedInteger,
-  tier: z.record(z.string(), z.unknown()).nullable().optional(),
+  tier: modelPriceTierSchema.nullable().optional(),
   minBillableUnits: unsignedInteger.nullable().optional(),
 });
 export type PricingSyncPriceItem = z.infer<typeof pricingSyncPriceItemSchema>;

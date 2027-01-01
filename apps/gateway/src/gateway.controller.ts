@@ -1,3 +1,4 @@
+import { AI_MODEL_KINDS, type AiModelKind } from "@billing/contracts";
 import {
   BadRequestException,
   Body,
@@ -71,6 +72,46 @@ export class GatewayController {
     return parsed.data;
   }
 
+  private executionHeaders(
+    prefix: string,
+    idempotencyKey: string | undefined,
+    accountId: string | undefined,
+    featureId: string | undefined,
+    byokModeRaw: string | undefined,
+    byokApiKey: string | undefined,
+  ) {
+    if (
+      idempotencyKey !== undefined &&
+      !/^[a-zA-Z0-9_-]{1,120}$/.test(idempotencyKey)
+    )
+      throw new BadRequestException({ code: "INVALID_IDEMPOTENCY_KEY" });
+    return {
+      idempotencyKey:
+        idempotencyKey ?? `${prefix}_${randomUUID().replace(/-/g, "")}`,
+      accountId,
+      featureId,
+      byokMode: this.parseByokMode(byokModeRaw),
+      byokApiKey,
+    };
+  }
+
+  private async withClientSignal<Result>(
+    reply: FastifyReply,
+    execute: (signal: AbortSignal) => Promise<Result>,
+  ) {
+    const controller = new AbortController();
+    const onClose = () => {
+      if (!reply.raw.writableEnded) controller.abort();
+    };
+    reply.raw.on("close", onClose);
+    if (reply.raw.destroyed) onClose();
+    try {
+      return await execute(controller.signal);
+    } finally {
+      reply.raw.off("close", onClose);
+    }
+  }
+
   @Get("health")
   health() {
     return { status: "ok", service: "gateway" };
@@ -115,10 +156,10 @@ export class GatewayController {
     @Query("kind") kindRaw: string | undefined,
   ) {
     const authContext = await this.authenticate(auth);
-    let kindFilter: "llm" | "stt" | "mt" | "search" | "all" = "llm";
+    let kindFilter: AiModelKind | "all" = "llm";
     if (kindRaw !== undefined && kindRaw.trim() !== "") {
       const parsed = z
-        .enum(["llm", "stt", "mt", "search", "all"])
+        .enum([...AI_MODEL_KINDS, "all"])
         .safeParse(kindRaw.trim().toLowerCase());
       if (!parsed.success) {
         throw new BadRequestException({ code: "INVALID_REQUEST" });
@@ -140,27 +181,28 @@ export class GatewayController {
     @Headers("content-type") contentType: string | undefined,
     @Query() query: Record<string, string | string[] | undefined>,
     @Body() body: unknown,
+    @Res({ passthrough: true }) reply: FastifyReply,
   ) {
     const token = extractDeepgramApiKey(auth);
     const authContext = await this.service.auth.authenticate(token);
-    if (
-      idempotencyKey !== undefined &&
-      !/^[a-zA-Z0-9_-]{1,120}$/.test(idempotencyKey)
-    )
-      throw new BadRequestException({ code: "INVALID_IDEMPOTENCY_KEY" });
-    const byokMode = this.parseByokMode(byokModeRaw);
-    const key = idempotencyKey ?? `dg_batch_${randomUUID().replace(/-/g, "")}`;
-    return handleDeepgramBatchHttp(this.service, {
-      authContext,
-      idempotencyKey: key,
-      query,
-      contentType,
-      body,
+    const options = this.executionHeaders(
+      "dg_batch",
+      idempotencyKey,
       accountId,
       featureId,
-      byokMode,
+      byokModeRaw,
       byokApiKey,
-    });
+    );
+    return this.withClientSignal(reply, (signal) =>
+      handleDeepgramBatchHttp(this.service, {
+        authContext,
+        ...options,
+        query,
+        contentType,
+        body,
+        signal,
+      }),
+    );
   }
 
   @Post("translate")
@@ -173,29 +215,29 @@ export class GatewayController {
     @Headers("x-billing-byok-mode") byokModeRaw: string | undefined,
     @Headers("x-byok-api-key") byokApiKey: string | undefined,
     @Body() body: unknown,
+    @Res({ passthrough: true }) reply: FastifyReply,
   ) {
     const authContext = await this.authenticate(auth);
     const parsed = translateRequestSchema.safeParse(body);
     if (!parsed.success) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
-    if (
-      idempotencyKey !== undefined &&
-      !/^[a-zA-Z0-9_-]{1,120}$/.test(idempotencyKey)
-    ) {
-      throw new BadRequestException({ code: "INVALID_IDEMPOTENCY_KEY" });
-    }
-    const byokMode = this.parseByokMode(byokModeRaw);
-    const key = idempotencyKey ?? `mt_${randomUUID().replace(/-/g, "")}`;
-    return handleTranslateHttp(this.service, {
-      authContext,
-      idempotencyKey: key,
-      body: parsed.data,
+    const options = this.executionHeaders(
+      "mt",
+      idempotencyKey,
       accountId,
       featureId,
-      byokMode,
+      byokModeRaw,
       byokApiKey,
-    });
+    );
+    return this.withClientSignal(reply, (signal) =>
+      handleTranslateHttp(this.service, {
+        authContext,
+        ...options,
+        body: parsed.data,
+        signal,
+      }),
+    );
   }
 
   @Post("web/search")
@@ -208,7 +250,6 @@ export class GatewayController {
     @Headers("x-billing-byok-mode") byokModeRaw: string | undefined,
     @Headers("x-byok-api-key") byokApiKey: string | undefined,
     @Body() body: unknown,
-    @Req() req: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
     const authContext = await this.authenticate(auth);
@@ -216,33 +257,22 @@ export class GatewayController {
     if (!parsed.success) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
-    if (
-      idempotencyKey !== undefined &&
-      !/^[a-zA-Z0-9_-]{1,120}$/.test(idempotencyKey)
-    ) {
-      throw new BadRequestException({ code: "INVALID_IDEMPOTENCY_KEY" });
-    }
-    const byokMode = this.parseByokMode(byokModeRaw);
-    const key = idempotencyKey ?? `web_s_${randomUUID().replace(/-/g, "")}`;
-    const controller = new AbortController();
-    const onClose = () => {
-      if (!reply.raw.writableEnded) controller.abort();
-    };
-    req.raw.on("close", onClose);
-    try {
-      return await handleWebSearchHttp(this.service, {
+    const options = this.executionHeaders(
+      "web_s",
+      idempotencyKey,
+      accountId,
+      featureId,
+      byokModeRaw,
+      byokApiKey,
+    );
+    return this.withClientSignal(reply, (signal) =>
+      handleWebSearchHttp(this.service, {
         authContext,
-        idempotencyKey: key,
+        ...options,
         body: parsed.data,
-        accountId,
-        featureId,
-        byokMode,
-        byokApiKey,
-        signal: controller.signal,
-      });
-    } finally {
-      req.raw.off("close", onClose);
-    }
+        signal,
+      }),
+    );
   }
 
   @Post("web/fetch")
@@ -255,7 +285,6 @@ export class GatewayController {
     @Headers("x-billing-byok-mode") byokModeRaw: string | undefined,
     @Headers("x-byok-api-key") byokApiKey: string | undefined,
     @Body() body: unknown,
-    @Req() req: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
     const authContext = await this.authenticate(auth);
@@ -263,33 +292,22 @@ export class GatewayController {
     if (!parsed.success) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
-    if (
-      idempotencyKey !== undefined &&
-      !/^[a-zA-Z0-9_-]{1,120}$/.test(idempotencyKey)
-    ) {
-      throw new BadRequestException({ code: "INVALID_IDEMPOTENCY_KEY" });
-    }
-    const byokMode = this.parseByokMode(byokModeRaw);
-    const key = idempotencyKey ?? `web_f_${randomUUID().replace(/-/g, "")}`;
-    const controller = new AbortController();
-    const onClose = () => {
-      if (!reply.raw.writableEnded) controller.abort();
-    };
-    req.raw.on("close", onClose);
-    try {
-      return await handleWebFetchHttp(this.service, {
+    const options = this.executionHeaders(
+      "web_f",
+      idempotencyKey,
+      accountId,
+      featureId,
+      byokModeRaw,
+      byokApiKey,
+    );
+    return this.withClientSignal(reply, (signal) =>
+      handleWebFetchHttp(this.service, {
         authContext,
-        idempotencyKey: key,
+        ...options,
         body: parsed.data,
-        accountId,
-        featureId,
-        byokMode,
-        byokApiKey,
-        signal: controller.signal,
-      });
-    } finally {
-      req.raw.off("close", onClose);
-    }
+        signal,
+      }),
+    );
   }
 
   @Post("chat/completions")
@@ -309,30 +327,33 @@ export class GatewayController {
     const parsed = openAiChatRequestSchema.safeParse(body);
     if (!parsed.success)
       throw new BadRequestException({ code: "INVALID_REQUEST" });
-    if (
-      idempotencyKey !== undefined &&
-      !/^[a-zA-Z0-9_-]{1,120}$/.test(idempotencyKey)
-    )
-      throw new BadRequestException({ code: "INVALID_IDEMPOTENCY_KEY" });
-    const byokMode = this.parseByokMode(byokModeRaw);
-    const key = idempotencyKey ?? `chat_${randomUUID().replace(/-/g, "")}`;
+    const options = this.executionHeaders(
+      "chat",
+      idempotencyKey,
+      accountId,
+      featureId,
+      byokModeRaw,
+      byokApiKey,
+    );
     if (parsed.data.stream) {
       await this.service.streamChatCompletion(
         authContext,
-        key,
+        options.idempotencyKey,
         parsed.data,
-        { accountId, featureId, byokMode, byokApiKey },
+        options,
         req,
         reply,
       );
       return;
     }
-    return this.service.chatCompletion(authContext, key, parsed.data, {
-      accountId,
-      featureId,
-      byokMode,
-      byokApiKey,
-    });
+    return this.withClientSignal(reply, (signal) =>
+      this.service.chatCompletion(
+        authContext,
+        options.idempotencyKey,
+        parsed.data,
+        { ...options, signal },
+      ),
+    );
   }
 
   @Post("generate")

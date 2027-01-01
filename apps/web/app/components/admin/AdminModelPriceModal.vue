@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { getAiProviderCostMode } from "@billing/contracts";
+import {
+  AI_METER_REGISTRY,
+  getAiProviderCostMode,
+  getAiProviderSpec,
+  pricingSyncPriceItemSchema,
+} from "@billing/contracts";
+import { z } from "zod";
 import {
   buildModelPriceItems,
   parseModelPriceItems,
@@ -55,7 +61,21 @@ const version = computed(
 );
 const effectiveFrom = ref(getDefaultEffectiveFrom());
 const publishImmediately = ref(false);
-const preservedTieredItems = ref<ModelPriceItem[]>([]);
+const tieredItems = ref("[]");
+const preservedBaseItems = ref<ModelPriceItem[]>([]);
+const tieredItemsSchema = z.array(
+  pricingSyncPriceItemSchema.refine((item) => Boolean(item.tier)),
+);
+const standardMeters = new Set([
+  "input_tokens",
+  "cached_input_tokens",
+  "cache_write_tokens",
+  "audio_input_tokens",
+  "output_tokens",
+  "reasoning_tokens",
+  "audio_seconds",
+  "characters",
+]);
 
 watch(publishImmediately, (enabled) => {
   if (enabled && !isEditMode.value) {
@@ -93,6 +113,16 @@ const audioMinBillableSeconds = ref<number | undefined>(undefined);
 const charactersCostPer1M = ref<number | undefined>(undefined);
 
 // Custom Meter Fields
+const meterOptionsId = useId();
+const meterOptions = computed(() =>
+  Object.entries(AI_METER_REGISTRY)
+    .filter(([, spec]) =>
+      (spec.kinds as readonly string[]).some(
+        (kind) => kind === props.modelKind,
+      ),
+    )
+    .map(([meter]) => meter),
+);
 const customMeter = ref("");
 const customCostPerUnit = ref<number | undefined>(undefined);
 const customPer = ref<number>(1);
@@ -117,25 +147,19 @@ watch(
       charactersCostPer1M.value = undefined;
       customMeter.value = "";
       customCostPerUnit.value = undefined;
-      preservedTieredItems.value = [];
+      tieredItems.value = "[]";
+      preservedBaseItems.value = [];
+      customPer.value = 1;
 
       const sourceItems = props.editVersion?.items ?? props.initialItems;
       if (sourceItems && sourceItems.length > 0) {
         const baseItems = sourceItems.filter((i) => !i.tier);
-        preservedTieredItems.value = sourceItems
-          .filter((i) => Boolean(i.tier))
-          .map((i) => ({
-            meter: i.meter,
-            unitNanos: String(i.unitNanos),
-            per: String(i.per),
-            ...(i.tier ? { tier: i.tier } : {}),
-            ...(i.minBillableUnits !== undefined && i.minBillableUnits !== null
-              ? { minBillableUnits: String(i.minBillableUnits) }
-              : {}),
-          }));
-        const parsed = parseModelPriceItems(
-          baseItems.length > 0 ? baseItems : sourceItems,
+        tieredItems.value = JSON.stringify(
+          sourceItems.filter((item) => item.tier).map(toPriceItemInput),
+          null,
+          2,
         );
+        const parsed = parseModelPriceItems(baseItems);
         inputCostPer1M.value = parsed.inputPer1M;
         cachedInputCostPer1M.value = parsed.cachedInputPer1M;
         cacheWriteCostPer1M.value = parsed.cacheWritePer1M;
@@ -146,19 +170,10 @@ watch(
         audioMinBillableSeconds.value = parsed.audioMinBillableSeconds;
         charactersCostPer1M.value = parsed.charactersPer1M;
 
-        const customItem = (
-          baseItems.length > 0 ? baseItems : sourceItems
-        ).find(
-          (i) =>
-            i.meter !== "input_tokens" &&
-            i.meter !== "cached_input_tokens" &&
-            i.meter !== "cache_write_tokens" &&
-            i.meter !== "audio_input_tokens" &&
-            i.meter !== "output_tokens" &&
-            i.meter !== "reasoning_tokens" &&
-            i.meter !== "audio_seconds" &&
-            i.meter !== "characters",
+        const [customItem, ...remainingItems] = baseItems.filter(
+          (item) => !standardMeters.has(item.meter),
         );
+        preservedBaseItems.value = remainingItems.map(toPriceItemInput);
         if (customItem) {
           customMeter.value = customItem.meter;
           const nanos = Number(customItem.unitNanos);
@@ -179,7 +194,9 @@ watch(
       } else if (props.modelKind === "stt" || props.modelKind === "tts") {
         audioCostPerMin.value = 0.006;
         if (props.modelKind === "stt" && props.modelProvider === "groq") {
-          audioMinBillableSeconds.value = 10;
+          audioMinBillableSeconds.value = Number(
+            getAiProviderSpec(props.modelProvider)?.minimumAudioSeconds,
+          );
         }
       } else if (props.modelKind === "image") {
         customMeter.value = "images";
@@ -213,6 +230,28 @@ watch(
   { immediate: true },
 );
 
+function toPriceItemInput(item: ModelPriceItem) {
+  return {
+    meter: item.meter,
+    unitNanos: String(item.unitNanos),
+    per: String(item.per),
+    ...(item.tier ? { tier: item.tier } : {}),
+    ...(item.minBillableUnits != null
+      ? { minBillableUnits: String(item.minBillableUnits) }
+      : {}),
+  };
+}
+
+function parseTieredItems() {
+  try {
+    return tieredItemsSchema.safeParse(
+      JSON.parse(tieredItems.value.trim() || "[]"),
+    );
+  } catch {
+    return undefined;
+  }
+}
+
 async function onSubmit() {
   formError.value = "";
   isSubmitting.value = true;
@@ -232,7 +271,12 @@ async function onSubmit() {
       customUsdPerUnit: customCostPerUnit.value,
       customPer: customPer.value,
     });
-    const items = [...builtItems, ...preservedTieredItems.value];
+    const tiers = parseTieredItems();
+    if (!tiers?.success) {
+      formError.value = t("admin.routes.errors.invalidPriceTiers");
+      return;
+    }
+    const items = [...builtItems, ...preservedBaseItems.value, ...tiers.data];
 
     if (!items.length) {
       formError.value = t("admin.routes.errors.atLeastOnePriceRequired");
@@ -559,9 +603,17 @@ async function onSubmit() {
           <UFormField :label="t('admin.fields.meter')">
             <UInput
               v-model="customMeter"
+              :list="meterOptionsId"
               placeholder="images / video_seconds"
               class="w-full font-mono text-xs"
             />
+            <datalist :id="meterOptionsId">
+              <option
+                v-for="meter in meterOptions"
+                :key="meter"
+                :value="meter"
+              />
+            </datalist>
           </UFormField>
           <UFormField :label="t('admin.routes.costPerUnit')">
             <UInput
@@ -576,6 +628,13 @@ async function onSubmit() {
           </UFormField>
         </div>
       </div>
+
+      <UFormField
+        :label="t('admin.routes.priceTiers')"
+        :description="t('admin.routes.priceTiersHint')"
+      >
+        <UTextarea v-model="tieredItems" class="w-full font-mono" :rows="4" />
+      </UFormField>
 
       <!-- Publish immediately toggle -->
       <div

@@ -594,3 +594,51 @@ test("priceUsage handles minChargeMilli, tiered markup, and provider cost errors
     ),
   ).rejects.toMatchObject({ response: { code: "MISSING_PROVIDER_COST" } });
 });
+
+test("prices attributes by specificity and rejects an ambiguous match", () => {
+  const base = {
+    meter: "video_seconds",
+    unitNanos: 10n,
+    per: 1n,
+    minBillableUnits: null,
+    tier: null,
+  };
+  const atResolution = {
+    ...base,
+    unitNanos: 15n,
+    tier: { type: "attributes", attributes: { resolution: "1080p" } },
+  };
+  const withAudio = {
+    ...base,
+    unitNanos: 20n,
+    tier: { type: "attributes", attributes: { with_audio: true } },
+  };
+  const both = {
+    ...base,
+    unitNanos: 25n,
+    tier: {
+      type: "attributes",
+      attributes: { resolution: "1080p", with_audio: true },
+    },
+  };
+  const meters = { video_seconds: "2" };
+  expect(
+    modelCost([base, atResolution, withAudio, both], meters, {
+      resolution: "1080p",
+      with_audio: true,
+    }),
+  ).toBe(50n);
+  expect(
+    modelCost([base, atResolution, both], meters, {
+      resolution: "1080p",
+      with_audio: false,
+    }),
+  ).toBe(30n);
+  expect(modelCost([base, atResolution], meters)).toBe(20n);
+  expect(() =>
+    modelCost([base, atResolution, withAudio], meters, {
+      resolution: "1080p",
+      with_audio: true,
+    }),
+  ).toThrow();
+});

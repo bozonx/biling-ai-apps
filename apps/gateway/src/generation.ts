@@ -18,6 +18,7 @@ import {
 } from "@bozonx/ai-kit";
 import {
   isGatewayModelExecutable,
+  getAiProviderSpec,
   type ProviderCredentialConfig,
 } from "@billing/contracts";
 import type { z } from "zod";
@@ -120,75 +121,52 @@ export interface LlmExecutionResult {
   usage: MeteredUsagePayload;
 }
 
-function buildProviderFactories(
-  providerConfigs?: ProviderConfigsMap,
-): Record<string, ProviderFactory> {
-  const factories: Record<string, ProviderFactory> = {
-    groq: ({ apiKey, modelId, fetch: customFetch }) =>
-      createOpenAI({
-        apiKey,
-        baseURL:
-          providerConfigs?.groq?.baseUrl ?? "https://api.groq.com/openai/v1",
-        ...(providerConfigs?.groq?.organizationId
-          ? { organization: providerConfigs.groq.organizationId }
-          : {}),
-        ...(customFetch ? { fetch: customFetch } : {}),
-      }).chat(modelId),
-  };
-
-  if (
-    providerConfigs?.openai?.baseUrl ||
-    providerConfigs?.openai?.organizationId
-  ) {
-    const cfg = providerConfigs.openai;
-    factories.openai = ({ apiKey, modelId, fetch: customFetch }) => {
-      const client = createOpenAI({
-        apiKey,
-        ...(cfg.baseUrl ? { baseURL: cfg.baseUrl } : {}),
-        ...(cfg.organizationId ? { organization: cfg.organizationId } : {}),
-        ...(customFetch ? { fetch: customFetch } : {}),
-      });
-      return cfg.baseUrl ? client.chat(modelId) : client(modelId);
-    };
+function createProviderFactory(
+  provider: string,
+  config?: ProviderCredentialConfig | null,
+): ProviderFactory | undefined {
+  const spec = getAiProviderSpec(provider);
+  if (!spec?.llmAdapter) return undefined;
+  const baseURL = config?.baseUrl;
+  const organization = config?.organizationId;
+  switch (spec.llmAdapter) {
+    case "openai":
+      if (!baseURL && !organization) return undefined;
+      return ({ apiKey, modelId, fetch }) => {
+        const client = createOpenAI({ apiKey, baseURL, organization, fetch });
+        return baseURL ? client.chat(modelId) : client(modelId);
+      };
+    case "openai_chat":
+    case "openai_chat_override":
+      if (spec.llmAdapter === "openai_chat_override" && !baseURL)
+        return undefined;
+      return ({ apiKey, modelId, fetch }) =>
+        createOpenAI({
+          apiKey,
+          baseURL: baseURL ?? spec.baseUrl,
+          organization:
+            spec.llmAdapter === "openai_chat" ? organization : undefined,
+          fetch,
+        }).chat(modelId);
+    case "openrouter":
+      return ({ apiKey, modelId, fetch }) =>
+        createOpenRouter({
+          apiKey,
+          compatibility: "strict",
+          baseURL,
+          fetch,
+        }).chat(modelId, { usage: { include: true } });
+    case "anthropic":
+      return baseURL
+        ? ({ apiKey, modelId, fetch }) =>
+            createAnthropic({ apiKey, baseURL, fetch })(modelId)
+        : undefined;
+    case "google":
+      return baseURL
+        ? ({ apiKey, modelId, fetch }) =>
+            createGoogleGenerativeAI({ apiKey, baseURL, fetch })(modelId)
+        : undefined;
   }
-  factories.openrouter = ({ apiKey, modelId, fetch: customFetch }) =>
-    createOpenRouter({
-      apiKey,
-      compatibility: "strict",
-      ...(providerConfigs?.openrouter?.baseUrl
-        ? { baseURL: providerConfigs.openrouter.baseUrl }
-        : {}),
-      ...(customFetch ? { fetch: customFetch } : {}),
-    }).chat(modelId, { usage: { include: true } });
-  if (providerConfigs?.deepseek?.baseUrl) {
-    const cfg = providerConfigs.deepseek;
-    factories.deepseek = ({ apiKey, modelId, fetch: customFetch }) =>
-      createOpenAI({
-        apiKey,
-        baseURL: cfg.baseUrl,
-        ...(customFetch ? { fetch: customFetch } : {}),
-      }).chat(modelId);
-  }
-  if (providerConfigs?.anthropic?.baseUrl) {
-    const cfg = providerConfigs.anthropic;
-    factories.anthropic = ({ apiKey, modelId, fetch: customFetch }) =>
-      createAnthropic({
-        apiKey,
-        baseURL: cfg.baseUrl,
-        ...(customFetch ? { fetch: customFetch } : {}),
-      })(modelId);
-  }
-  if (providerConfigs?.google?.baseUrl) {
-    const cfg = providerConfigs.google;
-    factories.google = ({ apiKey, modelId, fetch: customFetch }) =>
-      createGoogleGenerativeAI({
-        apiKey,
-        baseURL: cfg.baseUrl,
-        ...(customFetch ? { fetch: customFetch } : {}),
-      })(modelId);
-  }
-
-  return factories;
 }
 
 function buildKit(
@@ -233,9 +211,13 @@ function buildKit(
     taskClasses: { chat: ["selected"] },
   });
 
+  const providerFactory = createProviderFactory(
+    aiModel.provider,
+    options.providerConfigs?.[aiModel.provider],
+  );
   return createAiKit({
     catalog,
-    providers: buildProviderFactories(options.providerConfigs),
+    providers: providerFactory ? { [aiModel.provider]: providerFactory } : {},
     keys: {
       get: async (provider) => {
         const key = keys[provider];

@@ -646,6 +646,7 @@
       "displayName": "Отображаемое имя",
       "contextWindowTokens": "Контекстное окно (токены)",
       "maxOutputTokens": "Макс. ответ (токены)",
+      "capabilities": "Дополнительные возможности (JSON)",
       "canUseImages": "Поддержка изображений",
       "canUseAudio": "Поддержка аудио",
       "canUseVideo": "Поддержка видео",
@@ -1174,7 +1175,10 @@
         "tokens": "Ток.",
         "requests": "Запр."
       },
+      "priceTiers": "Условия тарифа (JSON)",
+      "priceTiersHint": "Массив строк тарифа. В поле tier укажите порог контекста или атрибуты, например resolution и quality.",
       "errors": {
+        "invalidPriceTiers": "Проверьте JSON и условия тарифа.",
         "atLeastOnePriceRequired": "Укажите хотя бы одну позицию тарификации",
         "selectProduct": "Выберите продукт",
         "invalidRequiresJson": "Требования должны быть валидным JSON-объектом"

@@ -12,7 +12,8 @@ import {
 import { Redis } from "ioredis";
 import {
   AI_PROVIDERS,
-  supportsProviderCredentialTest,
+  getAiProviderSpec,
+  getAiProviderBaseUrl,
   providerCredentialConfigSchema,
   type ProviderCredentialConfig,
   type ProviderCredentialStatus,
@@ -208,76 +209,22 @@ export async function validateProviderKey(
       return { valid: false, errorCode: "INVALID_REQUEST" };
     }
   }
-  if (!supportsProviderCredentialTest(provider)) {
-    return { valid: true, skipped: true };
-  }
-  const signal = AbortSignal.timeout(5000);
-  let url: string | undefined;
-  let headers: Record<string, string> = {};
+  const healthCheck = getAiProviderSpec(provider)?.healthCheck;
+  const baseUrl = config?.baseUrl ?? getAiProviderBaseUrl(provider, apiKey);
+  if (!healthCheck || !baseUrl) return { valid: true, skipped: true };
 
-  switch (provider) {
-    case "openai":
-      url = `${trimTrailingSlash(config?.baseUrl ?? "https://api.openai.com/v1")}/models`;
-      headers = {
-        Authorization: `Bearer ${apiKey}`,
-        ...(config?.organizationId
-          ? { "OpenAI-Organization": config.organizationId }
-          : {}),
-      };
-      break;
-    case "openrouter":
-      url = `${trimTrailingSlash(config?.baseUrl ?? "https://openrouter.ai/api/v1")}/auth/key`;
-      headers = { Authorization: `Bearer ${apiKey}` };
-      break;
-    case "anthropic":
-      url = `${trimTrailingSlash(config?.baseUrl ?? "https://api.anthropic.com/v1")}/models`;
-      headers = {
-        "x-api-key": apiKey,
-        "anthropic-version": "2023-06-01",
-      };
-      break;
-    case "google": {
-      const base = trimTrailingSlash(
-        config?.baseUrl ?? "https://generativelanguage.googleapis.com/v1beta",
-      );
-      url = `${base}/models?pageSize=1`;
-      headers = { "x-goog-api-key": apiKey };
-      break;
-    }
-    case "deepseek":
-      url = `${trimTrailingSlash(config?.baseUrl ?? "https://api.deepseek.com/v1")}/models`;
-      headers = { Authorization: `Bearer ${apiKey}` };
-      break;
-    case "groq":
-      url = `${trimTrailingSlash(config?.baseUrl ?? "https://api.groq.com/openai/v1")}/models`;
-      headers = { Authorization: `Bearer ${apiKey}` };
-      break;
-    case "deepgram":
-      url = `${trimTrailingSlash(config?.baseUrl ?? "https://api.deepgram.com/v1")}/projects`;
-      headers = { Authorization: `Token ${apiKey}` };
-      break;
-    case "deepl": {
-      const base = trimTrailingSlash(
-        config?.baseUrl ??
-          (apiKey.trim().endsWith(":fx")
-            ? "https://api-free.deepl.com"
-            : "https://api.deepl.com"),
-      );
-      url = `${base}/v2/usage`;
-      headers = { Authorization: `DeepL-Auth-Key ${apiKey}` };
-      break;
-    }
-    case "google_translate": {
-      const base = trimTrailingSlash(
-        config?.baseUrl ?? "https://translation.googleapis.com",
-      );
-      url = `${base}/language/translate/v2/languages?target=en`;
-      headers = { "x-goog-api-key": apiKey };
-      break;
-    }
-    default:
-      return { valid: true, skipped: true };
-  }
+  const signal = AbortSignal.timeout(5000);
+  const url =
+    trimTrailingSlash(baseUrl) +
+    (config?.baseUrl ? "" : (healthCheck.basePath ?? "")) +
+    healthCheck.path;
+  const headers = {
+    ...healthCheck.headers,
+    [healthCheck.authHeader]: (healthCheck.authPrefix ?? "") + apiKey,
+    ...(healthCheck.organizationHeader && config?.organizationId
+      ? { [healthCheck.organizationHeader]: config.organizationId }
+      : {}),
+  };
 
   try {
     const response = await transport(url, { method: "GET", headers, signal });

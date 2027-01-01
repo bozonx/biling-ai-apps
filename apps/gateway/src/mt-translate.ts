@@ -1,12 +1,11 @@
+import { getAiProviderBaseUrl } from "@billing/contracts";
 import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-  HttpException,
-  Logger,
-  ServiceUnavailableException,
-} from "@nestjs/common";
-import { createHash } from "node:crypto";
+  executeOperation,
+  requestFingerprint,
+  UpstreamFailure,
+} from "./execution.js";
+import { mapProviderHttpError } from "./billing-errors.js";
+import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import type {
   ByokMode,
   TranslateRequest,
@@ -15,14 +14,8 @@ import type {
 import type { GatewayAuthContext } from "./auth.js";
 import type { GatewayService } from "./gateway.service.js";
 
-const logger = new Logger("MtTranslate");
 const MAX_TRANSLATE_TOTAL_CHARS = 200_000;
 const TRANSLATE_TIMEOUT_MS = 30_000;
-const DEEPL_DEFAULT_PRO_ENDPOINT = "https://api.deepl.com/v2/translate";
-const DEEPL_DEFAULT_FREE_ENDPOINT = "https://api-free.deepl.com/v2/translate";
-const GOOGLE_DEFAULT_TRANSLATE_ENDPOINT =
-  "https://translation.googleapis.com/language/translate/v2";
-
 const DEEPL_MODEL_TYPES = new Set([
   "latency_optimized",
   "quality_optimized",
@@ -31,10 +24,6 @@ const DEEPL_MODEL_TYPES = new Set([
 const GOOGLE_TRANSLATE_MODELS = new Set(["nmt", "base"]);
 const GOOGLE_QUOTA_PATTERN =
   /\bquota\b|character limit|limit exceeded|resource[_ ]exhausted|\bbilling\b/i;
-
-function hashValue(value: string): string {
-  return createHash("sha256").update(value).digest("hex");
-}
 
 function trimTrailingSlash(url: string): string {
   return url.replace(/\/+$/, "");
@@ -66,9 +55,7 @@ export function resolveDeepLTranslateUrl(
       ? trimmed
       : `${trimmed}/v2/translate`;
   }
-  return apiKey.trim().endsWith(":fx")
-    ? DEEPL_DEFAULT_FREE_ENDPOINT
-    : DEEPL_DEFAULT_PRO_ENDPOINT;
+  return `${getAiProviderBaseUrl("deepl", apiKey)}/v2/translate`;
 }
 
 export function resolveGoogleTranslateUrl(baseUrl?: string): string {
@@ -79,7 +66,7 @@ export function resolveGoogleTranslateUrl(baseUrl?: string): string {
       ? trimmed
       : `${trimmed}/language/translate/v2`;
   }
-  return GOOGLE_DEFAULT_TRANSLATE_ENDPOINT;
+  return `${getAiProviderBaseUrl("google_translate")}/language/translate/v2`;
 }
 
 /** Google Cloud Translation v2 HTML-escapes its output even in `text` mode. */
@@ -109,36 +96,6 @@ export function decodeGoogleHtmlEntities(value: string): string {
         : _match;
     })
     .replaceAll("&amp;", "&");
-}
-
-function mapProviderHttpError(
-  isByok: boolean,
-  status: number,
-  bodyText: string,
-): { status: number; code: string } {
-  if (isByok) {
-    if (
-      status === 456 ||
-      status === 429 ||
-      (status === 403 && GOOGLE_QUOTA_PATTERN.test(bodyText))
-    ) {
-      return { status: 429, code: "BYOK_PROVIDER_QUOTA_EXCEEDED" };
-    }
-    if (status === 401 || status === 403) {
-      return { status: 401, code: "BYOK_PROVIDER_AUTH_FAILED" };
-    }
-    if (status === 400) {
-      return { status: 400, code: "INVALID_REQUEST" };
-    }
-    return { status: 503, code: "PROVIDER_FAILED" };
-  }
-  if (status === 400) {
-    return { status: 400, code: "INVALID_REQUEST" };
-  }
-  if (status === 429) {
-    return { status: 429, code: "PROVIDER_RATE_LIMITED" };
-  }
-  return { status: 503, code: "PROVIDER_FAILED" };
 }
 
 function parseJson(raw: string): Record<string, unknown> | null {
@@ -250,18 +207,81 @@ function parseGoogleResponse(
   };
 }
 
-function throwCachedError(errorValue: unknown): never {
-  if (errorValue && typeof errorValue === "object" && "code" in errorValue) {
-    const err = errorValue as { status?: unknown; code?: unknown };
-    const status =
-      typeof err.status === "number" && err.status >= 400 && err.status < 600
-        ? err.status
-        : 503;
-    const code = typeof err.code === "string" ? err.code : "PROVIDER_FAILED";
-    throw new HttpException({ code }, status);
-  }
-  throw new ServiceUnavailableException({ code: "PROVIDER_FAILED" });
+interface TranslationProvider {
+  request(
+    body: TranslateRequest,
+    model: string,
+    apiKey: string,
+    baseUrl?: string,
+  ): {
+    url: string;
+    headers: Record<string, string>;
+    body: Record<string, unknown>;
+  };
+  parse(
+    raw: string,
+    request: TranslateRequest,
+    inputChars: number,
+  ): ParsedProviderTranslation | null;
 }
+
+function translationSource(request: TranslateRequest) {
+  const source = request.sourceLanguage?.trim();
+  return source && source.toLowerCase() !== "auto" ? source : undefined;
+}
+
+const TRANSLATION_PROVIDERS = new Map<string, TranslationProvider>([
+  [
+    "deepl",
+    {
+      request(request, model, apiKey, baseUrl) {
+        const source = translationSource(request);
+        return {
+          url: resolveDeepLTranslateUrl(apiKey, baseUrl),
+          headers: { Authorization: `DeepL-Auth-Key ${apiKey}` },
+          body: {
+            text: request.texts,
+            target_lang: request.targetLanguage.toUpperCase(),
+            ...(source
+              ? { source_lang: normalizeDeepLSourceLanguage(source) }
+              : {}),
+            ...(request.format === "html" ? { tag_handling: "html" } : {}),
+            ...(DEEPL_MODEL_TYPES.has(model) ? { model_type: model } : {}),
+            show_billed_characters: true,
+          },
+        };
+      },
+      parse: (raw, request, chars) =>
+        parseDeepLResponse(parseJson(raw), request.texts, chars),
+    },
+  ],
+  [
+    "google_translate",
+    {
+      request(request, model, apiKey, baseUrl) {
+        const source = translationSource(request);
+        return {
+          url: resolveGoogleTranslateUrl(baseUrl),
+          headers: { "x-goog-api-key": apiKey },
+          body: {
+            q: request.texts,
+            target: request.targetLanguage,
+            ...(source ? { source } : {}),
+            format: request.format,
+            ...(GOOGLE_TRANSLATE_MODELS.has(model) ? { model } : {}),
+          },
+        };
+      },
+      parse: (raw, request, chars) =>
+        parseGoogleResponse(
+          parseJson(raw),
+          request.texts,
+          request.format,
+          chars,
+        ),
+    },
+  ],
+]);
 
 export async function handleTranslateHttp(
   service: GatewayService,
@@ -274,6 +294,7 @@ export async function handleTranslateHttp(
     byokMode?: ByokMode;
     byokApiKey?: string;
     fetchImpl?: typeof fetch;
+    signal?: AbortSignal;
   },
 ): Promise<TranslateResponse> {
   const { authContext, body } = options;
@@ -300,7 +321,6 @@ export async function handleTranslateHttp(
     options.byokApiKey,
   );
   const isByok = execCtx.mode === "byok";
-  const key = options.idempotencyKey;
 
   if (inputChars === 0) {
     if (isByok) {
@@ -328,243 +348,96 @@ export async function handleTranslateHttp(
     };
   }
 
-  let hold: { id: string } | undefined;
-  if (isByok) {
-    await service.billing
-      .authorizeByok(authContext.productId, {
-        accountId,
-        featureId,
-        modelId: targetModel.id,
-        ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
-      })
-      .catch((error) => service.rethrowBilling(error));
-  } else {
-    const fingerprint = hashValue(
-      JSON.stringify({
-        productId: authContext.productId,
-        accountId,
-        featureId,
-        modelId: targetModel.id,
-        texts: body.texts,
-        targetLanguage: body.targetLanguage,
-        sourceLanguage: body.sourceLanguage ?? null,
-        format: body.format,
-      }),
-    );
-    const existing = await service.outbox.findExisting(key);
-    if (existing) {
-      if (existing.fingerprint !== fingerprint) {
-        throw new ConflictException({ code: "IDEMPOTENCY_CONFLICT" });
-      }
-      if (existing.response) {
-        if (
-          typeof existing.response === "object" &&
-          "error" in existing.response &&
-          existing.response.error
-        ) {
-          throwCachedError(existing.response.error);
-        }
-        return existing.response as unknown as TranslateResponse;
-      }
-      throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
-    }
-    const reserved = await service.billing
-      .reserveMetered(
-        authContext.productId,
-        {
-          accountId,
-          featureId,
-          modelId: targetModel.id,
-          ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
-          meters: { characters: String(inputChars) },
-        },
-        key,
-      )
-      .catch((error) => service.rethrowBilling(error));
-    hold = reserved.hold;
-    const prior = await service.outbox.begin(
-      key,
-      fingerprint,
-      hold.id,
-      authContext.productId,
-    );
-    if (!prior.created) {
-      if (prior.response) {
-        if (
-          typeof prior.response === "object" &&
-          "error" in prior.response &&
-          prior.response.error
-        ) {
-          throwCachedError(prior.response.error);
-        }
-        return prior.response as unknown as TranslateResponse;
-      }
-      throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
-    }
-  }
-
-  const recordError = async (mapped: { status: number; code: string }) => {
-    if (isByok) {
-      await service.recordByokUsageDurable(authContext, key, {
-        accountId,
-        featureId,
-        modelId: targetModel.id,
-        meters: {},
-        status: "error",
-      });
-    } else if (hold) {
-      await service.outbox.enqueue(
-        key,
-        {
-          holdId: hold.id,
-          action: "commit",
-          usage: { meters: {}, status: "error" },
-        },
-        { error: mapped },
-      );
-      void service.outbox.flush().catch(() => undefined);
-    }
-  };
-
-  const apiKey = execCtx.keys[targetModel.provider] ?? "";
-  const fetchFn = options.fetchImpl ?? fetch;
-  const sourceLang = body.sourceLanguage?.trim();
-  const hasSourceLang =
-    Boolean(sourceLang) && sourceLang!.toLowerCase() !== "auto";
-
-  let url: string;
-  let headers: Record<string, string>;
-  let requestBody: Record<string, unknown>;
-
-  if (targetModel.provider === "deepl") {
-    url = resolveDeepLTranslateUrl(apiKey, execCtx.configs.deepl?.baseUrl);
-    headers = {
-      Authorization: `DeepL-Auth-Key ${apiKey}`,
-      "Content-Type": "application/json",
-    };
-    requestBody = {
-      text: body.texts,
-      target_lang: body.targetLanguage.toUpperCase(),
-      ...(hasSourceLang
-        ? { source_lang: normalizeDeepLSourceLanguage(sourceLang!) }
-        : {}),
-      ...(body.format === "html" ? { tag_handling: "html" } : {}),
-      ...(DEEPL_MODEL_TYPES.has(targetModel.model)
-        ? { model_type: targetModel.model }
-        : {}),
-      show_billed_characters: true,
-    };
-  } else if (targetModel.provider === "google_translate") {
-    url = resolveGoogleTranslateUrl(execCtx.configs.google_translate?.baseUrl);
-    headers = {
-      "x-goog-api-key": apiKey,
-      "Content-Type": "application/json",
-    };
-    requestBody = {
-      q: body.texts,
-      target: body.targetLanguage,
-      ...(hasSourceLang ? { source: sourceLang! } : {}),
-      format: body.format,
-      ...(GOOGLE_TRANSLATE_MODELS.has(targetModel.model)
-        ? { model: targetModel.model }
-        : {}),
-    };
-  } else {
-    const mapped = { status: 400, code: "UNSUPPORTED_PROVIDER" };
-    await recordError(mapped);
-    throw new HttpException({ code: mapped.code }, mapped.status);
-  }
-
-  let response: Response;
-  try {
-    response = await fetchFn(url, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(requestBody),
-      signal: AbortSignal.timeout(TRANSLATE_TIMEOUT_MS),
-    });
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    logger.warn(
-      `MT upstream request failed (provider=${targetModel.provider}, model=${targetModel.model}, byok=${isByok}): ${reason}`,
-    );
-    const mapped = { status: 503, code: "PROVIDER_FAILED" };
-    if (isByok) {
-      await recordError(mapped);
-    } else if (hold) {
-      await service.billing
-        .reportDiscrepancy(
-          authContext.productId,
-          hold.id,
-          "provider_outcome_unknown",
-        )
-        .catch(() => undefined);
-    }
-    throw new HttpException({ code: mapped.code }, mapped.status);
-  }
-
-  const rawText = await response.text().catch(() => "");
-  if (!response.ok) {
-    const snippet = rawText.replace(/\s+/g, " ").trim().slice(0, 300);
-    logger.warn(
-      `MT upstream returned HTTP ${response.status} (provider=${targetModel.provider}, model=${targetModel.model}, byok=${isByok}): ${snippet}`,
-    );
-    const mapped = mapProviderHttpError(isByok, response.status, rawText);
-    await recordError(mapped);
-    throw new HttpException({ code: mapped.code }, mapped.status);
-  }
-
-  const payload = parseJson(rawText);
-  const parsed =
-    targetModel.provider === "deepl"
-      ? parseDeepLResponse(payload, body.texts, inputChars)
-      : parseGoogleResponse(payload, body.texts, body.format, inputChars);
-  if (!parsed) {
-    logger.warn(
-      `MT upstream returned invalid or empty payload (provider=${targetModel.provider}, model=${targetModel.model}, byok=${isByok})`,
-    );
-    const mapped = { status: 503, code: "PROVIDER_FAILED" };
-    await recordError(mapped);
-    throw new HttpException({ code: mapped.code }, mapped.status);
-  }
-
-  const result: TranslateResponse = {
-    translations: parsed.translations,
-    ...(parsed.detectedSourceLanguage
-      ? { detectedSourceLanguage: parsed.detectedSourceLanguage }
-      : {}),
-    provider: targetModel.provider,
-    model: targetModel.model,
-    usage: { characters: parsed.billedChars },
-  };
-  const meters = { characters: String(parsed.billedChars) };
-  const rawUsage = {
-    inputCharacters: inputChars,
-    billedCharacters: parsed.billedChars,
-    textCount: body.texts.length,
-  };
-
-  if (isByok) {
-    await service.recordByokUsageDurable(authContext, key, {
+  return executeOperation(
+    service,
+    options,
+    {
       accountId,
       featureId,
       modelId: targetModel.id,
-      meters,
-      rawUsage,
-      status: "ok",
-    });
-  } else if (hold) {
-    await service.outbox.enqueue(
-      key,
-      {
-        holdId: hold.id,
-        action: "commit",
-        usage: { meters, rawUsage, status: "ok" },
-      },
-      result as unknown as Record<string, unknown>,
-    );
-    void service.outbox.flush().catch(() => undefined);
-  }
+      provider: targetModel.provider,
+    },
+    requestFingerprint({
+      productId: authContext.productId,
+      accountId,
+      featureId,
+      modelId: targetModel.id,
+      texts: body.texts,
+      targetLanguage: body.targetLanguage,
+      sourceLanguage: body.sourceLanguage ?? null,
+      format: body.format,
+    }),
+    {
+      estimateHold: () => ({ meters: { characters: String(inputChars) } }),
+      async execute({ signal }) {
+        const provider = TRANSLATION_PROVIDERS.get(targetModel.provider);
+        if (!provider)
+          throw new UpstreamFailure({
+            status: 400,
+            code: "UNSUPPORTED_PROVIDER",
+          });
+        const request = provider.request(
+          body,
+          targetModel.model,
+          execCtx.keys[targetModel.provider] ?? "",
+          execCtx.configs[targetModel.provider]?.baseUrl,
+        );
+        const fetchFn = options.fetchImpl ?? fetch;
 
-  return result;
+        let response: Response;
+        try {
+          response = await fetchFn(request.url, {
+            method: "POST",
+            headers: { ...request.headers, "Content-Type": "application/json" },
+            body: JSON.stringify(request.body),
+            signal: signal
+              ? AbortSignal.any([
+                  signal,
+                  AbortSignal.timeout(TRANSLATE_TIMEOUT_MS),
+                ])
+              : AbortSignal.timeout(TRANSLATE_TIMEOUT_MS),
+          });
+        } catch {
+          throw new UpstreamFailure(
+            { status: 503, code: "PROVIDER_FAILED" },
+            true,
+          );
+        }
+        const rawText = await response.text().catch(() => "");
+        if (!response.ok) {
+          throw new UpstreamFailure(
+            mapProviderHttpError(isByok, response.status, {
+              invalidRequest: true,
+              quotaExceeded:
+                response.status === 456 ||
+                (response.status === 403 && GOOGLE_QUOTA_PATTERN.test(rawText)),
+            }),
+          );
+        }
+
+        const parsed = provider.parse(rawText, body, inputChars);
+        if (!parsed)
+          throw new UpstreamFailure({ status: 503, code: "PROVIDER_FAILED" });
+
+        const result: TranslateResponse = {
+          translations: parsed.translations,
+          ...(parsed.detectedSourceLanguage
+            ? { detectedSourceLanguage: parsed.detectedSourceLanguage }
+            : {}),
+          provider: targetModel.provider,
+          model: targetModel.model,
+          usage: { characters: parsed.billedChars },
+        };
+        const meters = { characters: String(parsed.billedChars) };
+        const rawUsage = {
+          inputCharacters: inputChars,
+          billedCharacters: parsed.billedChars,
+          textCount: body.texts.length,
+        };
+
+        return { response: result, usage: { meters, rawUsage, status: "ok" } };
+      },
+    },
+    execCtx,
+  );
 }

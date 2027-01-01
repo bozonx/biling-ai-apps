@@ -9,6 +9,11 @@ function files(dir) {
   );
 }
 const example = readFileSync(".env.example", "utf8");
+const providerEnvKeys = [
+  ...readFileSync("packages/contracts/src/index.ts", "utf8").matchAll(
+    /envKey:\s*"([A-Z_]+)"/g,
+  ),
+].map((match) => match[1]);
 const missing = [
   ...new Set(
     ["apps/api/src", "apps/gateway/src", "prisma"]
@@ -18,7 +23,8 @@ const missing = [
         [...readFileSync(p, "utf8").matchAll(/process\.env\.([A-Z_]+)/g)].map(
           (m) => m[1],
         ),
-      ),
+      )
+      .concat(providerEnvKeys),
   ),
 ].filter((key) => !example.includes(`${key}=`));
 if (missing.length)

@@ -1,3 +1,4 @@
+import type { PricingDimensions } from "@billing/contracts";
 import {
   walletSchema,
   operationsSchema,
@@ -104,6 +105,7 @@ export class BillingClient {
       featureId: string;
       modelId?: string;
       meters: Record<string, string>;
+      dimensions?: PricingDimensions;
       actorId?: string;
     },
     apiKey: string,
@@ -131,6 +133,7 @@ export class BillingClient {
     apiKey: string,
     usage: {
       meters: Record<string, string>;
+      dimensions?: PricingDimensions;
       providerCostNanos?: string;
       rawUsage?: Record<string, unknown>;
       status?: "ok" | "partial" | "error";
@@ -322,6 +325,7 @@ export class BillingClient {
       modelId?: string;
       actorId?: string;
       meters: Record<string, string>;
+      dimensions?: PricingDimensions;
       rawUsage?: Record<string, unknown>;
       status?: "ok" | "partial" | "error";
     },

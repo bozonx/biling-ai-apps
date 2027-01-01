@@ -785,18 +785,47 @@ UsageEventKey productId, idempotencyKey, usageEventId   PK (productId, idempoten
 
 ```
 AiModel            id, provider, model, variant ('standard'|'reasoning'|'batch'|'flex'|…),
-                   kind: 'llm'|'stt'|'tts'|'image'|'video'|'mt'|'embed', status
+                   kind: string, status, displayName?, capabilities (jsonb)
                    UNIQUE (provider, model, variant)
 ModelPriceVersion  id, modelId, version, effectiveFrom, publishedAt?,
                    source: 'manual'|'seed'|'sync'|'provider-api', approvedBy
                    -- действует последняя опубликованная с effectiveFrom <= t
 ModelPriceItem     priceVersionId, meter, unitNanos, per (1 | 1e6 …),
-                   tier? { fromContextTokens, … }, minBillableUnits?
+                   tier? (jsonb), minBillableUnits?
 ```
 
 Цена — набор строк «счётчик → цена за единицу», с тирами (Gemini дороже при
 контексте свыше 200k) и минимальной тарификацией (Groq STT — минимум 10 с).
-Новый тип модели не требует миграции схемы.
+Типы моделей и схема `capabilities` по типу описаны в `@billing/contracts`.
+Операции веб-модели задаются массивом `capabilities.operations` со значениями
+`search` и `fetch`. Для каждой операции можно настроить модель по умолчанию
+в соответствующей функции продукта.
+
+Тариф можно задать порогом `{"type":"context_tokens","from":200000}` или
+атрибутами `{"type":"attributes","attributes":{"resolution":"1080p","with_audio":true}}`.
+Старые пороги `{"fromContextTokens":200000}` действуют наравне с новым форматом.
+Атрибуты сопоставляются по точному совпадению ключей и значений. Приоритет
+получает подходящая строка с наибольшим числом атрибутов. Для порогов контекста
+действует наибольший достигнутый порог. При нескольких одинаково специфичных
+тарифах по атрибутам API возвращает `AMBIGUOUS_PRICE_TIER`.
+
+Адаптер передаёт `dimensions` вместе с `meters` при резервировании.
+Продление использует параметры резерва. При списании адаптер может передать
+фактические `dimensions`, которые сохраняются в событии потребления.
+`AI_METER_REGISTRY` описывает единицы известных счётчиков, виды моделей и
+переходы на базовую цену. Таблица цен также принимает пользовательские
+имена счётчиков.
+
+### Добавление операции gateway
+
+Настройки провайдера, переменная окружения, параметры проверки ключа,
+псевдонимы LiteLLM и начальные оценки задаются в `AI_PROVIDER_REGISTRY`.
+HTTP-операция использует `resolveTarget` для выбора модели и функции и
+`executeOperation` для BYOK или платного вызова. Адаптер задаёт
+`estimateHold` и `execute`, который возвращает ответ и фактическое потребление.
+Для длительной операции можно настроить `lease` с периодическим продлением
+резерва и обновлением heartbeat. SSE и WebSocket используют общие функции
+резервирования, продления и завершения.
 
 ### 10.3. Правила расчёта
 

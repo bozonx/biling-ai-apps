@@ -46,17 +46,31 @@ export function rethrowBillingError(error: unknown): never {
   throw error;
 }
 
-export function mapByokProviderError(error: unknown): {
-  status: number;
-  code: string;
-} {
-  if (error instanceof ProviderRejected) {
-    if (error.status === 401 || error.status === 403) {
-      return { status: 401, code: "BYOK_PROVIDER_AUTH_FAILED" };
-    }
-    if (error.status === 429) {
-      return { status: 429, code: "BYOK_PROVIDER_QUOTA_EXCEEDED" };
-    }
-  }
+export function mapProviderHttpError(
+  byok: boolean,
+  status: number,
+  options?: {
+    invalidRequest?: boolean;
+    quotaExceeded?: boolean;
+    preservePlatformStatus?: boolean;
+  },
+): { status: number; code: string } {
+  if (byok && (status === 429 || options?.quotaExceeded))
+    return { status: 429, code: "BYOK_PROVIDER_QUOTA_EXCEEDED" };
+  if (byok && (status === 401 || status === 403))
+    return { status: 401, code: "BYOK_PROVIDER_AUTH_FAILED" };
+  if (!byok && options?.preservePlatformStatus && status >= 400 && status < 600)
+    return { status, code: "PROVIDER_FAILED" };
+  if (options?.invalidRequest && status === 400)
+    return { status: 400, code: "INVALID_REQUEST" };
+  if (!byok && status === 429 && options?.invalidRequest)
+    return { status: 429, code: "PROVIDER_RATE_LIMITED" };
   return { status: 503, code: "PROVIDER_FAILED" };
+}
+
+export function mapByokProviderError(error: unknown) {
+  return mapProviderHttpError(
+    true,
+    error instanceof ProviderRejected ? (error.status ?? 503) : 503,
+  );
 }

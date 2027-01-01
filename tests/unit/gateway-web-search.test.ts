@@ -283,6 +283,26 @@ describe("web search contracts and model resolver", () => {
     expect(fetchTarget.featureId).toBe(FETCH_FEATURE_ID);
   });
 
+  it("selects a fetch model from its capabilities when no default model is configured", () => {
+    const catalog = {
+      ...TEST_CATALOG,
+      models: TEST_CATALOG.models.map((model) => ({
+        ...model,
+        model: model.id === JINA_READER_MODEL_ID ? "document-v2" : model.model,
+        capabilities: {
+          operations: [model.id === JINA_READER_MODEL_ID ? "fetch" : "search"],
+        },
+      })),
+      features: TEST_CATALOG.features.map((feature) => ({
+        ...feature,
+        defaultModelId: null,
+      })),
+    };
+    expect(resolveWebTarget(catalog, ACCOUNT_ID, "fetch").model.id).toBe(
+      JINA_READER_MODEL_ID,
+    );
+  });
+
   it("normalizes site and locale headers", () => {
     expect(normalizeSiteFilter("site:example.com")).toBe("example.com");
     expect(normalizeSiteFilter("  docs.rs  ")).toBe("docs.rs");

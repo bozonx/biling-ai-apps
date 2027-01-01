@@ -43,7 +43,16 @@ export function formatPriceTier(
   tier?: Record<string, unknown> | null,
 ): string | undefined {
   if (!tier || typeof tier !== "object") return undefined;
-  const entries = Object.entries(tier).filter(
+  const attributes =
+    tier.type === "attributes" &&
+    tier.attributes &&
+    typeof tier.attributes === "object"
+      ? tier.attributes
+      : undefined;
+  const values =
+    attributes ??
+    (tier.type === "context_tokens" ? { fromContextTokens: tier.from } : tier);
+  const entries = Object.entries(values).filter(
     ([, v]) => v !== undefined && v !== null && v !== "",
   );
   if (!entries.length) return undefined;

@@ -1,3 +1,10 @@
+import { meterNameSchema, modelPriceTierSchema } from "@billing/contracts";
+import {
+  legacyModelCapabilities,
+  legacyModelCapabilitiesSchema,
+  modelCapabilitiesSchema,
+  type AiModelKind,
+} from "@billing/contracts";
 import { Prisma } from "./generated/prisma/client.js";
 import { tiersSchema } from "./metering.js";
 import { WalletService } from "./wallet.js";
@@ -81,14 +88,29 @@ const providerName = z
   .min(1)
   .max(120)
   .regex(/^[a-z0-9][a-z0-9_-]*$/);
+function parseModelCapabilities(
+  kind: AiModelKind,
+  input: { capabilities?: Record<string, unknown> } & object,
+  previous: unknown = {},
+) {
+  const result = modelCapabilitiesSchema(kind).safeParse({
+    ...(input.capabilities
+      ? legacyModelCapabilitiesSchema.parse(previous)
+      : (previous as object)),
+    ...input.capabilities,
+    ...legacyModelCapabilitiesSchema.parse(input),
+  });
+  if (!result.success)
+    throw new BadRequestException({ code: "INVALID_REQUEST" });
+  return result.data;
+}
+
 const modelPriceItemSchema = z.object({
-  meter: name,
+  meter: meterNameSchema,
   unitNanos: z.string().regex(/^(0|[1-9][0-9]{0,18})$/),
   per: amount,
   minBillableUnits: amount.optional(),
-  tier: z
-    .object({ fromContextTokens: z.number().int().nonnegative() })
-    .optional(),
+  tier: modelPriceTierSchema.nullable().optional(),
 });
 const quotaOverPolicySchema = z.object({
   mode: z.enum(["deny", "read_only"]),
@@ -104,17 +126,8 @@ const actionSchema = z.discriminatedUnion("action", [
     kind: aiModelKindSchema,
     status: aiModelStatusSchema.optional(),
     displayName: z.string().trim().max(120).nullable().optional(),
-    contextWindowTokens: z.number().int().positive().nullable().optional(),
-    maxOutputTokens: z.number().int().positive().nullable().optional(),
-    canUseImages: z.boolean().optional(),
-    canUseAudio: z.boolean().optional(),
-    canUseVideo: z.boolean().optional(),
-    canUsePdf: z.boolean().optional(),
-    canUseTools: z.boolean().optional(),
-    supportsReasoning: z.boolean().optional(),
-    supportsStructuredOutput: z.boolean().optional(),
-    supportsWebSearch: z.boolean().optional(),
-    supportsDiarization: z.boolean().optional(),
+    ...legacyModelCapabilitiesSchema.shape,
+    capabilities: z.record(z.string(), z.unknown()).optional(),
   }),
   z.object({
     action: z.literal("productAiModel"),
@@ -455,17 +468,8 @@ const actionSchema = z.discriminatedUnion("action", [
     kind: aiModelKindSchema.optional(),
     status: aiModelStatusSchema.optional(),
     displayName: z.string().trim().max(120).nullable().optional(),
-    contextWindowTokens: z.number().int().positive().nullable().optional(),
-    maxOutputTokens: z.number().int().positive().nullable().optional(),
-    canUseImages: z.boolean().optional(),
-    canUseAudio: z.boolean().optional(),
-    canUseVideo: z.boolean().optional(),
-    canUsePdf: z.boolean().optional(),
-    canUseTools: z.boolean().optional(),
-    supportsReasoning: z.boolean().optional(),
-    supportsStructuredOutput: z.boolean().optional(),
-    supportsWebSearch: z.boolean().optional(),
-    supportsDiarization: z.boolean().optional(),
+    ...legacyModelCapabilitiesSchema.shape,
+    capabilities: z.record(z.string(), z.unknown()).optional(),
   }),
   z.object({
     action: z.literal("updateProductAiModel"),
@@ -2296,7 +2300,10 @@ export class AdminController {
       versions,
       offers,
       keys,
-      aiModels,
+      aiModels: aiModels.map((model) => ({
+        ...model,
+        ...legacyModelCapabilities(model.capabilities),
+      })),
       modelPrices,
       markups,
       productAiModels,
@@ -2416,39 +2423,7 @@ export class AdminController {
               ...(input.displayName !== undefined
                 ? { displayName: input.displayName || null }
                 : {}),
-              ...(input.contextWindowTokens !== undefined
-                ? { contextWindowTokens: input.contextWindowTokens }
-                : {}),
-              ...(input.maxOutputTokens !== undefined
-                ? { maxOutputTokens: input.maxOutputTokens }
-                : {}),
-              ...(input.canUseImages !== undefined
-                ? { canUseImages: input.canUseImages }
-                : {}),
-              ...(input.canUseAudio !== undefined
-                ? { canUseAudio: input.canUseAudio }
-                : {}),
-              ...(input.canUseVideo !== undefined
-                ? { canUseVideo: input.canUseVideo }
-                : {}),
-              ...(input.canUsePdf !== undefined
-                ? { canUsePdf: input.canUsePdf }
-                : {}),
-              ...(input.canUseTools !== undefined
-                ? { canUseTools: input.canUseTools }
-                : {}),
-              ...(input.supportsReasoning !== undefined
-                ? { supportsReasoning: input.supportsReasoning }
-                : {}),
-              ...(input.supportsStructuredOutput !== undefined
-                ? { supportsStructuredOutput: input.supportsStructuredOutput }
-                : {}),
-              ...(input.supportsWebSearch !== undefined
-                ? { supportsWebSearch: input.supportsWebSearch }
-                : {}),
-              ...(input.supportsDiarization !== undefined
-                ? { supportsDiarization: input.supportsDiarization }
-                : {}),
+              capabilities: parseModelCapabilities(input.kind, input),
             },
           });
           break;
@@ -2694,6 +2669,7 @@ export class AdminController {
               items: {
                 create: input.items.map((item) => ({
                   ...item,
+                  tier: item.tier ?? undefined,
                   minBillableUnits:
                     item.minBillableUnits === undefined
                       ? undefined
@@ -2732,6 +2708,7 @@ export class AdminController {
                     items: {
                       create: input.items.map((item) => ({
                         ...item,
+                        tier: item.tier ?? undefined,
                         minBillableUnits:
                           item.minBillableUnits === undefined
                             ? undefined
@@ -3323,39 +3300,13 @@ export class AdminController {
               ...(input.displayName !== undefined
                 ? { displayName: input.displayName || null }
                 : {}),
-              ...(input.contextWindowTokens !== undefined
-                ? { contextWindowTokens: input.contextWindowTokens }
-                : {}),
-              ...(input.maxOutputTokens !== undefined
-                ? { maxOutputTokens: input.maxOutputTokens }
-                : {}),
-              ...(input.canUseImages !== undefined
-                ? { canUseImages: input.canUseImages }
-                : {}),
-              ...(input.canUseAudio !== undefined
-                ? { canUseAudio: input.canUseAudio }
-                : {}),
-              ...(input.canUseVideo !== undefined
-                ? { canUseVideo: input.canUseVideo }
-                : {}),
-              ...(input.canUsePdf !== undefined
-                ? { canUsePdf: input.canUsePdf }
-                : {}),
-              ...(input.canUseTools !== undefined
-                ? { canUseTools: input.canUseTools }
-                : {}),
-              ...(input.supportsReasoning !== undefined
-                ? { supportsReasoning: input.supportsReasoning }
-                : {}),
-              ...(input.supportsStructuredOutput !== undefined
-                ? { supportsStructuredOutput: input.supportsStructuredOutput }
-                : {}),
-              ...(input.supportsWebSearch !== undefined
-                ? { supportsWebSearch: input.supportsWebSearch }
-                : {}),
-              ...(input.supportsDiarization !== undefined
-                ? { supportsDiarization: input.supportsDiarization }
-                : {}),
+              capabilities: parseModelCapabilities(
+                input.kind ?? aiModelKindSchema.parse(current.kind),
+                input,
+                input.kind === undefined || input.kind === current.kind
+                  ? current.capabilities
+                  : {},
+              ),
             },
           });
           if (input.status === "disabled") {

@@ -1,3 +1,4 @@
+import type { PricingDimensions } from "@billing/contracts";
 import { BillingHttpError } from "@billing/client";
 import {
   byokAuthorizeResponseSchema,
@@ -178,6 +179,7 @@ export class InternalBillingClient {
       modelId?: string;
       actorId?: string;
       meters: Record<string, string>;
+      dimensions?: PricingDimensions;
     },
     idempotencyKey: string,
   ) {
@@ -203,6 +205,7 @@ export class InternalBillingClient {
     holdId: string,
     usage: {
       meters: Record<string, string>;
+      dimensions?: PricingDimensions;
       providerCostNanos?: string;
       rawUsage?: Record<string, unknown>;
       status?: "ok" | "partial" | "error";
@@ -248,6 +251,7 @@ export class InternalBillingClient {
       modelId?: string;
       actorId?: string;
       meters: Record<string, string>;
+      dimensions?: PricingDimensions;
       rawUsage?: Record<string, unknown>;
       status?: "ok" | "partial" | "error";
     },

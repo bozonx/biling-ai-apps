@@ -1,3 +1,5 @@
+import { pricingDimensionsSchema } from "@billing/contracts";
+import { legacyModelCapabilities } from "@billing/contracts";
 import { metersSchema, meteredUsageSchema } from "./metering.js";
 import { json } from "./json.js";
 import {
@@ -185,17 +187,8 @@ export class BillingController {
         status: aiModel.status,
         hasActivePrice: aiModel.priceVersions.length > 0,
         displayName: aiModel.displayName,
-        contextWindowTokens: aiModel.contextWindowTokens,
-        maxOutputTokens: aiModel.maxOutputTokens,
-        canUseImages: aiModel.canUseImages,
-        canUseAudio: aiModel.canUseAudio,
-        canUseVideo: aiModel.canUseVideo,
-        canUsePdf: aiModel.canUsePdf,
-        canUseTools: aiModel.canUseTools,
-        supportsReasoning: aiModel.supportsReasoning,
-        supportsStructuredOutput: aiModel.supportsStructuredOutput,
-        supportsWebSearch: aiModel.supportsWebSearch,
-        supportsDiarization: aiModel.supportsDiarization,
+        ...legacyModelCapabilities(aiModel.capabilities),
+        capabilities: aiModel.capabilities,
       })),
       features: features.map((feature) => ({
         id: feature.id,
@@ -602,6 +595,7 @@ export class BillingController {
           modelId: z.uuid().optional(),
           actorId: z.uuid().optional(),
           meters: metersSchema,
+          dimensions: pricingDimensionsSchema.optional(),
           rawUsage: z.record(z.string(), z.unknown()).optional(),
           status: z.enum(["ok", "partial", "error"]).default("ok"),
         })
@@ -739,6 +733,7 @@ export class BillingController {
               modelId: z.uuid().optional(),
               actorId: z.uuid().optional(),
               meters: metersSchema,
+              dimensions: pricingDimensionsSchema.optional(),
             })
             .strict(),
           body,

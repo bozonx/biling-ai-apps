@@ -1,6 +1,16 @@
 import {
+  beginMeteredExecution,
+  executeOperation,
+  requestFingerprint,
+  runMeteredOperation,
+  settleMeteredExecution,
+  startHoldLease,
+  UpstreamFailure,
+} from "./execution.js";
+import type { AiModelKind } from "@billing/contracts";
+import { envProviderKeys } from "./config.js";
+import {
   BadRequestException,
-  ConflictException,
   ForbiddenException,
   HttpException,
   Injectable,
@@ -56,6 +66,15 @@ import type { MeteredUsagePayload } from "./provider-usage.js";
 
 const DEFAULT_CHAT_MAX_OUTPUT_TOKENS = 4096;
 const CATALOG_CACHE_TTL_MS = 30_000;
+
+function mapLlmOperationError(error: unknown, byok: boolean) {
+  return new UpstreamFailure(
+    byok
+      ? mapByokProviderError(error)
+      : { status: 503, code: "PROVIDER_FAILED" },
+    !(error instanceof ProviderRejected),
+  );
+}
 
 @Injectable()
 export class GatewayService implements OnModuleInit, OnModuleDestroy {
@@ -128,22 +147,8 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     await this.pool.end();
   }
 
-  private envProviderKeys(): Record<string, string | undefined> {
-    return {
-      google: this.cfg.GEMINI_API_KEY,
-      openrouter: this.cfg.OPENROUTER_API_KEY,
-      openai: this.cfg.OPENAI_API_KEY,
-      anthropic: this.cfg.ANTHROPIC_API_KEY,
-      deepseek: this.cfg.DEEPSEEK_API_KEY,
-      deepgram: this.cfg.DEEPGRAM_API_KEY,
-      groq: this.cfg.GROQ_API_KEY,
-      deepl: this.cfg.DEEPL_API_KEY,
-      google_translate: this.cfg.GOOGLE_TRANSLATE_API_KEY,
-      jina: this.cfg.JINA_API_KEY,
-      tavily: this.cfg.TAVILY_API_KEY,
-      brave: this.cfg.BRAVE_API_KEY,
-      serper: this.cfg.SERPER_API_KEY,
-    };
+  private envProviderKeys() {
+    return envProviderKeys(this.cfg);
   }
 
   rethrowBilling(error: unknown): never {
@@ -269,7 +274,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
 
   async listModels(
     authContext: GatewayAuthContext,
-    kindFilter: "llm" | "stt" | "mt" | "search" | "all" = "llm",
+    kindFilter: AiModelKind | "all" = "llm",
   ) {
     const catalog = await this.getCatalog(authContext.productId);
     const { keys } = await this.credentialCache.getPlatformCredentials(
@@ -382,189 +387,124 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     const requestedByokMode = input.byokMode ?? headers?.byokMode;
     const requestedByokKey = headers?.byokApiKey;
 
+    const options = {
+      authContext,
+      idempotencyKey: key,
+      byokMode: requestedByokMode,
+      byokApiKey: requestedByokKey,
+    };
+    const fingerprint = requestFingerprint({
+      productId,
+      input: effectiveInput,
+    });
+    const estimateHold = () => ({
+      meters: {
+        input_tokens: String(
+          input.messages.reduce(
+            (total, message) =>
+              total + Math.ceil(Buffer.byteLength(message.content) / 3),
+            0,
+          ) +
+            input.messages.length * 12,
+        ),
+        output_tokens: String(input.maxOutputTokens),
+      },
+    });
     if (
       requestedByokMode === "byok" ||
       requestedByokMode === "auto" ||
       requestedByokKey
     ) {
-      const targetModel = input.modelId
-        ? catalog.models.find((m) => m.id === input.modelId)
-        : (() => {
-            const feature = catalog.features.find(
-              (f) => f.id === input.featureId,
-            );
-            return feature?.defaultModelId
-              ? catalog.models.find((m) => m.id === feature.defaultModelId)
-              : undefined;
-          })();
-      if (!targetModel) {
-        throw new BadRequestException({ code: "MODEL_NOT_FOUND" });
-      }
-      const execCtx = await this.resolveExecutionContext(
+      const defaultModel = catalog.features.find(
+        (feature) => feature.id === input.featureId,
+      )?.defaultModelId;
+      const model = catalog.models.find(
+        (entry) => entry.id === (input.modelId ?? defaultModel),
+      );
+      if (!model) throw new BadRequestException({ code: "MODEL_NOT_FOUND" });
+      const credentials = await this.resolveExecutionContext(
         authContext,
         accountId,
-        targetModel.provider,
+        model.provider,
         requestedByokMode,
         requestedByokKey,
       );
-      if (execCtx.mode === "byok") {
-        await this.billing
-          .authorizeByok(productId, {
+      if (credentials.mode === "byok") {
+        return executeOperation(
+          this,
+          options,
+          {
             accountId,
             featureId: input.featureId,
-            modelId: targetModel.id,
-            ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
-          })
-          .catch(rethrowBillingError);
-        let result;
-        try {
-          result = await generate(
-            targetModel,
-            input.messages,
-            input.maxOutputTokens,
-            execCtx.keys,
-            fetch,
-            undefined,
-            execCtx.configs,
-          );
-        } catch (error) {
-          await this.recordByokUsageDurable(authContext, key, {
-            accountId,
-            featureId: input.featureId,
-            modelId: targetModel.id,
-            meters: {},
-            status: "error",
-          });
-          const mapped = mapByokProviderError(error);
-          throw new HttpException({ code: mapped.code }, mapped.status);
-        }
-        await this.recordByokUsageDurable(authContext, key, {
-          accountId,
-          featureId: input.featureId,
-          modelId: targetModel.id,
-          meters: result.usage.meters,
-          ...(result.usage.rawUsage ? { rawUsage: result.usage.rawUsage } : {}),
-          status: "ok",
-        });
-        return result.response;
+            modelId: model.id,
+            provider: model.provider,
+          },
+          fingerprint,
+          {
+            estimateHold,
+            execute: ({ credentials, captureUsage }) =>
+              generate(
+                model,
+                input.messages,
+                input.maxOutputTokens,
+                credentials.keys,
+                fetch,
+                captureUsage,
+                credentials.configs,
+              ),
+            mapError: mapLlmOperationError,
+          },
+          credentials,
+        );
       }
     }
 
-    const fingerprint = createHash("sha256")
-      .update(JSON.stringify({ productId, input: effectiveInput }))
-      .digest("hex");
-    const existing = await this.outbox.findExisting(key);
-    if (existing) {
-      if (existing.fingerprint !== fingerprint)
-        throw new ConflictException({ code: "IDEMPOTENCY_CONFLICT" });
-      if (existing.response) {
-        if ((existing.response as { error?: unknown }).error)
-          throw new ServiceUnavailableException({ code: "PROVIDER_FAILED" });
-        return existing.response;
-      }
-      throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
-    }
-    const estimatedInput =
-      input.messages.reduce(
-        (n, m) => n + Math.ceil(Buffer.byteLength(m.content) / 3),
-        0,
-      ) +
-      input.messages.length * 12;
-    const { hold, model } = await this.billing
-      .reserveMetered(
-        productId,
-        {
-          accountId,
-          featureId: input.featureId,
-          ...(input.modelId ? { modelId: input.modelId } : {}),
-          ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
-          meters: {
-            input_tokens: String(estimatedInput),
-            output_tokens: String(input.maxOutputTokens),
-          },
-        },
-        key,
-      )
-      .catch(rethrowBillingError);
+    const execution = await beginMeteredExecution(
+      this,
+      options,
+      {
+        accountId,
+        featureId: input.featureId,
+        ...(input.modelId ? { modelId: input.modelId } : {}),
+      },
+      fingerprint,
+      estimateHold,
+      "platform",
+    );
+    if (execution.state === "cached") return execution.response;
+    if (execution.state !== "platform")
+      throw new Error("Platform hold was not created");
+
+    const { model } = execution;
     const platform = await this.credentialCache.getPlatformCredentials(
       productId,
       this.envProviderKeys(),
     );
-    const prior = await this.outbox.begin(key, fingerprint, hold.id, productId);
-    if (!prior.created) {
-      if (prior.response) {
-        if ((prior.response as { error?: unknown }).error)
-          throw new ServiceUnavailableException({ code: "PROVIDER_FAILED" });
-        return prior.response;
-      }
-      throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
-    }
-    let result;
-    let captured = false;
-    let capturedUsage: MeteredUsagePayload | undefined;
-    try {
-      result = await generate(
-        model,
-        input.messages,
-        input.maxOutputTokens,
-        platform.keys,
-        fetch,
-        async (usage) => {
-          capturedUsage = usage;
-          await this.outbox.enqueue(
-            key,
-            {
-              holdId: hold.id,
-              action: "commit",
-              usage,
-            },
-            null,
-          );
-          captured = true;
-        },
-        platform.configs,
-      );
-    } catch (error) {
-      if (capturedUsage)
-        await this.outbox.enqueue(
-          key,
-          {
-            holdId: hold.id,
-            action: "commit",
-            usage: { ...capturedUsage, status: "partial" },
-          },
-          { error: { code: "PROVIDER_FAILED" } },
-        );
-      if (!captured && error instanceof ProviderRejected)
-        await this.outbox.enqueue(
-          key,
-          {
-            holdId: hold.id,
-            action: "commit",
-            usage: {
-              meters: {},
-              status: "error",
-              ...(getAiProviderCostMode(model.provider) === "provider_cost"
-                ? { providerCostNanos: "0" }
-                : {}),
-            },
-          },
-          { error: { code: "PROVIDER_FAILED" } },
-        );
-      else if (!captured)
-        await this.billing
-          .reportDiscrepancy(productId, hold.id, "provider_outcome_unknown")
-          .catch(() => undefined);
-      this.triggerFlush();
-      throw new ServiceUnavailableException({ code: "PROVIDER_FAILED" });
-    }
-    await this.outbox.enqueue(
-      key,
-      { holdId: hold.id, action: "commit", usage: result.usage },
-      result.response,
+    return runMeteredOperation(
+      this,
+      options,
+      {
+        accountId,
+        featureId: input.featureId,
+        modelId: model.id,
+        provider: model.provider,
+      },
+      execution,
+      {
+        execute: ({ credentials, captureUsage }) =>
+          generate(
+            model,
+            input.messages,
+            input.maxOutputTokens,
+            credentials.keys,
+            fetch,
+            captureUsage,
+            credentials.configs,
+          ),
+        mapError: mapLlmOperationError,
+      },
+      { mode: "platform", ...platform },
     );
-    this.triggerFlush();
-    return result.response;
   }
 
   async chatCompletion(
@@ -576,6 +516,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       featureId?: string;
       byokMode?: ByokMode;
       byokApiKey?: string;
+      signal?: AbortSignal;
     },
   ) {
     const productId = authContext.productId;
@@ -590,14 +531,6 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       headers.accountId,
       headers.featureId,
     );
-    const execCtx = await this.resolveExecutionContext(
-      authContext,
-      accountId,
-      targetModel.provider,
-      headers.byokMode,
-      headers.byokApiKey,
-    );
-
     const maxOutputTokens =
       input.max_completion_tokens ?? input.max_tokens ?? undefined;
     const { system, messages, hasImages } = toModelMessages(input.messages);
@@ -605,253 +538,83 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     const toolChoice = toAiToolChoice(input.tool_choice);
     const providerOptions = toProviderOptions(targetModel.provider, input);
 
-    if (execCtx.mode === "byok") {
-      await this.billing
-        .authorizeByok(productId, {
-          accountId,
-          featureId,
-          modelId: targetModel.id,
-          ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
-        })
-        .catch(rethrowBillingError);
-      let result;
-      try {
-        result = await executeLlm(
-          targetModel,
-          {
-            ...(system ? { system } : {}),
-            messages,
-            hasImages,
-            ...(input.temperature !== undefined
-              ? { temperature: input.temperature }
-              : {}),
-            ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
-            ...(tools ? { tools } : {}),
-            ...(toolChoice ? { toolChoice } : {}),
-            ...(providerOptions ? { providerOptions } : {}),
-            ...(input.response_format
-              ? { responseFormat: input.response_format }
-              : {}),
-          },
-          execCtx.keys,
-          fetch,
-          undefined,
-          execCtx.configs,
-        );
-      } catch (error) {
-        await this.recordByokUsageDurable(authContext, key, {
-          accountId,
-          featureId,
-          modelId,
-          meters: {},
-          status: "error",
-        });
-        const mapped = mapByokProviderError(error);
-        throw new HttpException({ code: mapped.code }, mapped.status);
-      }
-
-      const completion = {
-        id: `chatcmpl-${randomUUID().replace(/-/g, "")}`,
-        object: "chat.completion" as const,
-        created: Math.floor(Date.now() / 1000),
-        model: input.model,
-        choices: [
-          {
-            index: 0,
-            message: {
-              role: "assistant" as const,
-              content: result.text || (result.toolCalls.length ? null : ""),
-              ...(result.reasoning
-                ? { reasoning_content: result.reasoning }
-                : {}),
-              ...(result.toolCalls.length
-                ? {
-                    tool_calls: result.toolCalls.map((tc) => ({
-                      id: tc.toolCallId,
-                      type: "function" as const,
-                      function: {
-                        name: tc.toolName,
-                        arguments: JSON.stringify(tc.args ?? {}),
-                      },
-                    })),
-                  }
-                : {}),
-            },
-            finish_reason: mapFinishReason(result.finishReason),
-          },
-        ],
-        usage: formatOpenAiUsage(result.usage.meters),
-      };
-
-      await this.recordByokUsageDurable(authContext, key, {
+    return executeOperation(
+      this,
+      { authContext, idempotencyKey: key, ...headers },
+      {
         accountId,
         featureId,
         modelId,
-        meters: result.usage.meters,
-        ...(result.usage.rawUsage ? { rawUsage: result.usage.rawUsage } : {}),
-        status: "ok",
-      });
-      return completion;
-    }
-
-    const fingerprint = createHash("sha256")
-      .update(
-        JSON.stringify({ productId, accountId, featureId, modelId, input }),
-      )
-      .digest("hex");
-    const existing = await this.outbox.findExisting(key);
-    if (existing) {
-      if (existing.fingerprint !== fingerprint)
-        throw new ConflictException({ code: "IDEMPOTENCY_CONFLICT" });
-      if (existing.response) {
-        if ((existing.response as { error?: unknown }).error)
-          throw new ServiceUnavailableException({ code: "PROVIDER_FAILED" });
-        return existing.response;
-      }
-      throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
-    }
-
-    const reserveOutputTokens =
-      maxOutputTokens ?? DEFAULT_CHAT_MAX_OUTPUT_TOKENS;
-    const estimatedInput = estimateOpenAiInputTokens(input);
-
-    const { hold, model } = await this.billing
-      .reserveMetered(
-        productId,
-        {
-          accountId,
-          featureId,
-          modelId,
-          ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
+        provider: targetModel.provider,
+      },
+      requestFingerprint({ productId, accountId, featureId, modelId, input }),
+      {
+        estimateHold: () => ({
           meters: {
-            input_tokens: String(estimatedInput),
-            output_tokens: String(reserveOutputTokens),
+            input_tokens: String(estimateOpenAiInputTokens(input)),
+            output_tokens: String(
+              maxOutputTokens ?? DEFAULT_CHAT_MAX_OUTPUT_TOKENS,
+            ),
           },
-        },
-        key,
-      )
-      .catch(rethrowBillingError);
-
-    const prior = await this.outbox.begin(key, fingerprint, hold.id, productId);
-    if (!prior.created) {
-      if (prior.response) {
-        if ((prior.response as { error?: unknown }).error)
-          throw new ServiceUnavailableException({ code: "PROVIDER_FAILED" });
-        return prior.response;
-      }
-      throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
-    }
-
-    let captured = false;
-    let capturedUsage: MeteredUsagePayload | undefined;
-    let result;
-    try {
-      result = await executeLlm(
-        model,
-        {
-          ...(system ? { system } : {}),
-          messages,
-          hasImages,
-          ...(input.temperature !== undefined
-            ? { temperature: input.temperature }
-            : {}),
-          ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
-          ...(tools ? { tools } : {}),
-          ...(toolChoice ? { toolChoice } : {}),
-          ...(providerOptions ? { providerOptions } : {}),
-          ...(input.response_format
-            ? { responseFormat: input.response_format }
-            : {}),
-        },
-        execCtx.keys,
-        fetch,
-        async (usage) => {
-          capturedUsage = usage;
-          await this.outbox.enqueue(
-            key,
-            { holdId: hold.id, action: "commit", usage },
-            null,
-          );
-          captured = true;
-        },
-        execCtx.configs,
-      );
-    } catch (error) {
-      if (capturedUsage) {
-        await this.outbox.enqueue(
-          key,
-          {
-            holdId: hold.id,
-            action: "commit",
-            usage: { ...capturedUsage, status: "partial" },
-          },
-          { error: { code: "PROVIDER_FAILED" } },
-        );
-      } else if (!captured && error instanceof ProviderRejected) {
-        await this.outbox.enqueue(
-          key,
-          {
-            holdId: hold.id,
-            action: "commit",
-            usage: {
-              meters: {},
-              status: "error",
-              ...(getAiProviderCostMode(model.provider) === "provider_cost"
-                ? { providerCostNanos: "0" }
-                : {}),
+        }),
+        async execute({ credentials, captureUsage, signal }) {
+          const result = await executeLlm(
+            targetModel,
+            {
+              system,
+              messages,
+              hasImages,
+              temperature: input.temperature,
+              maxOutputTokens,
+              tools,
+              toolChoice,
+              providerOptions,
+              responseFormat: input.response_format,
+              abortSignal: signal,
             },
-          },
-          { error: { code: "PROVIDER_FAILED" } },
-        );
-      } else if (!captured) {
-        await this.billing
-          .reportDiscrepancy(productId, hold.id, "provider_outcome_unknown")
-          .catch(() => undefined);
-      }
-      this.triggerFlush();
-      throw new ServiceUnavailableException({ code: "PROVIDER_FAILED" });
-    }
+            credentials.keys,
+            fetch,
+            captureUsage,
+            credentials.configs,
+          );
+          const completion = {
+            id: `chatcmpl-${randomUUID().replace(/-/g, "")}`,
+            object: "chat.completion" as const,
+            created: Math.floor(Date.now() / 1000),
+            model: input.model,
+            choices: [
+              {
+                index: 0,
+                message: {
+                  role: "assistant" as const,
+                  content: result.text || (result.toolCalls.length ? null : ""),
+                  ...(result.reasoning
+                    ? { reasoning_content: result.reasoning }
+                    : {}),
+                  ...(result.toolCalls.length
+                    ? {
+                        tool_calls: result.toolCalls.map((tc) => ({
+                          id: tc.toolCallId,
+                          type: "function" as const,
+                          function: {
+                            name: tc.toolName,
+                            arguments: JSON.stringify(tc.args ?? {}),
+                          },
+                        })),
+                      }
+                    : {}),
+                },
+                finish_reason: mapFinishReason(result.finishReason),
+              },
+            ],
+            usage: formatOpenAiUsage(result.usage.meters),
+          };
 
-    const completion = {
-      id: `chatcmpl-${randomUUID().replace(/-/g, "")}`,
-      object: "chat.completion" as const,
-      created: Math.floor(Date.now() / 1000),
-      model: input.model,
-      choices: [
-        {
-          index: 0,
-          message: {
-            role: "assistant" as const,
-            content: result.text || (result.toolCalls.length ? null : ""),
-            ...(result.reasoning
-              ? { reasoning_content: result.reasoning }
-              : {}),
-            ...(result.toolCalls.length
-              ? {
-                  tool_calls: result.toolCalls.map((tc) => ({
-                    id: tc.toolCallId,
-                    type: "function" as const,
-                    function: {
-                      name: tc.toolName,
-                      arguments: JSON.stringify(tc.args ?? {}),
-                    },
-                  })),
-                }
-              : {}),
-          },
-          finish_reason: mapFinishReason(result.finishReason),
+          return { response: completion, usage: result.usage };
         },
-      ],
-      usage: formatOpenAiUsage(result.usage.meters),
-    };
-
-    await this.outbox.enqueue(
-      key,
-      { holdId: hold.id, action: "commit", usage: result.usage },
-      completion,
+        mapError: mapLlmOperationError,
+      },
     );
-    this.triggerFlush();
-    return completion;
   }
 
   async streamChatCompletion(
@@ -899,60 +662,23 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       maxOutputTokens ?? DEFAULT_CHAT_MAX_OUTPUT_TOKENS;
     const estimatedInput = estimateOpenAiInputTokens(input);
 
-    let hold: { id: string } | undefined;
-    let model: {
-      id: string;
-      provider: string;
-      model: string;
-      variant: string;
-      kind: string;
-    } = targetModel;
-    if (isByok) {
-      await this.billing
-        .authorizeByok(productId, {
-          accountId,
-          featureId,
-          modelId: targetModel.id,
-          ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
-        })
-        .catch(rethrowBillingError);
-    } else {
-      const existing = await this.outbox.findExisting(key);
-      if (existing) {
-        if (existing.fingerprint !== fingerprint) {
-          throw new ConflictException({ code: "IDEMPOTENCY_CONFLICT" });
-        }
-        throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
-      }
-      const reserved = await this.billing
-        .reserveMetered(
-          productId,
-          {
-            accountId,
-            featureId,
-            modelId,
-            ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
-            meters: {
-              input_tokens: String(estimatedInput),
-              output_tokens: String(reserveOutputTokens),
-            },
-          },
-          key,
-        )
-        .catch(rethrowBillingError);
-      hold = reserved.hold;
-      model = reserved.model;
-
-      const prior = await this.outbox.begin(
-        key,
-        fingerprint,
-        hold.id,
-        productId,
-      );
-      if (!prior.created) {
-        throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
-      }
-    }
+    const execution = await beginMeteredExecution(
+      this,
+      { authContext, idempotencyKey: key },
+      { accountId, featureId, modelId },
+      fingerprint,
+      () => ({
+        meters: {
+          input_tokens: String(estimatedInput),
+          output_tokens: String(reserveOutputTokens),
+        },
+      }),
+      execCtx.mode,
+      false,
+    );
+    const hold = execution.state === "platform" ? execution.hold : undefined;
+    const model =
+      execution.state === "platform" ? execution.model : targetModel;
 
     const { system, messages, hasImages } = toModelMessages(input.messages);
     const tools = toAiTools(input.tools);
@@ -963,7 +689,14 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     const onClose = () => {
       if (!reply.raw.writableEnded) abortController.abort();
     };
-    req.raw.on("close", onClose);
+    reply.raw.on("close", onClose);
+    if (reply.raw.destroyed) onClose();
+    const stopLease =
+      hold &&
+      startHoldLease(this, productId, key, hold.id, {
+        intervalMs: 90_000,
+        onError: (error) => abortController.abort(error),
+      });
 
     const corsOrigin = matchCorsOrigin(
       resolveCorsConfig(this.cfg),
@@ -1134,22 +867,14 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       }
 
       if (finalUsage) {
-        if (isByok) {
-          await this.recordByokUsageDurable(authContext, key, {
-            accountId,
-            featureId,
-            modelId,
-            meters: finalUsage.meters,
-            ...(finalUsage.rawUsage ? { rawUsage: finalUsage.rawUsage } : {}),
-            status: "ok",
-          });
-        } else if (hold) {
-          await this.outbox.enqueue(
-            key,
-            { holdId: hold.id, action: "commit", usage: finalUsage },
-            { streamed: true },
-          );
-        }
+        await settleMeteredExecution(
+          this,
+          { authContext, idempotencyKey: key },
+          { accountId, featureId, modelId },
+          hold?.id,
+          finalUsage,
+          { streamed: true },
+        );
         if (input.stream_options?.include_usage !== false) {
           writeChunk({
             id: completionId,
@@ -1242,7 +967,8 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
         throw error;
       }
     } finally {
-      req.raw.off("close", onClose);
+      stopLease?.();
+      reply.raw.off("close", onClose);
       if (!isByok) {
         this.triggerFlush();
       }

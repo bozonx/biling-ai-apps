@@ -2,7 +2,10 @@ import "dotenv/config";
 import { createHash } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../apps/api/src/generated/prisma/client.js";
-import { formatPrefixedApiKey } from "../packages/contracts/src/index.js";
+import {
+  formatPrefixedApiKey,
+  modelCapabilitiesSchema,
+} from "../packages/contracts/src/index.js";
 
 // Fixed IDs for the real TyCo product (see .env.example).
 const TYCO_PRODUCT_ID = "0193a000-0000-7000-8000-000000000001";
@@ -401,34 +404,45 @@ async function seedModelRoutes() {
     ...SEARCH_ROUTES,
   ]) {
     const kind = spec.kind ?? "llm";
-    const route = await db.aiModel.upsert({
-      where: {
-        provider_model_variant: {
-          provider: spec.provider,
-          model: spec.model,
-          variant: "standard",
-        },
+    const where = {
+      provider_model_variant: {
+        provider: spec.provider,
+        model: spec.model,
+        variant: "standard",
       },
+    };
+    const current = await db.aiModel.findUnique({
+      where,
+      select: { kind: true, capabilities: true },
+    });
+    const saved = current?.kind === kind ? current.capabilities : null;
+    const existingCapabilities =
+      saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+    const capabilities = modelCapabilitiesSchema(kind).parse({
+      ...existingCapabilities,
+      contextWindowTokens: spec.contextWindowTokens || null,
+      maxOutputTokens: spec.maxOutputTokens || null,
+      canUseImages: spec.canUseImages,
+      canUseTools: spec.canUseTools,
+      supportsReasoning: spec.supportsReasoning,
+      ...(kind === "search" && !existingCapabilities.operations
+        ? { operations: [spec.model === "search" ? "search" : "fetch"] }
+        : {}),
+    });
+    const route = await db.aiModel.upsert({
+      where,
       create: {
         provider: spec.provider,
         model: spec.model,
         variant: "standard",
         kind,
         displayName: spec.displayName,
-        contextWindowTokens: spec.contextWindowTokens || null,
-        maxOutputTokens: spec.maxOutputTokens || null,
-        canUseImages: spec.canUseImages,
-        canUseTools: spec.canUseTools,
-        supportsReasoning: spec.supportsReasoning,
+        capabilities,
       },
       update: {
         kind,
         displayName: spec.displayName,
-        contextWindowTokens: spec.contextWindowTokens || null,
-        maxOutputTokens: spec.maxOutputTokens || null,
-        canUseImages: spec.canUseImages,
-        canUseTools: spec.canUseTools,
-        supportsReasoning: spec.supportsReasoning,
+        capabilities,
       },
     });
     seededRoutes.push({

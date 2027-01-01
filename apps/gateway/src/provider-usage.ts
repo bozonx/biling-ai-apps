@@ -1,5 +1,5 @@
 import type { TokenUsage } from "@bozonx/ai-kit";
-import { getAiProviderCostMode } from "@billing/contracts";
+import { getAiProviderCostMode, getAiProviderSpec } from "@billing/contracts";
 import type { Delivery } from "./outbox.js";
 
 export type MeteredUsagePayload = NonNullable<
@@ -31,14 +31,15 @@ export function providerUsage(
     return BigInt(value);
   };
   const meters: Record<string, string> = {};
-  if (provider === "google") {
+  const usageFormat = getAiProviderSpec(provider)?.tokenUsage;
+  if (usageFormat === "google") {
     const cached = count(raw.cachedContentTokenCount ?? 0);
     meters.input_tokens = (count(raw.promptTokenCount) - cached).toString();
     meters.output_tokens = (
       count(raw.candidatesTokenCount ?? 0) + count(raw.thoughtsTokenCount ?? 0)
     ).toString();
     if (cached) meters.cached_input_tokens = cached.toString();
-  } else if (provider === "anthropic") {
+  } else if (usageFormat === "anthropic") {
     meters.input_tokens = count(raw.input_tokens).toString();
     meters.output_tokens = count(raw.output_tokens).toString();
     if (raw.cache_read_input_tokens)
@@ -84,7 +85,9 @@ export function tokenUsageToMetered(
   const cached = Math.max(0, usage.cachedInputTokens);
   const input = Math.max(0, usage.inputTokens - cached);
   const reasoning =
-    provider === "google" ? Math.max(0, usage.reasoningTokens ?? 0) : 0;
+    getAiProviderSpec(provider)?.tokenUsage === "google"
+      ? Math.max(0, usage.reasoningTokens ?? 0)
+      : 0;
   const output = Math.max(0, usage.outputTokens + reasoning);
   const meters: Record<string, string> = {
     input_tokens: String(input),

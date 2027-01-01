@@ -1,34 +1,40 @@
 import {
+  beginMeteredExecution,
+  requestFingerprint,
+  settleMeteredExecution,
+  startHoldLease,
+} from "./execution.js";
+import {
   BadRequestException,
-  ConflictException,
   HttpException,
   UnauthorizedException,
 } from "@nestjs/common";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import WebSocket, { type WebSocketServer } from "ws";
 import { BillingHttpError } from "@billing/client";
-import { byokModeSchema, type ByokMode } from "@billing/contracts";
+import {
+  AI_PROVIDER_REGISTRY,
+  byokModeSchema,
+  type ByokMode,
+} from "@billing/contracts";
 import type { GatewayAuthContext } from "./auth.js";
 import type { GatewayService } from "./module.js";
 import type { MeteredUsagePayload } from "./provider-usage.js";
 import { writeWsHttpError } from "./stt-deepgram.js";
 
-export const DEFAULT_GEMINI_LIVE_UPSTREAM_URL =
-  "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContent";
+const GOOGLE = AI_PROVIDER_REGISTRY.google!;
+export const DEFAULT_GEMINI_LIVE_UPSTREAM_URL = GOOGLE.endpoints!.live!;
 
 export const GEMINI_AUDIO_TOKENS_PER_SECOND = 32;
-const INITIAL_HOLD_AUDIO_INPUT_TOKENS = "3840";
-const INITIAL_HOLD_OUTPUT_TOKENS = "512";
+const INITIAL_HOLD_AUDIO_INPUT_TOKENS =
+  GOOGLE.holdEstimates!.stt!.audio_input_tokens!;
+const INITIAL_HOLD_OUTPUT_TOKENS = GOOGLE.holdEstimates!.stt!.output_tokens!;
 const SETUP_TIMEOUT_MS = 15_000;
 const HEARTBEAT_INTERVAL_MS = 90_000;
 const EXTEND_HOLD_SECONDS = 300;
 const MAX_PENDING_CLIENT_MESSAGES = 64;
-
-function hashValue(value: string): string {
-  return createHash("sha256").update(value).digest("hex");
-}
 
 function headerValue(
   headers: IncomingMessage["headers"],
@@ -464,60 +470,26 @@ export async function handleGeminiLiveUpgrade(
       byokApiKey,
     );
     isByok = execCtx.mode === "byok";
-    if (isByok) {
-      await service.billing
-        .authorizeByok(authContext.productId, {
-          accountId,
-          featureId,
-          modelId: targetModel.id,
-          ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
-        })
-        .catch((error) => service.rethrowBilling(error));
-    } else {
-      const fingerprint = hashValue(
-        JSON.stringify({
-          productId: authContext.productId,
-          accountId,
-          featureId,
-          modelId: targetModel.id,
-        }),
-      );
-      if (explicitKey) {
-        const existing = await service.outbox.findExisting(requestKey);
-        if (existing) {
-          if (existing.fingerprint !== fingerprint) {
-            throw new ConflictException({ code: "IDEMPOTENCY_CONFLICT" });
-          }
-          throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
-        }
-      }
-      const reserved = await service.billing
-        .reserveMetered(
-          authContext.productId,
-          {
-            accountId,
-            featureId,
-            modelId: targetModel.id,
-            ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
-            meters: {
-              audio_input_tokens: INITIAL_HOLD_AUDIO_INPUT_TOKENS,
-              output_tokens: INITIAL_HOLD_OUTPUT_TOKENS,
-            },
-          },
-          requestKey,
-        )
-        .catch((error) => service.rethrowBilling(error));
-      hold = reserved.hold;
-      const prior = await service.outbox.begin(
-        requestKey,
-        fingerprint,
-        hold.id,
-        authContext.productId,
-      );
-      if (!prior.created) {
-        throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
-      }
-    }
+    const execution = await beginMeteredExecution(
+      service,
+      { authContext, idempotencyKey: requestKey },
+      { accountId, featureId, modelId: targetModel.id },
+      requestFingerprint({
+        productId: authContext.productId,
+        accountId,
+        featureId,
+        modelId: targetModel.id,
+      }),
+      () => ({
+        meters: {
+          audio_input_tokens: INITIAL_HOLD_AUDIO_INPUT_TOKENS,
+          output_tokens: INITIAL_HOLD_OUTPUT_TOKENS,
+        },
+      }),
+      execCtx.mode,
+      false,
+    );
+    if (execution.state === "platform") hold = execution.hold;
   };
 
   if (preRequestedModel) {
@@ -538,7 +510,7 @@ export async function handleGeminiLiveUpgrade(
     let clientClosed = false;
     let billingInFlight = false;
     let upstreamOpened = false;
-    let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+    let stopHeartbeat: (() => void) | undefined;
     const heartbeatMs = options?.heartbeatIntervalMs ?? HEARTBEAT_INTERVAL_MS;
     const pendingClientMessages: Array<{
       data: WebSocket.RawData;
@@ -562,46 +534,19 @@ export async function handleGeminiLiveUpgrade(
       if (billingInFlight || settled) return;
       settled = true;
       clearTimeout(setupTimer);
-      if (heartbeatTimer) {
-        clearInterval(heartbeatTimer);
-        heartbeatTimer = undefined;
-      }
+      stopHeartbeat?.();
       if (!targetModel || !featureId) return;
       const usage = tracker.toMeteredUsage(status);
       const hasMeters = Object.keys(usage.meters).length > 0;
-      if (isByok) {
-        if (!hasMeters && status === "ok") return;
-        await service.recordByokUsageDurable(authContext, requestKey, {
-          accountId,
-          featureId,
-          modelId: targetModel.id,
-          meters: usage.meters,
-          ...(usage.rawUsage ? { rawUsage: usage.rawUsage } : {}),
-          status: usage.status,
-        });
-      } else if (hold) {
-        if (!hasMeters) {
-          await service.outbox.enqueue(
-            requestKey,
-            {
-              holdId: hold.id,
-              action: "release",
-            },
-            { done: true },
-          );
-        } else {
-          await service.outbox.enqueue(
-            requestKey,
-            {
-              holdId: hold.id,
-              action: "commit",
-              usage,
-            },
-            { done: true },
-          );
-        }
-        void service.outbox.flush().catch(() => undefined);
-      }
+      if (!isByok && !hold) return;
+      await settleMeteredExecution(
+        service,
+        { authContext, idempotencyKey: requestKey },
+        { accountId, featureId, modelId: targetModel.id },
+        hold?.id,
+        hasMeters || (isByok && status !== "ok") ? usage : undefined,
+        { done: true },
+      );
     };
 
     const connectUpstream = async (firstSetupRaw: string) => {
@@ -695,19 +640,20 @@ export async function handleGeminiLiveUpgrade(
           return;
         }
         if (!isByok && hold) {
-          heartbeatTimer = setInterval(() => {
-            void service.outbox.heartbeat(requestKey).catch(() => undefined);
-            void service.billing
-              .extendHold(
-                authContext.productId,
-                hold!.id,
-                EXTEND_HOLD_SECONDS,
+          stopHeartbeat = startHoldLease(
+            service,
+            authContext.productId,
+            requestKey,
+            hold.id,
+            {
+              intervalMs: heartbeatMs,
+              extendSec: EXTEND_HOLD_SECONDS,
+              estimateMeters: () =>
                 tracker.toExtendMeters(
                   Number(INITIAL_HOLD_AUDIO_INPUT_TOKENS),
                   Number(INITIAL_HOLD_OUTPUT_TOKENS),
                 ),
-              )
-              .catch((error: unknown) => {
+              onError: (error) => {
                 const status =
                   error instanceof BillingHttpError
                     ? error.status
@@ -745,8 +691,9 @@ export async function handleGeminiLiveUpgrade(
                   }
                   void finalizeUsage("partial");
                 }
-              });
-          }, heartbeatMs);
+              },
+            },
+          );
         }
         upstream!.send(normalizedSetup);
         while (pendingClientMessages.length > 0) {

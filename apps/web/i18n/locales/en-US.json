@@ -646,6 +646,7 @@
       "displayName": "Display name",
       "contextWindowTokens": "Context window (tokens)",
       "maxOutputTokens": "Max output (tokens)",
+      "capabilities": "Additional capabilities (JSON)",
       "canUseImages": "Supports images",
       "canUseAudio": "Supports audio",
       "canUseVideo": "Supports video",
@@ -1174,7 +1175,10 @@
         "tokens": "Tok",
         "requests": "Req"
       },
+      "priceTiers": "Price tiers (JSON)",
+      "priceTiersHint": "An array of price items. Set tier to a context threshold or attributes such as resolution and quality.",
       "errors": {
+        "invalidPriceTiers": "Check the price tier JSON and conditions.",
         "atLeastOnePriceRequired": "Specify at least one pricing position",
         "selectProduct": "Please select a product",
         "invalidRequiresJson": "Requirements must be a valid JSON object"

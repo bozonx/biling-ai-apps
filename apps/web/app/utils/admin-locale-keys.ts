@@ -341,6 +341,7 @@ export const fieldLabels = defineLocaleKeys({
   accountId: "admin.fields.accountId",
   amountMilli: "admin.fields.amountMilli",
   canUseImages: "admin.fields.canUseImages",
+  capabilities: "admin.fields.capabilities",
   canUseAudio: "admin.fields.canUseAudio",
   canUseVideo: "admin.fields.canUseVideo",
   canUsePdf: "admin.fields.canUsePdf",

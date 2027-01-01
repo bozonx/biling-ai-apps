@@ -1,3 +1,7 @@
+import {
+  pricingDimensionsSchema,
+  type PricingDimensions,
+} from "@billing/contracts";
 import { isDeepStrictEqual } from "node:util";
 import { priceUsage, type MeteredUsage } from "./metering.js";
 import {
@@ -71,6 +75,15 @@ const fail = (code: string): never => {
     code === "INSUFFICIENT_CREDITS" ? 402 : 409,
   );
 };
+
+function samePricingDimensions(stored: unknown, input?: PricingDimensions) {
+  const previous = pricingDimensionsSchema.parse(stored ?? {});
+  const entries = Object.entries(input ?? {});
+  return (
+    entries.length === Object.keys(previous).length &&
+    entries.every(([key, value]) => previous[key] === value)
+  );
+}
 
 @Injectable()
 export class WalletService {
@@ -622,6 +635,7 @@ export class WalletService {
       modelId?: string;
       actorId?: string;
       meters: Record<string, string>;
+      dimensions?: PricingDimensions;
       rawUsage?: Record<string, unknown>;
       status: "ok" | "partial" | "error";
     },
@@ -664,6 +678,7 @@ export class WalletService {
           provider: model?.provider,
           model: model?.model,
           meters: input.meters,
+          pricingDimensions: input.dimensions,
           inputTokens: BigInt(input.meters.input_tokens ?? "0"),
           outputTokens: BigInt(input.meters.output_tokens ?? "0"),
           costNanos: 0n,
@@ -866,6 +881,7 @@ export class WalletService {
       featureId: string;
       modelId?: string;
       meters: Record<string, string>;
+      dimensions?: PricingDimensions;
       actorId?: string;
     },
   ) {
@@ -909,6 +925,9 @@ export class WalletService {
         resolvedModelId!,
         input.meters,
         new Date(),
+        undefined,
+        undefined,
+        { dimensions: input.dimensions },
       );
       const hold = await this.reserveInTx(
         tx,
@@ -920,6 +939,7 @@ export class WalletService {
           actorId: input.actorId,
           amountMilli: (snapshot.credits || 1n).toString(),
           estimatedCostNanos: snapshot.cost.toString(),
+          pricingDimensions: input.dimensions,
           modelId: resolvedModelId!,
           modelPriceVersionId: snapshot.price.id,
           creditRateVersionId: snapshot.rate.id,
@@ -962,6 +982,7 @@ export class WalletService {
       amountMilli: string;
       actorId?: string;
       estimatedCostNanos?: string;
+      pricingDimensions?: PricingDimensions;
       modelId?: string;
       modelPriceVersionId?: string;
       creditRateVersionId?: string;
@@ -991,6 +1012,10 @@ export class WalletService {
         prior.accountId !== input.accountId ||
         prior.featureId !== input.featureId ||
         prior.actorId !== (input.actorId ?? null) ||
+        !samePricingDimensions(
+          prior.pricingDimensions,
+          input.pricingDimensions,
+        ) ||
         prior.estimatedCostNanos !==
           (input.estimatedCostNanos === undefined
             ? null
@@ -1092,6 +1117,11 @@ export class WalletService {
       });
       if (action === "commit" && hold.modelId && !metered)
         fail("METERED_USAGE_REQUIRED");
+      const dimensions =
+        metered?.dimensions ??
+        (hold.pricingDimensions === null
+          ? undefined
+          : pricingDimensionsSchema.parse(hold.pricingDimensions));
       const priced =
         metered && hold.modelId
           ? await priceUsage(
@@ -1103,6 +1133,7 @@ export class WalletService {
               hold,
               metered.providerCostNanos,
               {
+                dimensions,
                 isZeroError:
                   metered.status === "error" &&
                   Object.values(metered.meters).every((v) => BigInt(v) === 0n),
@@ -1244,6 +1275,7 @@ export class WalletService {
             provider: priced?.model.provider,
             model: priced?.model.model,
             meters: metered?.meters,
+            pricingDimensions: dimensions,
             inputTokens: BigInt(metered?.meters.input_tokens ?? "0"),
             outputTokens: BigInt(metered?.meters.output_tokens ?? "0"),
             rawUsage: metered?.rawUsage as Prisma.InputJsonObject | undefined,
@@ -1396,6 +1428,13 @@ export class WalletService {
           meters,
           hold.createdAt,
           hold,
+          undefined,
+          {
+            estimate: true,
+            dimensions: pricingDimensionsSchema.parse(
+              hold.pricingDimensions ?? {},
+            ),
+          },
         );
         const deltaMilli =
           priced.credits > hold.amountMilli

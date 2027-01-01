@@ -128,6 +128,7 @@ test("gateway reserves, records provider usage durably and retries commit across
       amountMilli: "100000",
       creditRateVersionId: rate.id,
     });
+
     const { AppModule, GatewayService } =
       await import("../../apps/gateway/src/module.js");
     gateway = await NestFactory.create<NestFastifyApplication>(
@@ -401,6 +402,77 @@ test("gateway reserves, records provider usage durably and retries commit across
       _sum: { amountMilli: true },
     });
     expect(debtLedger._sum.amountMilli).toBe(594n);
+
+    const videoModel = await db.aiModel.create({
+      data: {
+        provider: "google",
+        model: "test-video",
+        kind: "video",
+        capabilities: { resolutions: ["1080p"] },
+      },
+    });
+    await db.productAiModel.create({
+      data: { productId: product.id, modelId: videoModel.id },
+    });
+    const videoPrice = await db.modelPriceVersion.create({
+      data: {
+        modelId: videoModel.id,
+        version: 1,
+        source: "manual",
+        effectiveFrom: now,
+        items: {
+          create: {
+            meter: "video_seconds",
+            unitNanos: 500n,
+            tier: { type: "attributes", attributes: { resolution: "1080p" } },
+          },
+        },
+      },
+    });
+    await db.modelPriceVersion.update({
+      where: { id: videoPrice.id },
+      data: { publishedAt: now },
+    });
+    const videoIdentity = await db.identity.create({ data: {} });
+    const videoAccount = await db.billingAccount.create({
+      data: {
+        ownerIdentityId: videoIdentity.id,
+        personalOwnerId: videoIdentity.id,
+      },
+    });
+    await wallets.grant(product.id, "seed-video", {
+      accountId: videoAccount.id,
+      amountMilli: "10000",
+      creditRateVersionId: rate.id,
+    });
+    const { hold: videoHold } = await wallets.reserveMetered(
+      product.id,
+      "video",
+      {
+        accountId: videoAccount.id,
+        featureId: feature.id,
+        modelId: videoModel.id,
+        meters: { video_seconds: "2" },
+        dimensions: { resolution: "1080p" },
+      },
+    );
+    expect(videoHold.estimatedCostNanos).toBe(1000n);
+    const extendedVideoHold = await wallets.extendHold(
+      product.id,
+      videoHold.id,
+      300,
+      { video_seconds: "4" },
+    );
+    expect(extendedVideoHold.estimatedCostNanos).toBe(2000n);
+    await wallets.close(product.id, videoHold.id, "commit", undefined, {
+      meters: { video_seconds: "3" },
+      status: "ok",
+    });
+    const videoUsage = await db.usageEvent.findFirstOrThrow({
+      where: { holdId: videoHold.id },
+    });
+    expect(videoUsage.costNanos).toBe(1500n);
+    expect(videoUsage.pricingDimensions).toEqual({ resolution: "1080p" });
   } finally {
     nock.cleanAll();
     if (nock.isActive()) nock.restore();

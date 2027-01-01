@@ -1,8 +1,16 @@
+import { AI_PROVIDER_REGISTRY } from "@billing/contracts";
+import {
+  beginMeteredExecution,
+  executeOperation,
+  requestFingerprint,
+  settleMeteredExecution,
+  startHoldLease,
+  UpstreamFailure,
+} from "./execution.js";
+import { mapProviderHttpError } from "./billing-errors.js";
 import {
   BadRequestException,
-  ConflictException,
   HttpException,
-  ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
 import type { IncomingMessage } from "node:http";
@@ -14,9 +22,8 @@ import { byokModeSchema, type ByokMode } from "@billing/contracts";
 import type { GatewayAuthContext } from "./auth.js";
 import type { GatewayService } from "./module.js";
 
-const DEFAULT_DEEPGRAM_HTTP_BASE_URL = "https://api.deepgram.com";
-const DEFAULT_DEEPGRAM_WS_BASE_URL = "wss://api.deepgram.com";
-const INITIAL_HOLD_AUDIO_SECONDS = "120";
+const DEEPGRAM = AI_PROVIDER_REGISTRY.deepgram!;
+const INITIAL_HOLD_AUDIO_SECONDS = DEEPGRAM.holdEstimates!.stt!.audio_seconds!;
 const HEARTBEAT_INTERVAL_MS = 90_000;
 const EXTEND_HOLD_SECONDS = 300;
 
@@ -41,7 +48,7 @@ const ALLOWED_DEEPGRAM_QUERY_PARAMS = new Set([
   "mip_opt_out",
 ]);
 
-function hashValue(value: string): string {
+function hashValue(value: string | Buffer): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
@@ -133,11 +140,7 @@ export function buildDeepgramUpstreamUrl(
   resolvedModel: string,
   baseUrl?: string,
 ): string {
-  const defaultBase =
-    protocol === "ws"
-      ? DEFAULT_DEEPGRAM_WS_BASE_URL
-      : DEFAULT_DEEPGRAM_HTTP_BASE_URL;
-  let base = (baseUrl?.trim() || defaultBase).replace(/\/$/, "");
+  let base = (baseUrl?.trim() || DEEPGRAM.baseUrl!).replace(/\/$/, "");
   if (protocol === "ws") {
     base = base
       .replace(/^https:\/\//i, "wss://")
@@ -214,6 +217,7 @@ export async function handleDeepgramBatchHttp(
     byokMode?: ByokMode;
     byokApiKey?: string;
     fetchImpl?: typeof fetch;
+    signal?: AbortSignal;
   },
 ): Promise<unknown> {
   const { authContext } = options;
@@ -240,16 +244,6 @@ export async function handleDeepgramBatchHttp(
     options.featureId,
     { preferredFeatureKey: "stt.transcribe" },
   );
-  const execCtx = await service.resolveExecutionContext(
-    authContext,
-    accountId,
-    "deepgram",
-    options.byokMode,
-    options.byokApiKey,
-  );
-  const isByok = execCtx.mode === "byok";
-  const key = options.idempotencyKey;
-
   const isJsonBody =
     typeof options.contentType === "string" &&
     options.contentType.toLowerCase().includes("application/json");
@@ -266,196 +260,101 @@ export async function handleDeepgramBatchHttp(
     throw new BadRequestException({ code: "INVALID_REQUEST" });
   }
 
-  let hold: { id: string } | undefined;
-  if (isByok) {
-    await service.billing
-      .authorizeByok(authContext.productId, {
-        accountId,
-        featureId,
-        modelId: targetModel.id,
-        ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
-      })
-      .catch((error) => service.rethrowBilling(error));
-  } else {
-    const fingerprint = hashValue(
-      JSON.stringify({
-        productId: authContext.productId,
-        accountId,
-        featureId,
-        modelId: targetModel.id,
-        query: searchParams.toString(),
-        bodyType: Buffer.isBuffer(options.body) ? options.body.length : "json",
+  return executeOperation(
+    service,
+    options,
+    {
+      accountId,
+      featureId,
+      modelId: targetModel.id,
+      provider: "deepgram",
+    },
+    requestFingerprint({
+      productId: authContext.productId,
+      accountId,
+      featureId,
+      modelId: targetModel.id,
+      query: searchParams.toString(),
+      contentType: contentTypeHeader,
+      bodyHash: hashValue(
+        Buffer.isBuffer(options.body) ? options.body : String(requestBody),
+      ),
+    }),
+    {
+      estimateHold: () => ({
+        meters: { audio_seconds: INITIAL_HOLD_AUDIO_SECONDS },
       }),
-    );
-    const existing = await service.outbox.findExisting(key);
-    if (existing) {
-      if (existing.fingerprint !== fingerprint) {
-        throw new ConflictException({ code: "IDEMPOTENCY_CONFLICT" });
-      }
-      if (existing.response) {
-        if ((existing.response as { error?: unknown }).error) {
-          throw new ServiceUnavailableException({ code: "PROVIDER_FAILED" });
+      async execute({ credentials: execCtx, signal }) {
+        const upstreamUrl = buildDeepgramUpstreamUrl(
+          "http",
+          searchParams,
+          targetModel.model,
+          execCtx.configs.deepgram?.baseUrl,
+        );
+        const fetchFn = options.fetchImpl ?? fetch;
+
+        let response: Response;
+        try {
+          response = await fetchFn(upstreamUrl, {
+            method: "POST",
+            headers: {
+              Authorization: `Token ${execCtx.keys.deepgram}`,
+              "Content-Type": contentTypeHeader,
+            },
+            body: requestBody,
+            signal: signal
+              ? AbortSignal.any([signal, AbortSignal.timeout(120_000)])
+              : AbortSignal.timeout(120_000),
+          });
+        } catch {
+          throw new UpstreamFailure(
+            { status: 503, code: "PROVIDER_FAILED" },
+            true,
+          );
         }
-        return existing.response;
-      }
-      throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
-    }
-    const reserved = await service.billing
-      .reserveMetered(
-        authContext.productId,
-        {
-          accountId,
-          featureId,
-          modelId: targetModel.id,
-          ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
-          meters: { audio_seconds: INITIAL_HOLD_AUDIO_SECONDS },
-        },
-        key,
-      )
-      .catch((error) => service.rethrowBilling(error));
-    hold = reserved.hold;
-    const prior = await service.outbox.begin(
-      key,
-      fingerprint,
-      hold.id,
-      authContext.productId,
-    );
-    if (!prior.created) {
-      throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
-    }
-  }
+        if (!response.ok) {
+          await response.body?.cancel().catch(() => undefined);
+          throw new UpstreamFailure(
+            mapProviderHttpError(execCtx.mode === "byok", response.status, {
+              preservePlatformStatus: true,
+            }),
+          );
+        }
 
-  const upstreamUrl = buildDeepgramUpstreamUrl(
-    "http",
-    searchParams,
-    targetModel.model,
-    execCtx.configs.deepgram?.baseUrl,
-  );
-  const fetchFn = options.fetchImpl ?? fetch;
+        const data = (await response.json()) as {
+          metadata?: { duration?: unknown; request_id?: unknown };
+        };
+        const rawDuration =
+          typeof data?.metadata?.duration === "number" &&
+          Number.isFinite(data.metadata.duration) &&
+          data.metadata.duration >= 0
+            ? data.metadata.duration
+            : undefined;
+        const billedSeconds =
+          rawDuration !== undefined && rawDuration > 0
+            ? Math.ceil(rawDuration)
+            : 0;
+        const rawUsage = {
+          ...(typeof data?.metadata?.request_id === "string"
+            ? { requestId: data.metadata.request_id }
+            : {}),
+          ...(rawDuration !== undefined ? { duration: rawDuration } : {}),
+        };
 
-  let response: Response;
-  try {
-    response = await fetchFn(upstreamUrl, {
-      method: "POST",
-      headers: {
-        Authorization: `Token ${execCtx.keys.deepgram}`,
-        "Content-Type": contentTypeHeader,
+        return {
+          response: data,
+          usage:
+            billedSeconds > 0
+              ? {
+                  meters: { audio_seconds: String(billedSeconds) },
+                  rawUsage,
+                  status: "ok",
+                }
+              : undefined,
+        };
       },
-      body: requestBody,
-      signal: AbortSignal.timeout(120_000),
-    });
-  } catch {
-    if (isByok) {
-      await service.recordByokUsageDurable(authContext, key, {
-        accountId,
-        featureId,
-        modelId: targetModel.id,
-        meters: {},
-        status: "error",
-      });
-    } else if (hold) {
-      await service.billing
-        .reportDiscrepancy(
-          authContext.productId,
-          hold.id,
-          "provider_outcome_unknown",
-        )
-        .catch(() => undefined);
-    }
-    throw new ServiceUnavailableException({ code: "PROVIDER_FAILED" });
-  }
-
-  if (!response.ok) {
-    if (isByok) {
-      await service.recordByokUsageDurable(authContext, key, {
-        accountId,
-        featureId,
-        modelId: targetModel.id,
-        meters: {},
-        status: "error",
-      });
-      if (response.status === 401 || response.status === 403) {
-        throw new HttpException({ code: "BYOK_PROVIDER_AUTH_FAILED" }, 401);
-      }
-      if (response.status === 429) {
-        throw new HttpException({ code: "BYOK_PROVIDER_QUOTA_EXCEEDED" }, 429);
-      }
-      throw new ServiceUnavailableException({ code: "PROVIDER_FAILED" });
-    }
-    if (hold) {
-      await service.outbox.enqueue(
-        key,
-        {
-          holdId: hold.id,
-          action: "commit",
-          usage: { meters: {}, status: "error" },
-        },
-        { error: { code: "PROVIDER_FAILED" } },
-      );
-      void service.outbox.flush().catch(() => undefined);
-    }
-    const status =
-      response.status >= 400 && response.status < 600 ? response.status : 503;
-    throw new HttpException({ code: "PROVIDER_FAILED" }, status);
-  }
-
-  const data = (await response.json()) as {
-    metadata?: { duration?: unknown; request_id?: unknown };
-  };
-  const rawDuration =
-    typeof data?.metadata?.duration === "number" &&
-    Number.isFinite(data.metadata.duration) &&
-    data.metadata.duration >= 0
-      ? data.metadata.duration
-      : undefined;
-  const billedSeconds =
-    rawDuration !== undefined && rawDuration > 0 ? Math.ceil(rawDuration) : 0;
-  const rawUsage = {
-    ...(typeof data?.metadata?.request_id === "string"
-      ? { requestId: data.metadata.request_id }
-      : {}),
-    ...(rawDuration !== undefined ? { duration: rawDuration } : {}),
-  };
-
-  if (isByok) {
-    if (billedSeconds > 0) {
-      await service.recordByokUsageDurable(authContext, key, {
-        accountId,
-        featureId,
-        modelId: targetModel.id,
-        meters: { audio_seconds: String(billedSeconds) },
-        rawUsage,
-        status: "ok",
-      });
-    }
-  } else if (hold) {
-    if (billedSeconds === 0) {
-      await service.outbox.enqueue(
-        key,
-        {
-          holdId: hold.id,
-          action: "release",
-        },
-        data,
-      );
-    } else {
-      await service.outbox.enqueue(
-        key,
-        {
-          holdId: hold.id,
-          action: "commit",
-          usage: {
-            meters: { audio_seconds: String(billedSeconds) },
-            rawUsage,
-            status: "ok",
-          },
-        },
-        data,
-      );
-    }
-    void service.outbox.flush().catch(() => undefined);
-  }
-  return data;
+    },
+  );
 }
 
 function zUrlBody(body: unknown): { url: string } {
@@ -553,59 +452,22 @@ export async function handleDeepgramLiveUpgrade(
   let hold: { id: string } | undefined;
 
   try {
-    if (isByok) {
-      await service.billing
-        .authorizeByok(authContext.productId, {
-          accountId,
-          featureId,
-          modelId: targetModel.id,
-          ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
-        })
-        .catch((error) => service.rethrowBilling(error));
-    } else {
-      const fingerprint = hashValue(
-        JSON.stringify({
-          productId: authContext.productId,
-          accountId,
-          featureId,
-          modelId: targetModel.id,
-          query: url.searchParams.toString(),
-        }),
-      );
-      if (explicitKey) {
-        const existing = await service.outbox.findExisting(requestKey);
-        if (existing) {
-          if (existing.fingerprint !== fingerprint) {
-            throw new ConflictException({ code: "IDEMPOTENCY_CONFLICT" });
-          }
-          throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
-        }
-      }
-      const reserved = await service.billing
-        .reserveMetered(
-          authContext.productId,
-          {
-            accountId,
-            featureId,
-            modelId: targetModel.id,
-            ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
-            meters: { audio_seconds: INITIAL_HOLD_AUDIO_SECONDS },
-          },
-          requestKey,
-        )
-        .catch((error) => service.rethrowBilling(error));
-      hold = reserved.hold;
-      const prior = await service.outbox.begin(
-        requestKey,
-        fingerprint,
-        hold.id,
-        authContext.productId,
-      );
-      if (!prior.created) {
-        writeWsHttpError(socket, 409, "REQUEST_IN_PROGRESS");
-        return;
-      }
-    }
+    const execution = await beginMeteredExecution(
+      service,
+      { authContext, idempotencyKey: requestKey },
+      { accountId, featureId, modelId: targetModel.id },
+      requestFingerprint({
+        productId: authContext.productId,
+        accountId,
+        featureId,
+        modelId: targetModel.id,
+        query: url.searchParams.toString(),
+      }),
+      () => ({ meters: { audio_seconds: INITIAL_HOLD_AUDIO_SECONDS } }),
+      execCtx.mode,
+      false,
+    );
+    if (execution.state === "platform") hold = execution.hold;
   } catch (error) {
     const info = toHttpErrorInfo(error);
     writeWsHttpError(socket, info.status, info.code);
@@ -635,16 +497,13 @@ export async function handleDeepgramLiveUpgrade(
   let metadataDuration: number | undefined;
   let metadataRequestId: string | undefined;
   let clientWs: WebSocket | undefined;
-  let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+  let stopHeartbeat: (() => void) | undefined;
   const heartbeatMs = options?.heartbeatIntervalMs ?? HEARTBEAT_INTERVAL_MS;
 
   const finalizeUsage = async (status: "ok" | "partial" | "error") => {
     if (settled) return;
     settled = true;
-    if (heartbeatTimer) {
-      clearInterval(heartbeatTimer);
-      heartbeatTimer = undefined;
-    }
+    stopHeartbeat?.();
     const fallbackSeconds = estimatePcmDurationSeconds(
       totalAudioBytes,
       sampleRate,
@@ -664,43 +523,17 @@ export async function handleDeepgramLiveUpgrade(
         : { fallbackDurationSeconds: fallbackSeconds, totalAudioBytes }),
     };
 
-    if (isByok) {
-      if (billedSeconds === 0 && status === "ok") return;
-      await service.recordByokUsageDurable(authContext, requestKey, {
-        accountId,
-        featureId,
-        modelId: targetModel.id,
-        meters,
-        rawUsage,
-        status,
-      });
-    } else if (hold) {
-      if (billedSeconds === 0) {
-        await service.outbox.enqueue(
-          requestKey,
-          {
-            holdId: hold.id,
-            action: "release",
-          },
-          { done: true },
-        );
-      } else {
-        await service.outbox.enqueue(
-          requestKey,
-          {
-            holdId: hold.id,
-            action: "commit",
-            usage: {
-              meters,
-              rawUsage,
-              status,
-            },
-          },
-          { done: true },
-        );
-      }
-      void service.outbox.flush().catch(() => undefined);
-    }
+    if (!isByok && !hold) return;
+    await settleMeteredExecution(
+      service,
+      { authContext, idempotencyKey: requestKey },
+      { accountId, featureId, modelId: targetModel.id },
+      hold?.id,
+      billedSeconds > 0 || (isByok && status !== "ok")
+        ? { meters, rawUsage, status }
+        : undefined,
+      { done: true },
+    );
   };
 
   const onPreUpgradeSocketClose = () => {
@@ -776,21 +609,25 @@ export async function handleDeepgramLiveUpgrade(
     wss.handleUpgrade(req, socket, head, (ws) => {
       clientWs = ws;
       if (!isByok && hold) {
-        heartbeatTimer = setInterval(() => {
-          const elapsedSeconds = estimatePcmDurationSeconds(
-            totalAudioBytes,
-            sampleRate,
-            channels,
-            encoding,
-          );
-          void service.outbox.heartbeat(requestKey).catch(() => undefined);
-          void service.billing
-            .extendHold(authContext.productId, hold!.id, EXTEND_HOLD_SECONDS, {
+        stopHeartbeat = startHoldLease(
+          service,
+          authContext.productId,
+          requestKey,
+          hold.id,
+          {
+            intervalMs: heartbeatMs,
+            extendSec: EXTEND_HOLD_SECONDS,
+            estimateMeters: () => ({
               audio_seconds: String(
-                elapsedSeconds + Number(INITIAL_HOLD_AUDIO_SECONDS),
+                estimatePcmDurationSeconds(
+                  totalAudioBytes,
+                  sampleRate,
+                  channels,
+                  encoding,
+                ) + Number(INITIAL_HOLD_AUDIO_SECONDS),
               ),
-            })
-            .catch((error: unknown) => {
+            }),
+            onError: (error) => {
               const status =
                 error instanceof BillingHttpError
                   ? error.status
@@ -828,8 +665,9 @@ export async function handleDeepgramLiveUpgrade(
                 }
                 void finalizeUsage("partial");
               }
-            });
-        }, heartbeatMs);
+            },
+          },
+        );
       }
 
       ws.on("message", (data, isBinary) => {

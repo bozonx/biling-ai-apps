@@ -61,6 +61,7 @@ describe("admin modals and entity mappings", () => {
       "supportsStructuredOutput",
       "supportsWebSearch",
       "supportsDiarization",
+      "capabilities",
     ]);
     expect(adminEditFieldDefinitions.productAiModel).toEqual([
       "isActive",
@@ -113,6 +114,7 @@ describe("admin modals and entity mappings", () => {
       "supportsStructuredOutput",
       "supportsWebSearch",
       "supportsDiarization",
+      "capabilities",
     ]);
     expect(adminActionDefinitions.key).toEqual(["productId", "name", "scopes"]);
   });

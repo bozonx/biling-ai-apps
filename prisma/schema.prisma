@@ -163,17 +163,6 @@ enum UsageStatus {
   partial
 }
 
-enum AiModelKind {
-  llm
-  stt
-  tts
-  image
-  video
-  mt
-  embed
-  search
-}
-
 enum AiModelStatus {
   active
   deprecated
@@ -911,6 +900,7 @@ model CreditHold {
   /// — по ним release/expire возвращают ровно то, что заняли, даже если правила сменились
   limitReservations     Json       @default("[]")
   estimatedCostNanos    BigInt?
+  pricingDimensions     Json?
   createdAt             DateTime   @default(now()) @db.Timestamptz(3)
 
   account           BillingAccount     @relation(fields: [accountId], references: [id], onDelete: Restrict)
@@ -960,6 +950,7 @@ model UsageEvent {
   idempotencyKey        String
   traceId               String?
   rawUsage              Json?
+  pricingDimensions     Json?
   occurredAt            DateTime    @db.Timestamptz(3)
   createdAt             DateTime    @default(now()) @db.Timestamptz(3)
 
@@ -987,26 +978,16 @@ model UsageEventKey {
 
 /// variant: 'standard' | 'batch' | 'flex' | 'priority' | 'realtime' …
 model AiModel {
-  id                  String        @id @default(uuid(7)) @db.Uuid
-  provider            String
-  model               String
-  variant             String        @default("standard")
-  kind                AiModelKind
-  status              AiModelStatus @default(active)
-  displayName              String?
-  contextWindowTokens      Int?
-  maxOutputTokens          Int?
-  canUseImages             Boolean       @default(false)
-  canUseAudio              Boolean       @default(false)
-  canUseVideo              Boolean       @default(false)
-  canUsePdf                Boolean       @default(false)
-  canUseTools              Boolean       @default(false)
-  supportsReasoning        Boolean       @default(false)
-  supportsStructuredOutput Boolean       @default(false)
-  supportsWebSearch        Boolean       @default(false)
-  supportsDiarization      Boolean       @default(false)
-  createdAt           DateTime      @default(now()) @db.Timestamptz(3)
-  updatedAt           DateTime      @updatedAt @db.Timestamptz(3)
+  id           String        @id @default(uuid(7)) @db.Uuid
+  provider     String
+  model        String
+  variant      String        @default("standard")
+  kind         String
+  status       AiModelStatus @default(active)
+  displayName  String?
+  capabilities Json          @default("{}")
+  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime      @updatedAt @db.Timestamptz(3)
 
   priceVersions ModelPriceVersion[]
   features      ProductFeature[]
@@ -1060,7 +1041,7 @@ model ModelPriceItem {
   meter            String // 'input_tokens', 'audio_seconds', ...
   unitNanos        BigInt
   per              BigInt  @default(1) // 1 | 1_000_000 ...
-  /// { fromContextTokens: 200000 } и т. п.
+  /// Context threshold or usage attribute selector.
   tier             Json?
   minBillableUnits BigInt?
 

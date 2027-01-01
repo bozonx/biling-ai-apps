@@ -136,6 +136,7 @@ export const JSON_TEMPLATES: Record<string, object> = {
     },
   },
   requires: {},
+  capabilities: {},
   overPolicy: {
     mode: "deny",
     graceDays: 0,
@@ -156,6 +157,7 @@ export function getFieldConfig(
       "tiers",
       "requires",
       "overPolicy",
+      "capabilities",
     ].includes(field)
   ) {
     return {

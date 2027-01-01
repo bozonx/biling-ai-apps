@@ -1,3 +1,4 @@
+import { AI_PROVIDER_REGISTRY } from "@billing/contracts";
 import { z } from "zod";
 export { parseOidcProductClients } from "@billing/contracts";
 export { createGatewayRedisClient, type GatewayRedisConfig } from "./redis.js";
@@ -14,19 +15,11 @@ export const gatewayConfigSchema = z.object({
     .optional()
     .transform((value) => value === "true"),
   DEV_ACCOUNT_ID: optionalApiKey,
-  GEMINI_API_KEY: optionalApiKey,
-  OPENROUTER_API_KEY: optionalApiKey,
-  OPENAI_API_KEY: optionalApiKey,
-  ANTHROPIC_API_KEY: optionalApiKey,
-  DEEPSEEK_API_KEY: optionalApiKey,
-  DEEPGRAM_API_KEY: optionalApiKey,
-  GROQ_API_KEY: optionalApiKey,
-  DEEPL_API_KEY: optionalApiKey,
-  GOOGLE_TRANSLATE_API_KEY: optionalApiKey,
-  JINA_API_KEY: optionalApiKey,
-  TAVILY_API_KEY: optionalApiKey,
-  BRAVE_API_KEY: optionalApiKey,
-  SERPER_API_KEY: optionalApiKey,
+  ...Object.fromEntries(
+    Object.values(AI_PROVIDER_REGISTRY).flatMap(({ envKey }) =>
+      envKey ? [[envKey, optionalApiKey]] : [],
+    ),
+  ),
   GATEWAY_CORS_ORIGIN: optionalApiKey,
   GATEWAY_SERVICE_API_KEYS: optionalApiKey,
   USER_OIDC_ISSUER: optionalApiKey,
@@ -43,6 +36,16 @@ export const gatewayConfigSchema = z.object({
 });
 
 export type GatewayConfig = z.infer<typeof gatewayConfigSchema>;
+
+export function envProviderKeys(config: Record<string, unknown>) {
+  return Object.fromEntries(
+    Object.values(AI_PROVIDER_REGISTRY).flatMap(({ id, envKey }) => {
+      if (!envKey) return [];
+      const value = config[envKey];
+      return [[id, typeof value === "string" ? value : undefined]];
+    }),
+  );
+}
 
 export function parseGatewayServiceApiKeys(
   raw: string | undefined = process.env.GATEWAY_SERVICE_API_KEYS,

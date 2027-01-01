@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { legacyModelCapabilitiesSchema } from "@billing/contracts";
 import {
   adminActionDefinitions,
   adminEditFieldDefinitions,
@@ -101,7 +102,14 @@ function initValues() {
   for (const field of currentFields) {
     const config = getFieldConfig(props.action, field);
 
-    const existing = props.initialData?.[field];
+    let existing = props.initialData?.[field];
+    if (field === "capabilities" && existing && typeof existing === "object") {
+      existing = Object.fromEntries(
+        Object.entries(existing).filter(
+          ([key]) => !Object.hasOwn(legacyModelCapabilitiesSchema.shape, key),
+        ),
+      );
+    }
     if (field === "creditsMilli") {
       values[field] = milliToCreditsInput(existing ?? "1");
       continue;
@@ -205,6 +213,9 @@ watch(
   () => values.kind,
   (newKind) => {
     if (props.action === "aiModel" && newKind && isOpen.value) {
+      if (props.mode === "edit" && props.initialData?.kind !== newKind) {
+        values.capabilities = "{}";
+      }
       if (props.mode === "create") {
         const availableProviders = getSelectOptions("provider").map(
           (o) => o.value,
@@ -471,6 +482,7 @@ function isOptionalField(field: string): boolean {
     "defaultModelId",
     "defaultHoldTtlSec",
     "overPolicy",
+    "capabilities",
     "displayName",
     "contextWindowTokens",
     "maxOutputTokens",

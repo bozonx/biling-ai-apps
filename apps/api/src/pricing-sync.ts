@@ -2,6 +2,11 @@ import { BadGatewayException, Inject, Injectable } from "@nestjs/common";
 import {
   AI_PROVIDERS,
   AI_PROVIDER_REGISTRY,
+  aiModelKindSchema,
+  legacyModelCapabilities,
+  legacyModelCapabilitiesSchema,
+  modelPriceTierSchema,
+  getAiProviderSpec,
   type AiModelKind,
   type AiModelStatus,
   type PricingSyncApplyRequest,
@@ -78,31 +83,14 @@ export interface ExistingModelForDiff {
   priceVersions: ExistingPriceVersionForDiff[];
 }
 
-const LITELLM_PROVIDER_MAP: Record<string, string> = {
-  openai: "openai",
-  "text-completion-openai": "openai",
-  anthropic: "anthropic",
-  gemini: "google",
-  google: "google",
-  deepseek: "deepseek",
-  groq: "groq",
-  deepgram: "deepgram",
-  mistral: "mistral",
-  cohere: "cohere",
-  cohere_chat: "cohere",
-};
-
-const MODEL_PREFIXES_TO_STRIP = [
-  "openai/",
-  "anthropic/",
-  "gemini/",
-  "google/",
-  "deepseek/",
-  "groq/",
-  "deepgram/",
-  "mistral/",
-  "cohere/",
-];
+const LITELLM_PROVIDER_MAP = new Map(
+  Object.values(AI_PROVIDER_REGISTRY).flatMap(({ id, liteLlm }) =>
+    (liteLlm?.aliases ?? []).map((alias) => [alias, id] as const),
+  ),
+);
+const MODEL_PREFIXES_TO_STRIP = Object.values(AI_PROVIDER_REGISTRY).flatMap(
+  ({ liteLlm }) => (liteLlm?.modelPrefixes ?? []).map((prefix) => prefix + "/"),
+);
 
 const LITELLM_MODE_TO_KIND: Record<string, AiModelKind> = {
   chat: "llm",
@@ -113,10 +101,6 @@ const LITELLM_MODE_TO_KIND: Record<string, AiModelKind> = {
   audio_transcription: "stt",
   audio_speech: "tts",
   video_generation: "video",
-};
-
-const PROVIDER_STT_MIN_BILLABLE_SECONDS: Partial<Record<string, string>> = {
-  groq: "10",
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -230,7 +214,7 @@ export function parseLiteLlmDump(
       typeof value.litellm_provider === "string"
         ? value.litellm_provider.trim().toLowerCase()
         : "";
-    const provider = LITELLM_PROVIDER_MAP[rawProvider];
+    const provider = LITELLM_PROVIDER_MAP.get(rawProvider);
     if (!provider) continue;
 
     const spec = AI_PROVIDER_REGISTRY[provider];
@@ -272,7 +256,7 @@ export function parseLiteLlmDump(
       if (audioItem) {
         const minSeconds =
           kind === "stt"
-            ? PROVIDER_STT_MIN_BILLABLE_SECONDS[provider]
+            ? getAiProviderSpec(provider)?.minimumAudioSeconds
             : undefined;
         pushItem(
           minSeconds
@@ -424,7 +408,9 @@ function toSerializedPriceItems(
     meter: item.meter,
     unitNanos: item.unitNanos.toString(),
     per: item.per.toString(),
-    ...(isRecord(item.tier) ? { tier: item.tier } : {}),
+    ...(isRecord(item.tier)
+      ? { tier: modelPriceTierSchema.parse(item.tier) }
+      : {}),
     ...(item.minBillableUnits !== null
       ? { minBillableUnits: item.minBillableUnits.toString() }
       : {}),
@@ -818,7 +804,15 @@ export class PricingSyncService {
       },
     });
 
-    return computePricingSyncDiff(source, externalModels, existingModels);
+    return computePricingSyncDiff(
+      source,
+      externalModels,
+      existingModels.map((model) => ({
+        ...model,
+        kind: aiModelKindSchema.parse(model.kind),
+        ...legacyModelCapabilities(model.capabilities),
+      })),
+    );
   }
 
   async apply(
@@ -853,17 +847,7 @@ export class PricingSyncService {
             kind: item.kind,
             status: "active",
             displayName: item.displayName ?? null,
-            contextWindowTokens: item.contextWindowTokens ?? null,
-            maxOutputTokens: item.maxOutputTokens ?? null,
-            canUseImages: item.canUseImages ?? false,
-            canUseAudio: item.canUseAudio ?? false,
-            canUseVideo: item.canUseVideo ?? false,
-            canUsePdf: item.canUsePdf ?? false,
-            canUseTools: item.canUseTools ?? false,
-            supportsReasoning: item.supportsReasoning ?? false,
-            supportsStructuredOutput: item.supportsStructuredOutput ?? false,
-            supportsWebSearch: item.supportsWebSearch ?? false,
-            supportsDiarization: item.supportsDiarization ?? false,
+            capabilities: legacyModelCapabilitiesSchema.parse(item),
           },
           select: { id: true },
         });

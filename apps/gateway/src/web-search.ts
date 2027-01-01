@@ -1,11 +1,11 @@
+import { AI_PROVIDER_REGISTRY, getAiProviderSpec } from "@billing/contracts";
 import {
-  BadRequestException,
-  ConflictException,
-  HttpException,
-  Logger,
-  ServiceUnavailableException,
-} from "@nestjs/common";
-import { createHash } from "node:crypto";
+  executeOperation,
+  requestFingerprint,
+  UpstreamFailure,
+} from "./execution.js";
+import { mapProviderHttpError } from "./billing-errors.js";
+import { BadRequestException } from "@nestjs/common";
 import type {
   ByokMode,
   WebFetchRequest,
@@ -17,27 +17,11 @@ import type {
 import type { GatewayAuthContext } from "./auth.js";
 import type { GatewayService } from "./gateway.service.js";
 
-const logger = new Logger("WebSearch");
-
 const WEB_TIMEOUT_MS = 30_000;
 const MAX_WEB_RESPONSE_BYTES = 10 * 1024 * 1024;
 const DEFAULT_SEARCH_COUNT = 5;
 const MAX_SEARCH_COUNT = 20;
 const MAX_SEARCH_SNIPPET_LEN = 1000;
-
-const JINA_SEARCH_HOLD_TOKENS = "20000";
-const JINA_FETCH_HOLD_TOKENS = "50000";
-
-const JINA_DEFAULT_SEARCH_ENDPOINT = "https://s.jina.ai/";
-const JINA_DEFAULT_READER_BASE_URL = "https://r.jina.ai";
-const TAVILY_DEFAULT_BASE_URL = "https://api.tavily.com";
-const BRAVE_DEFAULT_SEARCH_ENDPOINT =
-  "https://api.search.brave.com/res/v1/web/search";
-const SERPER_DEFAULT_SEARCH_ENDPOINT = "https://google.serper.dev/search";
-
-function hashValue(value: string): string {
-  return createHash("sha256").update(value).digest("hex");
-}
 
 function trimTrailingSlash(url: string): string {
   return url.replace(/\/+$/, "");
@@ -113,44 +97,6 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return null;
 }
 
-function mapProviderHttpError(
-  isByok: boolean,
-  status: number,
-): { status: number; code: string } {
-  if (isByok) {
-    if (status === 429) {
-      return { status: 429, code: "BYOK_PROVIDER_QUOTA_EXCEEDED" };
-    }
-    if (status === 401 || status === 403) {
-      return { status: 401, code: "BYOK_PROVIDER_AUTH_FAILED" };
-    }
-    if (status === 400) {
-      return { status: 400, code: "INVALID_REQUEST" };
-    }
-    return { status: 503, code: "PROVIDER_FAILED" };
-  }
-  if (status === 400) {
-    return { status: 400, code: "INVALID_REQUEST" };
-  }
-  if (status === 429) {
-    return { status: 429, code: "PROVIDER_RATE_LIMITED" };
-  }
-  return { status: 503, code: "PROVIDER_FAILED" };
-}
-
-function throwCachedError(errorValue: unknown): never {
-  if (errorValue && typeof errorValue === "object" && "code" in errorValue) {
-    const err = errorValue as { status?: unknown; code?: unknown };
-    const status =
-      typeof err.status === "number" && err.status >= 400 && err.status < 600
-        ? err.status
-        : 503;
-    const code = typeof err.code === "string" ? err.code : "PROVIDER_FAILED";
-    throw new HttpException({ code }, status);
-  }
-  throw new ServiceUnavailableException({ code: "PROVIDER_FAILED" });
-}
-
 class ResponseTooLargeError extends Error {
   constructor() {
     super("Upstream web response exceeded size limit");
@@ -222,8 +168,6 @@ interface ParsedFetchResult {
 }
 
 interface WebProviderAdapter {
-  searchHoldMeters: Record<string, string>;
-  fetchHoldMeters?: Record<string, string>;
   buildSearchRequest(
     req: WebSearchRequest,
     apiKey: string,
@@ -249,13 +193,12 @@ function queryWithSite(query: string, site?: string): string {
 }
 
 const jinaAdapter: WebProviderAdapter = {
-  searchHoldMeters: { tokens: JINA_SEARCH_HOLD_TOKENS },
-  fetchHoldMeters: { tokens: JINA_FETCH_HOLD_TOKENS },
   buildSearchRequest(req, apiKey, baseUrl) {
     const custom = baseUrl?.trim();
     const url = custom
       ? `${trimTrailingSlash(custom)}/`
-      : JINA_DEFAULT_SEARCH_ENDPOINT;
+      : AI_PROVIDER_REGISTRY.jina!.baseUrl! +
+        AI_PROVIDER_REGISTRY.jina!.endpoints!.search!;
     const site = normalizeSiteFilter(req.site);
     const num = Math.min(
       Math.max(req.count ?? DEFAULT_SEARCH_COUNT, 1),
@@ -313,7 +256,7 @@ const jinaAdapter: WebProviderAdapter = {
     const custom = baseUrl?.trim();
     const root = custom
       ? trimTrailingSlash(custom)
-      : JINA_DEFAULT_READER_BASE_URL;
+      : AI_PROVIDER_REGISTRY.jina!.endpoints!.fetch!;
     const locale = normalizeLocaleHeader(req.locale);
     const headers: Record<string, string> = {
       Accept: "application/json",
@@ -362,12 +305,10 @@ const jinaAdapter: WebProviderAdapter = {
 };
 
 const tavilyAdapter: WebProviderAdapter = {
-  searchHoldMeters: { requests: "1" },
-  fetchHoldMeters: { requests: "1" },
   buildSearchRequest(req, apiKey, baseUrl) {
     const root = baseUrl?.trim()
       ? trimTrailingSlash(baseUrl.trim())
-      : TAVILY_DEFAULT_BASE_URL;
+      : AI_PROVIDER_REGISTRY.tavily!.baseUrl!;
     const site = normalizeSiteFilter(req.site);
     const count = Math.min(
       Math.max(req.count ?? DEFAULT_SEARCH_COUNT, 1),
@@ -409,7 +350,7 @@ const tavilyAdapter: WebProviderAdapter = {
   buildFetchRequest(req, apiKey, baseUrl) {
     const root = baseUrl?.trim()
       ? trimTrailingSlash(baseUrl.trim())
-      : TAVILY_DEFAULT_BASE_URL;
+      : AI_PROVIDER_REGISTRY.tavily!.baseUrl!;
     const headers: Record<string, string> = {
       Accept: "application/json",
       "Content-Type": "application/json",
@@ -444,11 +385,11 @@ const tavilyAdapter: WebProviderAdapter = {
 };
 
 const braveAdapter: WebProviderAdapter = {
-  searchHoldMeters: { requests: "1" },
   buildSearchRequest(req, apiKey, baseUrl) {
     const endpoint = baseUrl?.trim()
       ? `${trimTrailingSlash(baseUrl.trim())}/res/v1/web/search`
-      : BRAVE_DEFAULT_SEARCH_ENDPOINT;
+      : AI_PROVIDER_REGISTRY.brave!.baseUrl! +
+        AI_PROVIDER_REGISTRY.brave!.endpoints!.search!;
     const site = normalizeSiteFilter(req.site);
     const count = Math.min(
       Math.max(req.count ?? DEFAULT_SEARCH_COUNT, 1),
@@ -498,11 +439,11 @@ const braveAdapter: WebProviderAdapter = {
 };
 
 const serperAdapter: WebProviderAdapter = {
-  searchHoldMeters: { requests: "1" },
   buildSearchRequest(req, apiKey, baseUrl) {
     const endpoint = baseUrl?.trim()
       ? `${trimTrailingSlash(baseUrl.trim())}/search`
-      : SERPER_DEFAULT_SEARCH_ENDPOINT;
+      : AI_PROVIDER_REGISTRY.serper!.baseUrl! +
+        AI_PROVIDER_REGISTRY.serper!.endpoints!.search!;
     const site = normalizeSiteFilter(req.site);
     const count = Math.min(
       Math.max(req.count ?? DEFAULT_SEARCH_COUNT, 1),
@@ -569,6 +510,36 @@ export interface WebRequestOptions {
   fetchImpl?: typeof fetch;
 }
 
+async function fetchWebProvider(
+  spec: UpstreamRequestSpec,
+  fetchImpl: typeof fetch,
+  byok: boolean,
+  signal?: AbortSignal,
+) {
+  let response: Response;
+  try {
+    response = await fetchImpl(spec.url, {
+      method: spec.method,
+      headers: spec.headers,
+      body: spec.body,
+      signal: buildAbortSignal(signal),
+    });
+  } catch {
+    throw new UpstreamFailure({ status: 503, code: "PROVIDER_FAILED" }, true);
+  }
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new UpstreamFailure(
+      mapProviderHttpError(byok, response.status, { invalidRequest: true }),
+    );
+  }
+  try {
+    return await readBoundedText(response);
+  } catch {
+    throw new UpstreamFailure({ status: 503, code: "PROVIDER_FAILED" });
+  }
+}
+
 export async function handleWebSearchHttp(
   service: GatewayService,
   options: WebRequestOptions & { body: WebSearchRequest },
@@ -579,236 +550,81 @@ export async function handleWebSearchHttp(
     MAX_SEARCH_COUNT,
   );
   normalizeSiteFilter(body.site);
-
-  const {
-    accountId,
-    featureId,
-    model: targetModel,
-  } = await service.resolveWebTarget(
+  const { accountId, featureId, model } = await service.resolveWebTarget(
     authContext,
     "search",
     body.model,
     options.accountId,
     options.featureId,
   );
+  const adapter = WEB_PROVIDER_ADAPTERS[model.provider];
+  if (!adapter) throw new BadRequestException({ code: "UNSUPPORTED_PROVIDER" });
 
-  const adapter = WEB_PROVIDER_ADAPTERS[targetModel.provider];
-  if (!adapter) {
-    throw new BadRequestException({ code: "UNSUPPORTED_PROVIDER" });
-  }
+  const searchHoldMeters = getAiProviderSpec(model.provider)?.holdEstimates
+    ?.search;
+  if (!searchHoldMeters)
+    throw new BadRequestException({ code: "UNSUPPORTED_OPERATION" });
 
-  const execCtx = await service.resolveExecutionContext(
-    authContext,
-    accountId,
-    targetModel.provider,
-    options.byokMode,
-    options.byokApiKey,
-  );
-  const isByok = execCtx.mode === "byok";
-  const key = options.idempotencyKey;
-
-  let hold: { id: string } | undefined;
-  if (isByok) {
-    await service.billing
-      .authorizeByok(authContext.productId, {
-        accountId,
-        featureId,
-        modelId: targetModel.id,
-        ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
-      })
-      .catch((error) => service.rethrowBilling(error));
-  } else {
-    const fingerprint = hashValue(
-      JSON.stringify({
-        op: "web.search",
-        productId: authContext.productId,
-        accountId,
-        featureId,
-        modelId: targetModel.id,
-        query: body.query.trim(),
-        count,
-        country: body.country ?? null,
-        language: body.language ?? null,
-        location: body.location ?? null,
-        page: body.page ?? null,
-        site: body.site ?? null,
-      }),
-    );
-    const existing = await service.outbox.findExisting(key);
-    if (existing) {
-      if (existing.fingerprint !== fingerprint) {
-        throw new ConflictException({ code: "IDEMPOTENCY_CONFLICT" });
-      }
-      if (existing.response) {
-        if (
-          typeof existing.response === "object" &&
-          "error" in existing.response &&
-          existing.response.error
-        ) {
-          throwCachedError(existing.response.error);
-        }
-        return existing.response as unknown as WebSearchResponse;
-      }
-      throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
-    }
-    const reserved = await service.billing
-      .reserveMetered(
-        authContext.productId,
-        {
-          accountId,
-          featureId,
-          modelId: targetModel.id,
-          ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
-          meters: adapter.searchHoldMeters,
-        },
-        key,
-      )
-      .catch((error) => service.rethrowBilling(error));
-    hold = reserved.hold;
-    const prior = await service.outbox.begin(
-      key,
-      fingerprint,
-      hold.id,
-      authContext.productId,
-    );
-    if (!prior.created) {
-      if (prior.response) {
-        if (
-          typeof prior.response === "object" &&
-          "error" in prior.response &&
-          prior.response.error
-        ) {
-          throwCachedError(prior.response.error);
-        }
-        return prior.response as unknown as WebSearchResponse;
-      }
-      throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
-    }
-  }
-
-  const recordError = async (mapped: { status: number; code: string }) => {
-    if (isByok) {
-      await service.recordByokUsageDurable(authContext, key, {
-        accountId,
-        featureId,
-        modelId: targetModel.id,
-        meters: {},
-        status: "error",
-      });
-    } else if (hold) {
-      await service.outbox.enqueue(
-        key,
-        {
-          holdId: hold.id,
-          action: "commit",
-          usage: { meters: {}, status: "error" },
-        },
-        { error: mapped },
-      );
-      void service.outbox.flush().catch(() => undefined);
-    }
-  };
-
-  const apiKey = execCtx.keys[targetModel.provider] ?? "";
-  const baseUrl = execCtx.configs[targetModel.provider]?.baseUrl;
-  const spec = adapter.buildSearchRequest({ ...body, count }, apiKey, baseUrl);
-  const fetchFn = options.fetchImpl ?? fetch;
-
-  let response: Response;
-  try {
-    response = await fetchFn(spec.url, {
-      method: spec.method,
-      headers: spec.headers,
-      ...(spec.body !== undefined ? { body: spec.body } : {}),
-      signal: buildAbortSignal(options.signal),
-    });
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    logger.warn(
-      `Web search upstream failed (provider=${targetModel.provider}, model=${targetModel.model}, byok=${isByok}): ${reason}`,
-    );
-    const mapped = { status: 503, code: "PROVIDER_FAILED" };
-    if (isByok) {
-      await recordError(mapped);
-    } else if (hold) {
-      await service.billing
-        .reportDiscrepancy(
-          authContext.productId,
-          hold.id,
-          "provider_outcome_unknown",
-        )
-        .catch(() => undefined);
-    }
-    throw new HttpException({ code: mapped.code }, mapped.status);
-  }
-
-  let rawText: string;
-  try {
-    rawText = await readBoundedText(response);
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    logger.warn(
-      `Web search body read failed (provider=${targetModel.provider}, model=${targetModel.model}, byok=${isByok}): ${reason}`,
-    );
-    const mapped = { status: 503, code: "PROVIDER_FAILED" };
-    await recordError(mapped);
-    throw new HttpException({ code: mapped.code }, mapped.status);
-  }
-
-  if (!response.ok) {
-    const snippet = rawText.replace(/\s+/g, " ").trim().slice(0, 300);
-    logger.warn(
-      `Web search upstream returned HTTP ${response.status} (provider=${targetModel.provider}, model=${targetModel.model}, byok=${isByok}): ${snippet}`,
-    );
-    const mapped = mapProviderHttpError(isByok, response.status);
-    await recordError(mapped);
-    throw new HttpException({ code: mapped.code }, mapped.status);
-  }
-
-  const parsed = adapter.parseSearchResponse(rawText, count);
-  if (!parsed) {
-    logger.warn(
-      `Web search upstream returned invalid payload (provider=${targetModel.provider}, model=${targetModel.model}, byok=${isByok})`,
-    );
-    const mapped = { status: 503, code: "PROVIDER_FAILED" };
-    await recordError(mapped);
-    throw new HttpException({ code: mapped.code }, mapped.status);
-  }
-
-  const result: WebSearchResponse = {
-    results: parsed.results,
-    provider: targetModel.provider,
-    model: targetModel.model,
-    usage: parsed.usage,
-  };
-
-  if (isByok) {
-    await service.recordByokUsageDurable(authContext, key, {
+  return executeOperation(
+    service,
+    options,
+    {
       accountId,
       featureId,
-      modelId: targetModel.id,
-      meters: parsed.meters,
-      rawUsage: parsed.rawUsage,
-      status: "ok",
-    });
-  } else if (hold) {
-    await service.outbox.enqueue(
-      key,
-      {
-        holdId: hold.id,
-        action: "commit",
-        usage: {
-          meters: parsed.meters,
-          rawUsage: parsed.rawUsage,
-          status: "ok",
-        },
+      modelId: model.id,
+      provider: model.provider,
+    },
+    requestFingerprint({
+      op: "web.search",
+      productId: authContext.productId,
+      accountId,
+      featureId,
+      modelId: model.id,
+      query: body.query.trim(),
+      count,
+      country: body.country ?? null,
+      language: body.language ?? null,
+      location: body.location ?? null,
+      page: body.page ?? null,
+      site: body.site ?? null,
+    }),
+    {
+      estimateHold: () => ({
+        meters: searchHoldMeters,
+        dimensions: { operation: "search" },
+      }),
+      async execute({ credentials, signal }) {
+        const spec = adapter.buildSearchRequest(
+          { ...body, count },
+          credentials.keys[model.provider] ?? "",
+          credentials.configs[model.provider]?.baseUrl,
+        );
+        const raw = await fetchWebProvider(
+          spec,
+          options.fetchImpl ?? fetch,
+          credentials.mode === "byok",
+          signal,
+        );
+        const parsed = adapter.parseSearchResponse(raw, count);
+        if (!parsed)
+          throw new UpstreamFailure({ status: 503, code: "PROVIDER_FAILED" });
+        return {
+          response: {
+            results: parsed.results,
+            provider: model.provider,
+            model: model.model,
+            usage: parsed.usage,
+          },
+          usage: {
+            meters: parsed.meters,
+            dimensions: { operation: "search" },
+            rawUsage: parsed.rawUsage,
+            status: "ok",
+          },
+        };
       },
-      result as unknown as Record<string, unknown>,
-    );
-    void service.outbox.flush().catch(() => undefined);
-  }
-
-  return result;
+    },
+  );
 }
 
 export async function handleWebFetchHttp(
@@ -817,238 +633,76 @@ export async function handleWebFetchHttp(
 ): Promise<WebFetchResponse> {
   const { authContext, body } = options;
   normalizeLocaleHeader(body.locale);
-
-  const {
-    accountId,
-    featureId,
-    model: targetModel,
-  } = await service.resolveWebTarget(
+  const { accountId, featureId, model } = await service.resolveWebTarget(
     authContext,
     "fetch",
     body.model,
     options.accountId,
     options.featureId,
   );
-
-  const adapter = WEB_PROVIDER_ADAPTERS[targetModel.provider];
-  if (!adapter) {
-    throw new BadRequestException({ code: "UNSUPPORTED_PROVIDER" });
-  }
-  if (
-    !adapter.buildFetchRequest ||
-    !adapter.parseFetchResponse ||
-    !adapter.fetchHoldMeters
-  ) {
+  const adapter = WEB_PROVIDER_ADAPTERS[model.provider];
+  if (!adapter) throw new BadRequestException({ code: "UNSUPPORTED_PROVIDER" });
+  const { buildFetchRequest, parseFetchResponse } = adapter;
+  const fetchHoldMeters = getAiProviderSpec(model.provider)?.holdEstimates
+    ?.fetch;
+  if (!buildFetchRequest || !parseFetchResponse || !fetchHoldMeters)
     throw new BadRequestException({ code: "UNSUPPORTED_OPERATION" });
-  }
 
-  const execCtx = await service.resolveExecutionContext(
-    authContext,
-    accountId,
-    targetModel.provider,
-    options.byokMode,
-    options.byokApiKey,
-  );
-  const isByok = execCtx.mode === "byok";
-  const key = options.idempotencyKey;
-
-  let hold: { id: string } | undefined;
-  if (isByok) {
-    await service.billing
-      .authorizeByok(authContext.productId, {
-        accountId,
-        featureId,
-        modelId: targetModel.id,
-        ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
-      })
-      .catch((error) => service.rethrowBilling(error));
-  } else {
-    const fingerprint = hashValue(
-      JSON.stringify({
-        op: "web.fetch",
-        productId: authContext.productId,
-        accountId,
-        featureId,
-        modelId: targetModel.id,
-        url: body.url,
-        locale: body.locale ?? null,
-      }),
-    );
-    const existing = await service.outbox.findExisting(key);
-    if (existing) {
-      if (existing.fingerprint !== fingerprint) {
-        throw new ConflictException({ code: "IDEMPOTENCY_CONFLICT" });
-      }
-      if (existing.response) {
-        if (
-          typeof existing.response === "object" &&
-          "error" in existing.response &&
-          existing.response.error
-        ) {
-          throwCachedError(existing.response.error);
-        }
-        return existing.response as unknown as WebFetchResponse;
-      }
-      throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
-    }
-    const reserved = await service.billing
-      .reserveMetered(
-        authContext.productId,
-        {
-          accountId,
-          featureId,
-          modelId: targetModel.id,
-          ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
-          meters: adapter.fetchHoldMeters,
-        },
-        key,
-      )
-      .catch((error) => service.rethrowBilling(error));
-    hold = reserved.hold;
-    const prior = await service.outbox.begin(
-      key,
-      fingerprint,
-      hold.id,
-      authContext.productId,
-    );
-    if (!prior.created) {
-      if (prior.response) {
-        if (
-          typeof prior.response === "object" &&
-          "error" in prior.response &&
-          prior.response.error
-        ) {
-          throwCachedError(prior.response.error);
-        }
-        return prior.response as unknown as WebFetchResponse;
-      }
-      throw new ConflictException({ code: "REQUEST_IN_PROGRESS" });
-    }
-  }
-
-  const recordError = async (mapped: { status: number; code: string }) => {
-    if (isByok) {
-      await service.recordByokUsageDurable(authContext, key, {
-        accountId,
-        featureId,
-        modelId: targetModel.id,
-        meters: {},
-        status: "error",
-      });
-    } else if (hold) {
-      await service.outbox.enqueue(
-        key,
-        {
-          holdId: hold.id,
-          action: "commit",
-          usage: { meters: {}, status: "error" },
-        },
-        { error: mapped },
-      );
-      void service.outbox.flush().catch(() => undefined);
-    }
-  };
-
-  const apiKey = execCtx.keys[targetModel.provider] ?? "";
-  const baseUrl = execCtx.configs[targetModel.provider]?.baseUrl;
-  const spec = adapter.buildFetchRequest(body, apiKey, baseUrl);
-  const fetchFn = options.fetchImpl ?? fetch;
-
-  let response: Response;
-  try {
-    response = await fetchFn(spec.url, {
-      method: spec.method,
-      headers: spec.headers,
-      ...(spec.body !== undefined ? { body: spec.body } : {}),
-      signal: buildAbortSignal(options.signal),
-    });
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    logger.warn(
-      `Web fetch upstream failed (provider=${targetModel.provider}, model=${targetModel.model}, byok=${isByok}): ${reason}`,
-    );
-    const mapped = { status: 503, code: "PROVIDER_FAILED" };
-    if (isByok) {
-      await recordError(mapped);
-    } else if (hold) {
-      await service.billing
-        .reportDiscrepancy(
-          authContext.productId,
-          hold.id,
-          "provider_outcome_unknown",
-        )
-        .catch(() => undefined);
-    }
-    throw new HttpException({ code: mapped.code }, mapped.status);
-  }
-
-  let rawText: string;
-  try {
-    rawText = await readBoundedText(response);
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    logger.warn(
-      `Web fetch body read failed (provider=${targetModel.provider}, model=${targetModel.model}, byok=${isByok}): ${reason}`,
-    );
-    const mapped = { status: 503, code: "PROVIDER_FAILED" };
-    await recordError(mapped);
-    throw new HttpException({ code: mapped.code }, mapped.status);
-  }
-
-  if (!response.ok) {
-    const snippet = rawText.replace(/\s+/g, " ").trim().slice(0, 300);
-    logger.warn(
-      `Web fetch upstream returned HTTP ${response.status} (provider=${targetModel.provider}, model=${targetModel.model}, byok=${isByok}): ${snippet}`,
-    );
-    const mapped = mapProviderHttpError(isByok, response.status);
-    await recordError(mapped);
-    throw new HttpException({ code: mapped.code }, mapped.status);
-  }
-
-  const parsed = adapter.parseFetchResponse(rawText, body.url);
-  if (!parsed) {
-    logger.warn(
-      `Web fetch upstream returned invalid payload (provider=${targetModel.provider}, model=${targetModel.model}, byok=${isByok})`,
-    );
-    const mapped = { status: 503, code: "PROVIDER_FAILED" };
-    await recordError(mapped);
-    throw new HttpException({ code: mapped.code }, mapped.status);
-  }
-
-  const result: WebFetchResponse = {
-    url: parsed.url,
-    ...(parsed.title ? { title: parsed.title } : {}),
-    content: parsed.content,
-    provider: targetModel.provider,
-    model: targetModel.model,
-    usage: parsed.usage,
-  };
-
-  if (isByok) {
-    await service.recordByokUsageDurable(authContext, key, {
+  return executeOperation(
+    service,
+    options,
+    {
       accountId,
       featureId,
-      modelId: targetModel.id,
-      meters: parsed.meters,
-      rawUsage: parsed.rawUsage,
-      status: "ok",
-    });
-  } else if (hold) {
-    await service.outbox.enqueue(
-      key,
-      {
-        holdId: hold.id,
-        action: "commit",
-        usage: {
-          meters: parsed.meters,
-          rawUsage: parsed.rawUsage,
-          status: "ok",
-        },
+      modelId: model.id,
+      provider: model.provider,
+    },
+    requestFingerprint({
+      op: "web.fetch",
+      productId: authContext.productId,
+      accountId,
+      featureId,
+      modelId: model.id,
+      url: body.url,
+      locale: body.locale ?? null,
+    }),
+    {
+      estimateHold: () => ({
+        meters: fetchHoldMeters,
+        dimensions: { operation: "fetch" },
+      }),
+      async execute({ credentials, signal }) {
+        const spec = buildFetchRequest(
+          body,
+          credentials.keys[model.provider] ?? "",
+          credentials.configs[model.provider]?.baseUrl,
+        );
+        const raw = await fetchWebProvider(
+          spec,
+          options.fetchImpl ?? fetch,
+          credentials.mode === "byok",
+          signal,
+        );
+        const parsed = parseFetchResponse(raw, body.url);
+        if (!parsed)
+          throw new UpstreamFailure({ status: 503, code: "PROVIDER_FAILED" });
+        return {
+          response: {
+            url: parsed.url,
+            ...(parsed.title ? { title: parsed.title } : {}),
+            content: parsed.content,
+            provider: model.provider,
+            model: model.model,
+            usage: parsed.usage,
+          },
+          usage: {
+            meters: parsed.meters,
+            dimensions: { operation: "fetch" },
+            rawUsage: parsed.rawUsage,
+            status: "ok",
+          },
+        };
       },
-      result as unknown as Record<string, unknown>,
-    );
-    void service.outbox.flush().catch(() => undefined);
-  }
-
-  return result;
+    },
+  );
 }
