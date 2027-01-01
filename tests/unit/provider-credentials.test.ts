@@ -100,6 +100,65 @@ test("validateProviderKey checks provider HTTP responses", async () => {
   });
 });
 
+test("product credential tests use form values without persisting them", async () => {
+  const productId = "019a85e0-1111-7111-8111-111111111111";
+  const credentialId = "019a85e0-2222-7222-8222-222222222222";
+  const db = {
+    product: { findUnique: async () => ({ id: productId }) },
+    productProviderCredential: {
+      findFirst: async () => ({
+        provider: "openai",
+        secretEncrypted: encryptSecret("stored-key", `${productId}:openai`)
+          .ciphertext,
+        config: { organizationId: "stored-org" },
+      }),
+    },
+  } as unknown as Database;
+  const service = new ProviderCredentialsService(db, {} as WalletService);
+  const scope = nock("https://api.openai.com")
+    .get("/v1/models")
+    .matchHeader("authorization", "Bearer draft-key")
+    .matchHeader("openai-organization", "draft-org")
+    .reply(200)
+    .get("/v1/models")
+    .matchHeader("authorization", "Bearer replacement-key")
+    .matchHeader("openai-organization", (value) => value === undefined)
+    .reply(200)
+    .get("/v1/models")
+    .matchHeader("authorization", "Bearer stored-key")
+    .matchHeader("openai-organization", "edited-org")
+    .reply(200)
+    .get("/v1/models")
+    .matchHeader("authorization", "Bearer stored-key")
+    .matchHeader("openai-organization", "stored-org")
+    .reply(200);
+
+  expect(
+    await service.testNewProductCredential(productId, {
+      provider: "openai",
+      apiKey: "draft-key",
+      config: { organizationId: "draft-org" },
+    }),
+  ).toMatchObject({ valid: true });
+  expect(
+    await service.testProductCredential(productId, credentialId, {
+      apiKey: "replacement-key",
+      config: null,
+    }),
+  ).toMatchObject({ valid: true });
+  expect(
+    await service.testProductCredential(productId, credentialId, {
+      config: { organizationId: "edited-org" },
+    }),
+  ).toMatchObject({ valid: true });
+  expect(
+    await service.testProductCredential(productId, credentialId),
+  ).toMatchObject({
+    valid: true,
+  });
+  expect(scope.isDone()).toBe(true);
+});
+
 test("upsertProductCredential encrypts secret, writes audit log without secret, and resolves decrypted key", async () => {
   const productId = "019a85e0-1111-7111-8111-111111111111";
   const actorId = "019a85e0-2222-7222-8222-222222222222";

@@ -56,6 +56,12 @@ import {
 } from "./admin-audit-helpers.js";
 import { PricingSyncService } from "./pricing-sync.js";
 const id = z.uuid();
+const productCredentialTestSchema = z
+  .object({
+    apiKey: z.string().trim().min(1).max(4096).optional(),
+    config: providerCredentialConfigSchema.nullable().optional(),
+  })
+  .strict();
 const name = z.string().min(1).max(120);
 const amount = z
   .string()
@@ -857,20 +863,53 @@ export class AdminController {
     );
   }
 
+  @Post("products/:productId/provider-credentials/test")
+  async testNewProductProviderCredential(
+    @Headers("authorization") auth: string | undefined,
+    @Param("productId") productId: string,
+    @Body() body: unknown,
+  ) {
+    await this.staff.authorize(auth, "integrations:write");
+    const parsed = productCredentialTestSchema
+      .extend({
+        provider: z.string().trim().min(1).max(64),
+        apiKey: productCredentialTestSchema.shape.apiKey.unwrap(),
+      })
+      .safeParse(body);
+    if (!id.safeParse(productId).success || !parsed.success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    return json(
+      await this.requireCredentialsService().testNewProductCredential(
+        productId,
+        parsed.data,
+      ),
+    );
+  }
+
   @Post("products/:productId/provider-credentials/:credId/test")
   async testProductProviderCredential(
     @Headers("authorization") auth: string | undefined,
     @Param("productId") productId: string,
     @Param("credId") credId: string,
+    @Body() body?: unknown,
   ) {
     await this.staff.authorize(auth, "integrations:write");
-    if (!id.safeParse(productId).success || !id.safeParse(credId).success) {
+    const parsed = productCredentialTestSchema.safeParse(
+      body === undefined ? {} : body,
+    );
+    if (
+      !id.safeParse(productId).success ||
+      !id.safeParse(credId).success ||
+      !parsed.success
+    ) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
     return json(
       await this.requireCredentialsService().testProductCredential(
         productId,
         credId,
+        parsed.data,
       ),
     );
   }

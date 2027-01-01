@@ -1,25 +1,14 @@
 <script setup lang="ts">
-import { AI_PROVIDERS } from "@billing/contracts";
+import {
+  AI_PROVIDERS,
+  makeKeyHint,
+  supportsProviderCredentialTest,
+  type ProductProviderCredentialSummary as ProductCredentialRow,
+  type ProviderCredentialConfig as CredentialConfig,
+  type ProviderCredentialStatus,
+  type ProviderCredentialTestResult,
+} from "@billing/contracts";
 import { errorMessageKey } from "~/utils/api-error";
-
-interface CredentialConfig {
-  baseUrl?: string;
-  organizationId?: string;
-  region?: string;
-}
-
-interface ProductCredentialRow {
-  id: string;
-  productId: string;
-  provider: string;
-  keyHint: string;
-  keyVersion: number;
-  config: CredentialConfig | null;
-  status: "active" | "disabled";
-  lastUsedAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
 
 const props = defineProps<{
   productId: string;
@@ -28,6 +17,10 @@ const props = defineProps<{
 
 const { t } = useI18n();
 const admin = useAdminStore();
+const canWrite = computed(() => admin.can("integrations:write"));
+const credentialsUrl = computed(
+  () => `/api/v1/admin/products/${props.productId}/provider-credentials`,
+);
 
 const isModalOpen = ref(false);
 const editingRow = ref<ProductCredentialRow | null>(null);
@@ -39,6 +32,9 @@ const actionFeedback = ref<{
   message: string;
 } | null>(null);
 const testingId = ref<string | null>(null);
+const testingForm = ref(false);
+const formTestFeedback = ref<{ ok: boolean; message: string } | null>(null);
+let formRevision = 0;
 const deletingRow = ref<ProductCredentialRow | null>(null);
 const deleting = ref(false);
 
@@ -48,18 +44,34 @@ const form = reactive({
   baseUrl: "",
   organizationId: "",
   region: "",
-  status: "active" as "active" | "disabled",
-  validate: true,
+  status: "active" as ProviderCredentialStatus,
 });
 
 const providerOptions = computed(() =>
   AI_PROVIDERS.map((p) => ({ label: p, value: p })),
 );
 
-const statusOptions = computed(() => [
-  { label: t("admin.enums.active"), value: "active" },
-  { label: t("admin.enums.disabled"), value: "disabled" },
-]);
+const formActive = computed({
+  get: () => form.status === "active",
+  set: (active) => {
+    form.status = active ? "active" : "disabled";
+  },
+});
+const formKeyHint = computed(() =>
+  form.apiKey.trim() ? makeKeyHint(form.apiKey) : editingRow.value?.keyHint,
+);
+const canTestForm = computed(() =>
+  supportsProviderCredentialTest(form.provider),
+);
+
+watch(
+  [() => ({ ...form }), isModalOpen, credentialsUrl],
+  () => {
+    formRevision++;
+    formTestFeedback.value = null;
+  },
+  { flush: "sync" },
+);
 
 function openAdd() {
   editingRow.value = null;
@@ -69,7 +81,6 @@ function openAdd() {
   form.organizationId = "";
   form.region = "";
   form.status = "active";
-  form.validate = true;
   formError.value = null;
   isModalOpen.value = true;
 }
@@ -82,7 +93,6 @@ function openEdit(row: ProductCredentialRow) {
   form.organizationId = row.config?.organizationId ?? "";
   form.region = row.config?.region ?? "";
   form.status = row.status;
-  form.validate = true;
   formError.value = null;
   isModalOpen.value = true;
 }
@@ -105,32 +115,24 @@ async function submit() {
       const body: Record<string, unknown> = {
         status: form.status,
         config,
-        validate: form.validate,
       };
       if (form.apiKey.trim()) body.apiKey = form.apiKey.trim();
-      await $fetch(
-        `/api/v1/admin/products/${props.productId}/provider-credentials/${editingRow.value.id}/update`,
-        {
-          method: "POST",
-          body,
-          headers: admin.authHeaders(),
-        },
-      );
+      await $fetch(`${credentialsUrl.value}/${editingRow.value.id}/update`, {
+        method: "POST",
+        body,
+        headers: admin.authHeaders(),
+      });
     } else {
-      await $fetch(
-        `/api/v1/admin/products/${props.productId}/provider-credentials`,
-        {
-          method: "POST",
-          body: {
-            provider: form.provider,
-            apiKey: form.apiKey.trim(),
-            config,
-            status: form.status,
-            validate: form.validate,
-          },
-          headers: admin.authHeaders(),
+      await $fetch(credentialsUrl.value, {
+        method: "POST",
+        body: {
+          provider: form.provider,
+          apiKey: form.apiKey.trim(),
+          config,
+          status: form.status,
         },
-      );
+        headers: admin.authHeaders(),
+      });
     }
     await admin.load();
     isModalOpen.value = false;
@@ -141,38 +143,60 @@ async function submit() {
   }
 }
 
+async function testCredential(url: string, body?: Record<string, unknown>) {
+  try {
+    const res = await $fetch<ProviderCredentialTestResult>(url, {
+      method: "POST",
+      headers: admin.authHeaders(),
+      body,
+    });
+    return {
+      ok: res.valid && !res.skipped,
+      message: res.skipped
+        ? t("admin.providerCredentials.testSkipped")
+        : res.valid
+          ? t("admin.providerCredentials.testOk")
+          : t(errorMessageKey({ data: { code: res.errorCode } })),
+    };
+  } catch (err) {
+    return { ok: false, message: t(errorMessageKey(err)) };
+  }
+}
+
 async function testRow(row: ProductCredentialRow) {
   testingId.value = row.id;
   actionFeedback.value = null;
   try {
-    const res = await $fetch<{
-      valid: boolean;
-      skipped?: boolean;
-      errorCode?: string;
-    }>(
-      `/api/v1/admin/products/${props.productId}/provider-credentials/${row.id}/test`,
-      {
-        method: "POST",
-        headers: admin.authHeaders(),
-      },
+    const result = await testCredential(
+      `${credentialsUrl.value}/${row.id}/test`,
     );
-    actionFeedback.value = {
-      id: row.id,
-      ok: res.valid,
-      message: res.valid
-        ? res.skipped
-          ? t("admin.providerCredentials.testSkipped")
-          : t("admin.providerCredentials.testOk")
-        : t(errorMessageKey({ data: { code: res.errorCode } })),
-    };
-  } catch (err) {
-    actionFeedback.value = {
-      id: row.id,
-      ok: false,
-      message: t(errorMessageKey(err)),
-    };
+    actionFeedback.value = { id: row.id, ...result };
   } finally {
     testingId.value = null;
+  }
+}
+
+async function testForm() {
+  if (!canTestForm.value || saving.value || testingForm.value) return;
+  const apiKey = form.apiKey.trim();
+  if (!editingRow.value && !apiKey) return;
+  testingForm.value = true;
+  formTestFeedback.value = null;
+  const revision = formRevision;
+  try {
+    const result = await testCredential(
+      editingRow.value
+        ? `${credentialsUrl.value}/${editingRow.value.id}/test`
+        : `${credentialsUrl.value}/test`,
+      {
+        ...(!editingRow.value ? { provider: form.provider } : {}),
+        ...(apiKey ? { apiKey } : {}),
+        config: buildConfig(),
+      },
+    );
+    if (revision === formRevision) formTestFeedback.value = result;
+  } finally {
+    testingForm.value = false;
   }
 }
 
@@ -180,13 +204,10 @@ async function confirmDelete() {
   if (!deletingRow.value) return;
   deleting.value = true;
   try {
-    await $fetch(
-      `/api/v1/admin/products/${props.productId}/provider-credentials/${deletingRow.value.id}/delete`,
-      {
-        method: "POST",
-        headers: admin.authHeaders(),
-      },
-    );
+    await $fetch(`${credentialsUrl.value}/${deletingRow.value.id}/delete`, {
+      method: "POST",
+      headers: admin.authHeaders(),
+    });
     deletingRow.value = null;
     await admin.load();
   } catch (err) {
@@ -206,7 +227,7 @@ async function confirmDelete() {
     :title="t('admin.providerCredentials.title')"
     :description="t('admin.providerCredentials.description')"
   >
-    <template #actions>
+    <template v-if="canWrite" #actions>
       <UButton
         color="primary"
         variant="soft"
@@ -222,67 +243,91 @@ async function confirmDelete() {
       {{ t("admin.providerCredentials.empty") }}
     </div>
 
-    <div v-else class="divide-y divide-default">
-      <div
-        v-for="row in rows"
-        :key="row.id"
-        class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-      >
-        <div class="space-y-1 min-w-0">
-          <div class="flex items-center gap-2 flex-wrap">
-            <span class="font-medium text-sm">{{ row.provider }}</span>
-            <code class="text-xs px-1.5 py-0.5 rounded bg-muted/50 text-muted">
-              {{ row.keyHint }}
-            </code>
-            <UBadge
-              :color="row.status === 'active' ? 'success' : 'neutral'"
-              variant="subtle"
-              size="xs"
-            >
-              {{ t(localeKeyFor(adminValues, row.status)) }}
-            </UBadge>
-            <UBadge color="neutral" variant="outline" size="xs">
-              v{{ row.keyVersion }}
-            </UBadge>
-          </div>
-          <div class="text-xs text-muted flex items-center gap-3 flex-wrap">
-            <span v-if="row.config?.baseUrl">{{ row.config.baseUrl }}</span>
-            <span v-if="row.lastUsedAt">
-              {{ t("admin.providerCredentials.lastUsed") }}:
-              <AppDateTime :value="row.lastUsedAt" />
-            </span>
-          </div>
-          <p
-            v-if="actionFeedback && actionFeedback.id === row.id"
-            class="text-xs"
-            :class="actionFeedback.ok ? 'text-success' : 'text-error'"
-          >
-            {{ actionFeedback.message }}
-          </p>
-        </div>
-
-        <div class="flex items-center gap-1.5 shrink-0">
-          <UButton
-            color="neutral"
-            variant="ghost"
-            size="xs"
-            icon="i-lucide-activity"
-            :loading="testingId === row.id"
-            @click="testRow(row)"
-          >
-            {{ t("admin.providerCredentials.test") }}
-          </UButton>
-          <UButton
-            color="neutral"
-            variant="ghost"
-            size="xs"
-            icon="i-lucide-pencil"
-            @click="openEdit(row)"
-          >
-            {{ t("common.edit") }}
-          </UButton>
-        </div>
-      </div>
+    <div v-else class="overflow-x-auto">
+      <table class="w-full text-left text-sm">
+        <thead class="border-b border-default text-xs text-muted">
+          <tr>
+            <th scope="col" class="px-4 py-3 font-medium">
+              {{ t("admin.providerCredentials.provider") }}
+            </th>
+            <th scope="col" class="px-4 py-3 font-medium">
+              {{ t("admin.providerCredentials.apiKey") }}
+            </th>
+            <th scope="col" class="px-4 py-3 font-medium">
+              {{ t("admin.providerCredentials.status") }}
+            </th>
+            <th scope="col" class="px-4 py-3 font-medium whitespace-nowrap">
+              {{ t("admin.fields.lastUsedAt") }}
+            </th>
+            <th v-if="canWrite" scope="col" class="sr-only">
+              {{ t("admin.actionsColumn") }}
+            </th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-default">
+          <tr v-for="row in rows" :key="row.id">
+            <td class="px-4 py-3">
+              <span class="font-medium">{{ row.provider }}</span>
+              <p v-if="row.config?.baseUrl" class="text-xs text-muted">
+                {{ row.config.baseUrl }}
+              </p>
+              <p
+                v-if="actionFeedback?.id === row.id"
+                class="text-xs"
+                :class="actionFeedback.ok ? 'text-success' : 'text-error'"
+                role="status"
+              >
+                {{ actionFeedback.message }}
+              </p>
+            </td>
+            <td class="px-4 py-3 whitespace-nowrap">
+              <code
+                class="rounded bg-muted/50 px-1.5 py-0.5 text-xs text-muted"
+                >{{ row.keyHint }}</code
+              >
+              <UBadge class="ms-2" color="neutral" variant="outline" size="xs">
+                v{{ row.keyVersion }}
+              </UBadge>
+            </td>
+            <td class="px-4 py-3">
+              <UBadge
+                :color="row.status === 'active' ? 'success' : 'neutral'"
+                variant="subtle"
+                size="xs"
+              >
+                {{ t(localeKeyFor(adminValues, row.status)) }}
+              </UBadge>
+            </td>
+            <td class="px-4 py-3 whitespace-nowrap">
+              <AppDateTime v-if="row.lastUsedAt" :value="row.lastUsedAt" />
+              <span v-else class="text-muted">—</span>
+            </td>
+            <td v-if="canWrite" class="px-4 py-3 text-right whitespace-nowrap">
+              <UButton
+                v-if="supportsProviderCredentialTest(row.provider)"
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                icon="i-lucide-activity"
+                :loading="testingId === row.id"
+                :disabled="testingId !== null"
+                @click="testRow(row)"
+              >
+                {{ t("admin.providerCredentials.test") }}
+              </UButton>
+              <UButton
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                icon="i-lucide-pencil"
+                @click="openEdit(row)"
+              >
+                {{ t("common.edit") }}
+              </UButton>
+            </td>
+          </tr>
+        </tbody>
+      </table>
     </div>
 
     <UModal
@@ -334,8 +379,16 @@ async function confirmDelete() {
               autocomplete="off"
               class="w-full"
             />
+            <code
+              v-if="formKeyHint"
+              class="mt-2 inline-block rounded bg-muted/50 px-1.5 py-0.5 text-xs text-muted"
+              >{{ formKeyHint }}</code
+            >
           </UFormField>
-          <UFormField :label="t('admin.providerCredentials.baseUrl')">
+          <UFormField
+            v-if="editingRow"
+            :label="t('admin.providerCredentials.baseUrl')"
+          >
             <UInput
               v-model="form.baseUrl"
               type="url"
@@ -352,16 +405,31 @@ async function confirmDelete() {
             </UFormField>
           </div>
           <UFormField :label="t('admin.providerCredentials.status')">
-            <USelect
-              v-model="form.status"
-              :items="statusOptions"
-              class="w-full"
+            <USwitch
+              v-model="formActive"
+              :label="t(localeKeyFor(adminValues, form.status))"
             />
           </UFormField>
-          <UCheckbox
-            v-model="form.validate"
-            :label="t('admin.providerCredentials.validateBeforeSave')"
-          />
+          <div v-if="canTestForm" class="space-y-2">
+            <UButton
+              type="button"
+              color="neutral"
+              variant="soft"
+              icon="i-lucide-activity"
+              :loading="testingForm"
+              :disabled="saving || (!editingRow && !form.apiKey.trim())"
+              @click="testForm"
+            >
+              {{ t("admin.providerCredentials.test") }}
+            </UButton>
+            <UAlert
+              v-if="formTestFeedback"
+              :color="formTestFeedback.ok ? 'success' : 'error'"
+              variant="subtle"
+              :title="formTestFeedback.message"
+              role="status"
+            />
+          </div>
         </form>
       </template>
       <template #footer>
@@ -394,7 +462,7 @@ async function confirmDelete() {
               form="product-provider-credential-form"
               color="primary"
               :loading="saving"
-              :disabled="!editingRow && !form.apiKey.trim()"
+              :disabled="testingForm || (!editingRow && !form.apiKey.trim())"
             >
               {{ t("common.save") }}
             </UButton>

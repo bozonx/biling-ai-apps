@@ -57,6 +57,7 @@ const NUMERIC_RIGHT_COLUMNS = new Set([
   ...CREDIT_MILLI_COLUMNS,
   ...USD_NANOS_COLUMNS,
   "requests",
+  "creditValueMicros",
   "inputTokens",
   "outputTokens",
 ]);
@@ -531,7 +532,11 @@ async function confirmDelete() {
             icon="i-lucide-plus"
             @click="openCreateModal"
           >
-            {{ t("common.create") }}
+            {{
+              section === "rates"
+                ? t("admin.productDetail.createRateVersion")
+                : t("common.create")
+            }}
           </UButton>
         </div>
       </div>
@@ -711,10 +716,14 @@ async function confirmDelete() {
                       'createdAt',
                       'resolvedAt',
                       'occurredAt',
-                    ].includes(col) && (row as any)[col]
+                    ].includes(col)
                   "
                 >
-                  <AppDateTime :value="String((row as any)[col])" />
+                  <AppDateTime
+                    v-if="(row as any)[col]"
+                    :value="String((row as any)[col])"
+                  />
+                  <span v-else class="text-muted">—</span>
                 </template>
                 <template v-else-if="col === 'accountId' && (row as any)[col]">
                   <div class="inline-flex items-center gap-1">
@@ -931,6 +940,16 @@ async function confirmDelete() {
                       {{ formatCredits(String((row as any)[col]), locale) }}
                     </span>
                   </UTooltip>
+                  <span v-else class="text-muted">—</span>
+                </template>
+                <template v-else-if="col === 'creditValueMicros'">
+                  <span v-if="hasNumericValue((row as any)[col])">
+                    {{
+                      new Intl.NumberFormat(locale, {
+                        maximumFractionDigits: 6,
+                      }).format(Number((row as any)[col]) / 1_000_000)
+                    }}
+                  </span>
                   <span v-else class="text-muted">—</span>
                 </template>
                 <template v-else-if="isUsdNanosColumn(col)">

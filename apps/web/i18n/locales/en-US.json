@@ -357,11 +357,9 @@
       "organizationId": "Organization ID (optional)",
       "region": "Region (optional)",
       "status": "Status",
-      "validateBeforeSave": "Validate key with provider before saving",
       "test": "Test",
       "testOk": "Key is valid.",
       "testSkipped": "Validation is not supported for this provider.",
-      "lastUsed": "Last used",
       "deleteTitle": "Delete provider key",
       "deleteConfirm": "Remove the {provider} credential for this product? Gateway will immediately fall back to .env defaults."
     },
@@ -747,6 +745,13 @@
       "httpError": "Delivery failed with HTTP status {status}"
     },
     "accounts": {
+      "grantSources": {
+        "manual": "Manual",
+        "beta": "Beta",
+        "promo": "Promo",
+        "referral": "Referral",
+        "default": "Default"
+      },
       "info": "Customer billing accounts: inspect product wallets, credit operation history, and grant manual credits.",
       "searchPlaceholder": "Search by name, email, subject, or UUID...",
       "email": "Email",
@@ -1199,6 +1204,7 @@
     },
     "allProducts": "All products",
     "productDetail": {
+      "createRateVersion": "Create version",
       "general": "General",
       "readiness": {
         "title": "Configuration readiness",

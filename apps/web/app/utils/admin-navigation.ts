@@ -155,12 +155,6 @@ export const ADMIN_PRODUCT_NAVIGATION: ProductNavGroup[] = [
     labelKey: localeKey("admin.nav.productGroups.management"),
     items: [
       {
-        labelKey: localeKey("admin.nav.product.accounts"),
-        segment: "accounts",
-        icon: "i-lucide-users",
-        permission: "customers:read",
-      },
-      {
         labelKey: localeKey("admin.nav.product.entitlements"),
         segment: "entitlements",
         icon: "i-lucide-shield",
@@ -171,6 +165,12 @@ export const ADMIN_PRODUCT_NAVIGATION: ProductNavGroup[] = [
         segment: "limits",
         icon: "i-lucide-gauge",
         permission: "catalog:read",
+      },
+      {
+        labelKey: localeKey("admin.nav.product.accounts"),
+        segment: "accounts",
+        icon: "i-lucide-users",
+        permission: "customers:read",
       },
       {
         labelKey: localeKey("admin.nav.product.integrations"),

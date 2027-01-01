@@ -123,8 +123,4 @@ export function decryptSecret(payload: string, aad: string): string {
   }
 }
 
-export function makeKeyHint(apiKey: string): string {
-  const trimmed = apiKey.trim();
-  if (trimmed.length < 10) return "****";
-  return `${trimmed.slice(0, 3)}...${trimmed.slice(-4)}`;
-}
+export { makeKeyHint } from "@billing/contracts";

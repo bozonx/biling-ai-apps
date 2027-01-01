@@ -491,7 +491,8 @@ export const useAdminStore = defineStore("admin", () => {
     accountId: string,
     payload: {
       productId: string;
-      planVersionId: string;
+      planId?: string;
+      planVersionId?: string;
       source?: string;
       endsAt?: string | null;
       reason?: string | null;

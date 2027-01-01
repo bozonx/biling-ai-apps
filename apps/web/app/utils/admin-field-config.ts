@@ -230,7 +230,8 @@ export function getFieldConfig(
   }
   if (field === "visibility") {
     return {
-      control: "select",
+      control:
+        action === "plan" || action === "creditPack" ? "segmented" : "select",
       optionLabels: visibility,
       options: ADMIN_ENUM_OPTIONS.visibility,
     };
@@ -626,7 +627,7 @@ export function getFieldConfig(
 
   if (action === "plan" && field === "kind") {
     return {
-      control: "select",
+      control: "segmented",
       optionLabels: adminValues,
       options: ADMIN_ENUM_OPTIONS.planKind,
       getCatalogOptions: (_catalog, _values, scope) => {

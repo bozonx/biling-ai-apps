@@ -12,6 +12,7 @@ import {
 import { Redis } from "ioredis";
 import {
   AI_PROVIDERS,
+  supportsProviderCredentialTest,
   providerCredentialConfigSchema,
   type ProviderCredentialConfig,
   type ProviderCredentialStatus,
@@ -206,6 +207,9 @@ export async function validateProviderKey(
     } catch {
       return { valid: false, errorCode: "INVALID_REQUEST" };
     }
+  }
+  if (!supportsProviderCredentialTest(provider)) {
+    return { valid: true, skipped: true };
   }
   const signal = AbortSignal.timeout(5000);
   let url: string | undefined;
@@ -675,9 +679,29 @@ export class ProviderCredentialsService implements OnModuleDestroy {
     return { deleted: true, id: existing.id };
   }
 
+  async testNewProductCredential(
+    productId: string,
+    input: Pick<UpsertCredentialInput, "provider" | "apiKey" | "config">,
+  ): Promise<ProviderCredentialTestResult> {
+    const provider = normalizeProvider(input.provider);
+    const config = parseConfig(input.config);
+    if (config?.baseUrl) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    const product = await this.db.product.findUnique({
+      where: { id: productId },
+      select: { id: true },
+    });
+    if (!product) {
+      throw new NotFoundException({ code: "PRODUCT_NOT_FOUND" });
+    }
+    return validateProviderKey(provider, input.apiKey, config);
+  }
+
   async testProductCredential(
     productId: string,
     id: string,
+    input?: Pick<UpdateProductCredentialInput, "apiKey" | "config">,
   ): Promise<ProviderCredentialTestResult> {
     const existing = await this.db.productProviderCredential.findFirst({
       where: { id, productId },
@@ -685,19 +709,22 @@ export class ProviderCredentialsService implements OnModuleDestroy {
     if (!existing) {
       throw new NotFoundException({ code: "CREDENTIAL_NOT_FOUND" });
     }
-    let apiKey: string;
-    try {
-      apiKey = decryptSecret(
-        existing.secretEncrypted,
-        productAad(productId, existing.provider),
-      );
-    } catch (error) {
-      mapCryptoError(error);
+    const config = parseConfig(input?.config);
+    let apiKey = input?.apiKey;
+    if (apiKey === undefined) {
+      try {
+        apiKey = decryptSecret(
+          existing.secretEncrypted,
+          productAad(productId, existing.provider),
+        );
+      } catch (error) {
+        mapCryptoError(error);
+      }
     }
     return validateProviderKey(
       existing.provider,
       apiKey,
-      toJsonConfig(existing.config),
+      config === undefined ? toJsonConfig(existing.config) : config,
     );
   }
 

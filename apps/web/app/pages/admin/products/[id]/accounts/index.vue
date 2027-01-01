@@ -15,15 +15,6 @@ useHead({
 const searchQuery = ref("");
 const accounts = ref<Array<Record<string, any>>>([]);
 const loading = ref(false);
-const canWriteCustomers = computed(() => admin.can("customers:write"));
-
-const isGrantModalOpen = ref(false);
-const grantTargetAccount = ref<Record<string, any> | null>(null);
-
-function openGrantModal(acc: Record<string, any>) {
-  grantTargetAccount.value = acc;
-  isGrantModalOpen.value = true;
-}
 
 async function loadAccounts() {
   if (!admin.isAuthenticated) return;
@@ -171,9 +162,13 @@ function findProductWallet(acc: Record<string, any>) {
                 </div>
               </td>
               <td class="px-4 py-2.5 text-xs">
-                <span v-if="acc.owner?.displayName">{{
-                  acc.owner.displayName
-                }}</span>
+                <div
+                  v-if="acc.owner?.displayName"
+                  class="inline-flex items-center gap-1"
+                >
+                  <span>{{ acc.owner.displayName }}</span>
+                  <AppCopyValue :value="acc.owner.displayName" icon-only />
+                </div>
                 <span v-else class="text-muted">—</span>
               </td>
               <td class="px-4 py-2.5 text-xs">
@@ -214,16 +209,6 @@ function findProductWallet(acc: Record<string, any>) {
               <td class="px-4 py-2 text-right whitespace-nowrap">
                 <div class="inline-flex items-center justify-end gap-1">
                   <UButton
-                    v-if="acc.status !== 'deleted' && canWriteCustomers"
-                    color="primary"
-                    variant="soft"
-                    size="xs"
-                    icon="i-lucide-coins"
-                    @click="openGrantModal(acc)"
-                  >
-                    {{ t("admin.accounts.grantCredits") }}
-                  </UButton>
-                  <UButton
                     :to="`/admin/products/${product.id}/accounts/${acc.id}`"
                     color="neutral"
                     variant="ghost"
@@ -238,14 +223,5 @@ function findProductWallet(acc: Record<string, any>) {
         </table>
       </div>
     </UCard>
-
-    <AdminGrantCreditsModal
-      v-if="grantTargetAccount && product"
-      v-model:open="isGrantModalOpen"
-      :account-id="grantTargetAccount.id"
-      :account-label="grantTargetAccount.email || grantTargetAccount.id"
-      :locked-product-id="String(product.id)"
-      @success="loadAccounts"
-    />
   </div>
 </template>

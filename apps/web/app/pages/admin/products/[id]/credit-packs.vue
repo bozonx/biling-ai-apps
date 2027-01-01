@@ -34,11 +34,13 @@ const packs = computed(
   () => productCreditPacks.value as unknown as CreditPackRow[],
 );
 
-const visibilityOptions = computed(() => [
-  { label: t("admin.enums.visibility.public"), value: "public" },
-  { label: t("admin.enums.visibility.unlisted"), value: "unlisted" },
-  { label: t("admin.enums.visibility.archived"), value: "archived" },
-]);
+const visibilityOptions = computed<Array<{ label: string; value: Visibility }>>(
+  () => [
+    { label: t("admin.enums.visibility.public"), value: "public" },
+    { label: t("admin.enums.visibility.unlisted"), value: "unlisted" },
+    { label: t("admin.enums.visibility.archived"), value: "archived" },
+  ],
+);
 
 const displayLocaleItems = [
   { label: "Русский (ru)", value: "ru" },
@@ -80,12 +82,6 @@ function readLocalizedField(
 function getPackTitle(pack: CreditPackRow): string | null {
   const loc = locale.value === "ru" ? "ru" : "en-US";
   const map = readLocalizedField(pack.display, "title");
-  return map[loc] || map.ru || map["en-US"] || null;
-}
-
-function getPackDescription(pack: CreditPackRow): string | null {
-  const loc = locale.value === "ru" ? "ru" : "en-US";
-  const map = readLocalizedField(pack.display, "description");
   return map[loc] || map.ru || map["en-US"] || null;
 }
 
@@ -411,12 +407,6 @@ async function confirmDelete() {
                     {{ getPackBadge(pack) }}
                   </UBadge>
                 </div>
-                <p
-                  v-if="getPackDescription(pack)"
-                  class="mt-0.5 line-clamp-1 text-xs text-muted"
-                >
-                  {{ getPackDescription(pack) }}
-                </p>
               </td>
               <td class="px-4 py-3 text-right font-mono tabular-nums">
                 <AppCredits :milli="String(pack.creditsMilli ?? 0)" />
@@ -496,9 +486,17 @@ async function confirmDelete() {
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <UFormField
               :label="t('admin.productDetail.creditPacks.credits')"
-              :hint="t('admin.productDetail.creditPacks.creditsHint')"
               required
             >
+              <template #label="{ label }">
+                <span class="inline-flex items-center gap-1.5">
+                  {{ label }}
+                  <CommonInfoTooltip
+                    :text="t('admin.productDetail.creditPacks.creditsHint')"
+                    wide
+                  />
+                </span>
+              </template>
               <UInput
                 v-model="formCredits"
                 type="text"
@@ -519,11 +517,21 @@ async function confirmDelete() {
           </div>
 
           <UFormField :label="t('admin.fields.visibility')">
-            <USelect
-              v-model="formVisibility"
-              :items="visibilityOptions"
-              class="w-full"
-            />
+            <UFieldGroup
+              role="group"
+              :aria-label="t('admin.fields.visibility')"
+            >
+              <UButton
+                v-for="option in visibilityOptions"
+                :key="option.value"
+                type="button"
+                :label="option.label"
+                :color="formVisibility === option.value ? 'primary' : 'neutral'"
+                :variant="formVisibility === option.value ? 'solid' : 'outline'"
+                :aria-pressed="formVisibility === option.value"
+                @click="formVisibility = option.value"
+              />
+            </UFieldGroup>
           </UFormField>
 
           <div class="space-y-3 border-t border-default pt-4">

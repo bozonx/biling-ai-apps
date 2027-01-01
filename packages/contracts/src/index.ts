@@ -241,11 +241,13 @@ export interface AiProviderSpec {
   variants: readonly AiModelVariant[];
   gatewayKinds: readonly AiModelKind[];
   gatewayVariants: readonly AiModelVariant[];
+  supportsCredentialTest?: boolean;
 }
 
 export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   openai: {
     id: "openai",
+    supportsCredentialTest: true,
     costMode: "price_table",
     kinds: ["llm", "stt", "tts", "image", "video", "embed"],
     variants: ["standard", "reasoning", "batch", "flex"],
@@ -254,6 +256,7 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   },
   anthropic: {
     id: "anthropic",
+    supportsCredentialTest: true,
     costMode: "price_table",
     kinds: ["llm"],
     variants: ["standard", "reasoning", "batch"],
@@ -262,6 +265,7 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   },
   google: {
     id: "google",
+    supportsCredentialTest: true,
     costMode: "price_table",
     kinds: ["llm", "stt", "image", "video", "embed"],
     variants: ["standard", "reasoning", "batch"],
@@ -270,6 +274,7 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   },
   openrouter: {
     id: "openrouter",
+    supportsCredentialTest: true,
     costMode: "provider_cost",
     kinds: ["llm"],
     variants: ["standard", "reasoning"],
@@ -278,6 +283,7 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   },
   deepseek: {
     id: "deepseek",
+    supportsCredentialTest: true,
     costMode: "price_table",
     kinds: ["llm"],
     variants: ["standard", "reasoning"],
@@ -286,6 +292,7 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   },
   groq: {
     id: "groq",
+    supportsCredentialTest: true,
     costMode: "price_table",
     kinds: ["llm", "stt"],
     variants: ["standard", "reasoning", "batch"],
@@ -294,6 +301,7 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   },
   deepgram: {
     id: "deepgram",
+    supportsCredentialTest: true,
     costMode: "price_table",
     kinds: ["stt", "tts"],
     variants: ["standard"],
@@ -302,6 +310,7 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   },
   deepl: {
     id: "deepl",
+    supportsCredentialTest: true,
     costMode: "price_table",
     kinds: ["mt"],
     variants: ["standard"],
@@ -310,6 +319,7 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
   },
   google_translate: {
     id: "google_translate",
+    supportsCredentialTest: true,
     costMode: "price_table",
     kinds: ["mt"],
     variants: ["standard"],
@@ -375,6 +385,10 @@ export const AI_PROVIDER_REGISTRY: Record<string, AiProviderSpec> = {
 };
 
 export const AI_PROVIDERS = Object.keys(AI_PROVIDER_REGISTRY);
+
+export function supportsProviderCredentialTest(provider: string): boolean {
+  return AI_PROVIDER_REGISTRY[provider]?.supportsCredentialTest === true;
+}
 
 export function getAiProviderCostMode(provider: string): AiProviderCostMode {
   return AI_PROVIDER_REGISTRY[provider]?.costMode ?? "price_table";
@@ -617,6 +631,12 @@ export const WEBHOOK_SIGNATURE_HEADERS = {
 export const BYOK_MODES = ["auto", "byok", "platform"] as const;
 export const byokModeSchema = z.enum(BYOK_MODES);
 export type ByokMode = z.infer<typeof byokModeSchema>;
+
+export function makeKeyHint(apiKey: string): string {
+  const trimmed = apiKey.trim();
+  if (trimmed.length < 10) return "****";
+  return `${trimmed.slice(0, 3)}...${trimmed.slice(-4)}`;
+}
 
 export const PROVIDER_CREDENTIAL_STATUSES = ["active", "disabled"] as const;
 export const providerCredentialStatusSchema = z.enum(

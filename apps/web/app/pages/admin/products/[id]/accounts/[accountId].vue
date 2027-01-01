@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { errorMessageKey } from "~/utils/api-error";
+
 definePageMeta({ layout: "admin" });
 
 const { t } = useI18n();
@@ -49,8 +51,9 @@ const isGrantModalOpen = ref(false);
 
 const isPlanGrantModalOpen = ref(false);
 const planGrantSaving = ref(false);
+const planGrantError = ref<string | null>(null);
 const planGrantForm = reactive({
-  planVersionId: "",
+  selectionId: "",
   source: "manual",
   reason: "",
 });
@@ -70,21 +73,57 @@ useHead({
       : t("admin.nav.product.accounts"),
 });
 
-const productPlanIds = computed(
-  () => new Set(productPlans.value.map((p) => String(p.id))),
+const planGrantSourceItems = computed(() => [
+  { value: "manual", label: t("admin.accounts.grantSources.manual") },
+  { value: "beta", label: t("admin.accounts.grantSources.beta") },
+  { value: "promo", label: t("admin.accounts.grantSources.promo") },
+  { value: "referral", label: t("admin.accounts.grantSources.referral") },
+  { value: "default", label: t("admin.accounts.grantSources.default") },
+]);
+
+const planGrantItems = computed(() => {
+  const plans = new Map(
+    productPlans.value.map((plan) => [String(plan.id), plan]),
+  );
+  if (planGrantForm.source === "default") {
+    return productPlans.value.map((plan) => ({
+      label: String(plan.name || plan.code),
+      value: String(plan.id),
+    }));
+  }
+  const versions = (admin.catalog.versions ?? []) as Array<Record<string, any>>;
+  return versions.flatMap((version) => {
+    const plan = plans.get(String(version.planId));
+    if (!plan || !version.publishedAt || version.revokedAt) return [];
+    return [
+      {
+        label: `${plan.name || plan.code} v${version.version}`,
+        value: String(version.id),
+      },
+    ];
+  });
+});
+
+const canSubmitPlanGrant = computed(() =>
+  planGrantItems.value.some((item) => item.value === planGrantForm.selectionId),
 );
 
-const planVersionItems = computed(() => {
-  const versions =
-    (admin.catalog.planVersions as Array<Record<string, any>> | undefined) ??
-    [];
-  return versions
-    .filter((v) => productPlanIds.value.has(String(v.planId)))
-    .map((v) => ({
-      label: `${v.plan?.code ?? v.planId} v${v.version}`,
-      value: String(v.id),
-    }));
-});
+function openPlanGrantModal() {
+  planGrantForm.selectionId = "";
+  planGrantError.value = null;
+  isPlanGrantModalOpen.value = true;
+}
+
+const accountUsageColumns = [
+  "occurredAt",
+  "status",
+  "provider",
+  "model",
+  "inputTokens",
+  "outputTokens",
+  "creditsChargedMilli",
+  "costNanos",
+];
 
 const productWallet = computed(() => {
   if (!product.value?.id || !Array.isArray(account.value?.wallets)) return null;
@@ -155,18 +194,23 @@ watch(
 );
 
 async function submitPlanGrant() {
-  if (!product.value?.id || !planGrantForm.planVersionId) return;
+  if (!product.value?.id || !canSubmitPlanGrant.value) return;
   planGrantSaving.value = true;
+  planGrantError.value = null;
   try {
     await admin.createPlanGrant(accountId.value, {
       productId: String(product.value.id),
-      planVersionId: planGrantForm.planVersionId,
+      ...(planGrantForm.source === "default"
+        ? { planId: planGrantForm.selectionId }
+        : { planVersionId: planGrantForm.selectionId }),
       source: planGrantForm.source,
       reason: planGrantForm.reason.trim() || null,
     });
     isPlanGrantModalOpen.value = false;
     planGrantForm.reason = "";
     await loadAccount();
+  } catch (err) {
+    planGrantError.value = t(errorMessageKey(err));
   } finally {
     planGrantSaving.value = false;
   }
@@ -449,7 +493,7 @@ async function confirmRevokeOverride() {
               color="primary"
               variant="soft"
               icon="i-lucide-plus"
-              @click="isPlanGrantModalOpen = true"
+              @click="openPlanGrantModal"
             >
               {{ t("admin.accounts.addPlanGrant") }}
             </UButton>
@@ -617,7 +661,7 @@ async function confirmRevokeOverride() {
         section="usage"
         :title="t('admin.accounts.usageHistory')"
         :rows="accountUsageRows"
-        :hide-columns="['productId', 'accountId']"
+        :columns="accountUsageColumns"
         :can-create="false"
         :can-edit="false"
         :can-delete="false"
@@ -664,17 +708,29 @@ async function confirmRevokeOverride() {
         :title="t('admin.accounts.addPlanGrant')"
       >
         <form class="space-y-4" @submit.prevent="submitPlanGrant">
-          <UFormField :label="t('admin.accounts.plan')" required>
-            <USelect
-              v-model="planGrantForm.planVersionId"
-              :items="planVersionItems"
-              class="w-full"
-            />
-          </UFormField>
+          <UAlert
+            v-if="planGrantError"
+            color="error"
+            variant="subtle"
+            :title="planGrantError"
+          />
           <UFormField :label="t('admin.accounts.source')" required>
             <USelect
               v-model="planGrantForm.source"
-              :items="['manual', 'beta', 'promo', 'referral', 'default']"
+              :items="planGrantSourceItems"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField :label="t('admin.accounts.plan')" required>
+            <USelect
+              v-model="planGrantForm.selectionId"
+              :items="planGrantItems"
+              :placeholder="
+                planGrantItems.length
+                  ? t('admin.selectPlaceholder')
+                  : t('common.noData')
+              "
+              :disabled="!planGrantItems.length"
               class="w-full"
             />
           </UFormField>
@@ -689,7 +745,12 @@ async function confirmRevokeOverride() {
             >
               {{ t("common.cancel") }}
             </UButton>
-            <UButton type="submit" color="primary" :loading="planGrantSaving">
+            <UButton
+              type="submit"
+              color="primary"
+              :loading="planGrantSaving"
+              :disabled="!canSubmitPlanGrant"
+            >
               {{ t("common.create") }}
             </UButton>
           </div>

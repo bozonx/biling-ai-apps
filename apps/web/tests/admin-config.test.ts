@@ -86,7 +86,7 @@ describe("admin field config", () => {
     expect(intervalCountConfig.max).toBe(120);
   });
 
-  test("identifies select enum controls", () => {
+  test("identifies select and segmented enum controls", () => {
     const aiModelKind = getFieldConfig("aiModel", "kind");
     expect(aiModelKind.control).toBe("select");
     expect(aiModelKind.options).toEqual(ADMIN_ENUM_OPTIONS.aiModelKind);
@@ -96,8 +96,12 @@ describe("admin field config", () => {
     expect(pricing.options).toEqual(ADMIN_ENUM_OPTIONS.featurePricing);
 
     const planKind = getFieldConfig("plan", "kind");
-    expect(planKind.control).toBe("select");
+    expect(planKind.control).toBe("segmented");
     expect(planKind.options).toEqual(ADMIN_ENUM_OPTIONS.planKind);
+
+    const planVisibility = getFieldConfig("plan", "visibility");
+    expect(planVisibility.control).toBe("segmented");
+    expect(planVisibility.options).toEqual(ADMIN_ENUM_OPTIONS.visibility);
   });
 
   test("identifies multiselect controls for scopes and productScope", () => {

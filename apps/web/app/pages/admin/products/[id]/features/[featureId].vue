@@ -207,7 +207,12 @@ async function confirmDelete() {
                 >
                   {{ formatEnum(feature.status) }}
                 </UBadge>
-                <UBadge color="info" variant="outline" size="sm">
+                <UBadge
+                  v-if="feature.pricing !== 'metered'"
+                  color="info"
+                  variant="outline"
+                  size="sm"
+                >
                   {{ formatEnum(feature.pricing) }}
                 </UBadge>
               </div>

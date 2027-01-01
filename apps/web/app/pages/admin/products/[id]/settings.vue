@@ -509,10 +509,7 @@ async function submitEditDisplay() {
             {{ t("common.edit") }}
           </UButton>
         </template>
-        <AppSettingRow
-          :title="t('admin.productDetail.display.iconUrl')"
-          :description="t('admin.productDetail.display.iconUrlHint')"
-        >
+        <AppSettingRow :title="t('admin.productDetail.display.iconUrl')">
           <div v-if="productDisplay.iconUrl" class="flex items-center gap-2">
             <img
               v-if="!iconLoadError"
@@ -530,10 +527,7 @@ async function submitEditDisplay() {
           </span>
         </AppSettingRow>
         <USeparator />
-        <AppSettingRow
-          :title="t('admin.productDetail.display.publicTitle')"
-          :description="t('admin.productDetail.display.publicTitleHint')"
-        >
+        <AppSettingRow :title="t('admin.productDetail.display.publicTitle')">
           <div
             v-if="productDisplay.title"
             class="flex flex-col items-end gap-0.5 text-sm"
@@ -554,7 +548,6 @@ async function submitEditDisplay() {
         <USeparator />
         <AppSettingRow
           :title="t('admin.productDetail.display.shortDescription')"
-          :description="t('admin.productDetail.display.shortDescriptionHint')"
         >
           <div
             v-if="productDisplay.shortDescription"
@@ -574,10 +567,7 @@ async function submitEditDisplay() {
           </span>
         </AppSettingRow>
         <USeparator />
-        <AppSettingRow
-          :title="t('admin.productDetail.display.docsUrl')"
-          :description="t('admin.productDetail.display.docsUrlHint')"
-        >
+        <AppSettingRow :title="t('admin.productDetail.display.docsUrl')">
           <div
             v-if="productDisplay.docsUrl"
             class="flex flex-col items-end gap-1 text-xs font-mono"
@@ -621,19 +611,13 @@ async function submitEditDisplay() {
             {{ t("common.edit") }}
           </UButton>
         </template>
-        <AppSettingRow
-          :title="t('admin.productDetail.lateCommitWindow')"
-          :description="t('admin.productDetail.lateCommitWindowHint')"
-        >
+        <AppSettingRow :title="t('admin.productDetail.lateCommitWindow')">
           <UBadge color="neutral" variant="subtle" size="sm">
             {{ formatDuration(product.lateCommitWindowSec) }}
           </UBadge>
         </AppSettingRow>
         <USeparator />
-        <AppSettingRow
-          :title="t('admin.productDetail.defaultPlan')"
-          :description="t('admin.productDetail.defaultPlanHint')"
-        >
+        <AppSettingRow :title="t('admin.productDetail.defaultPlan')">
           <UBadge
             v-if="resolvedDefaultPlanLabel"
             color="primary"
@@ -647,10 +631,7 @@ async function submitEditDisplay() {
           </span>
         </AppSettingRow>
         <USeparator />
-        <AppSettingRow
-          :title="t('admin.productDetail.debtPolicy')"
-          :description="t('admin.productDetail.debtPolicyHint')"
-        >
+        <AppSettingRow :title="t('admin.productDetail.debtPolicy')">
           <UBadge
             :color="
               parsedProductSettings.debtPolicy === 'forgive_on_renewal'
@@ -668,10 +649,7 @@ async function submitEditDisplay() {
           </UBadge>
         </AppSettingRow>
         <USeparator />
-        <AppSettingRow
-          :title="t('admin.productDetail.welcomeGrant')"
-          :description="t('admin.productDetail.welcomeGrantHint')"
-        >
+        <AppSettingRow :title="t('admin.productDetail.welcomeGrant')">
           <div
             v-if="parsedProductSettings.welcomeGrant"
             class="flex items-center gap-2"
@@ -783,9 +761,17 @@ async function submitEditDisplay() {
             />
             <UFormField
               :label="t('admin.productDetail.lateCommitWindow')"
-              :hint="t('admin.productDetail.lateCommitWindowHint')"
               required
             >
+              <template #label="{ label }">
+                <span class="inline-flex items-center gap-1.5">
+                  {{ label }}
+                  <CommonInfoTooltip
+                    :text="t('admin.productDetail.lateCommitWindowHint')"
+                    wide
+                  />
+                </span>
+              </template>
               <AppNumberInput
                 v-model="editLateCommitWindowSec"
                 :min="0"
@@ -794,10 +780,16 @@ async function submitEditDisplay() {
               />
             </UFormField>
             <USeparator />
-            <UFormField
-              :label="t('admin.productDetail.defaultPlan')"
-              :hint="t('admin.productDetail.defaultPlanHint')"
-            >
+            <UFormField :label="t('admin.productDetail.defaultPlan')">
+              <template #label="{ label }">
+                <span class="inline-flex items-center gap-1.5">
+                  {{ label }}
+                  <CommonInfoTooltip
+                    :text="t('admin.productDetail.defaultPlanHint')"
+                    wide
+                  />
+                </span>
+              </template>
               <USelect
                 v-model="editDefaultPlanId"
                 :items="defaultPlanOptionItems"
@@ -805,16 +797,27 @@ async function submitEditDisplay() {
               />
             </UFormField>
             <USeparator />
-            <UFormField
-              :label="t('admin.productDetail.debtPolicy')"
-              :hint="
-                editDebtPolicy === 'forgive_on_renewal'
-                  ? t(
-                      'admin.productDetail.debtPolicyOptionHints.forgive_on_renewal',
-                    )
-                  : t('admin.productDetail.debtPolicyOptionHints.carry_over')
-              "
-            >
+            <UFormField :label="t('admin.productDetail.debtPolicy')">
+              <template #label="{ label }">
+                <span class="inline-flex items-center gap-1.5">
+                  {{ label }}
+                  <CommonInfoTooltip
+                    :text="
+                      [
+                        t('admin.productDetail.debtPolicyHint'),
+                        editDebtPolicy === 'forgive_on_renewal'
+                          ? t(
+                              'admin.productDetail.debtPolicyOptionHints.forgive_on_renewal',
+                            )
+                          : t(
+                              'admin.productDetail.debtPolicyOptionHints.carry_over',
+                            ),
+                      ].join('\n\n')
+                    "
+                    wide
+                  />
+                </span>
+              </template>
               <USelect
                 v-model="editDebtPolicy"
                 :items="debtPolicyOptionItems"
@@ -824,13 +827,14 @@ async function submitEditDisplay() {
             <USeparator />
             <div class="space-y-3">
               <div class="flex items-center justify-between gap-2">
-                <div>
-                  <p class="text-sm font-medium text-highlighted">
-                    {{ t("admin.productDetail.welcomeGrant") }}
-                  </p>
-                  <p class="text-xs text-muted">
-                    {{ t("admin.productDetail.welcomeGrantHint") }}
-                  </p>
+                <div
+                  class="inline-flex items-center gap-1.5 text-sm font-medium text-highlighted"
+                >
+                  {{ t("admin.productDetail.welcomeGrant") }}
+                  <CommonInfoTooltip
+                    :text="t('admin.productDetail.welcomeGrantHint')"
+                    wide
+                  />
                 </div>
                 <USwitch
                   v-model="editWelcomeGrantEnabled"
@@ -843,9 +847,17 @@ async function submitEditDisplay() {
               >
                 <UFormField
                   :label="t('admin.productDetail.welcomeGrantCredits')"
-                  :hint="t('admin.productDetail.welcomeGrantCreditsHint')"
                   required
                 >
+                  <template #label="{ label }">
+                    <span class="inline-flex items-center gap-1.5">
+                      {{ label }}
+                      <CommonInfoTooltip
+                        :text="t('admin.productDetail.welcomeGrantCreditsHint')"
+                        wide
+                      />
+                    </span>
+                  </template>
                   <UInput
                     v-model="editWelcomeGrantCredits"
                     type="text"
@@ -856,8 +868,18 @@ async function submitEditDisplay() {
                 </UFormField>
                 <UFormField
                   :label="t('admin.productDetail.welcomeGrantValidityDays')"
-                  :hint="t('admin.productDetail.welcomeGrantValidityDaysHint')"
                 >
+                  <template #label="{ label }">
+                    <span class="inline-flex items-center gap-1.5">
+                      {{ label }}
+                      <CommonInfoTooltip
+                        :text="
+                          t('admin.productDetail.welcomeGrantValidityDaysHint')
+                        "
+                        wide
+                      />
+                    </span>
+                  </template>
                   <AppNumberInput
                     v-model="editWelcomeGrantValidityDays"
                     :min="1"
@@ -928,10 +950,16 @@ async function submitEditDisplay() {
               :title="displayError"
               icon="i-lucide-alert-circle"
             />
-            <UFormField
-              :label="t('admin.productDetail.display.iconUrl')"
-              :hint="t('admin.productDetail.display.iconUrlHint')"
-            >
+            <UFormField :label="t('admin.productDetail.display.iconUrl')">
+              <template #label="{ label }">
+                <span class="inline-flex items-center gap-1.5">
+                  {{ label }}
+                  <CommonInfoTooltip
+                    :text="t('admin.productDetail.display.iconUrlHint')"
+                    wide
+                  />
+                </span>
+              </template>
               <UInput
                 v-model="editDisplayIconUrl"
                 type="url"
@@ -948,11 +976,31 @@ async function submitEditDisplay() {
             />
             <div v-if="editDisplayLocale === 'ru'" class="space-y-4">
               <UFormField :label="t('admin.productDetail.display.publicTitle')">
+                <template #label="{ label }">
+                  <span class="inline-flex items-center gap-1.5">
+                    {{ label }}
+                    <CommonInfoTooltip
+                      :text="t('admin.productDetail.display.publicTitleHint')"
+                      wide
+                    />
+                  </span>
+                </template>
                 <UInput v-model="editDisplayTitleRu" class="w-full" />
               </UFormField>
               <UFormField
                 :label="t('admin.productDetail.display.shortDescription')"
               >
+                <template #label="{ label }">
+                  <span class="inline-flex items-center gap-1.5">
+                    {{ label }}
+                    <CommonInfoTooltip
+                      :text="
+                        t('admin.productDetail.display.shortDescriptionHint')
+                      "
+                      wide
+                    />
+                  </span>
+                </template>
                 <UTextarea
                   v-model="editDisplayDescRu"
                   :rows="2"
@@ -960,6 +1008,15 @@ async function submitEditDisplay() {
                 />
               </UFormField>
               <UFormField :label="t('admin.productDetail.display.docsUrl')">
+                <template #label="{ label }">
+                  <span class="inline-flex items-center gap-1.5">
+                    {{ label }}
+                    <CommonInfoTooltip
+                      :text="t('admin.productDetail.display.docsUrlHint')"
+                      wide
+                    />
+                  </span>
+                </template>
                 <UInput
                   v-model="editDisplayDocsUrlRu"
                   type="url"
@@ -970,11 +1027,31 @@ async function submitEditDisplay() {
             </div>
             <div v-else class="space-y-4">
               <UFormField :label="t('admin.productDetail.display.publicTitle')">
+                <template #label="{ label }">
+                  <span class="inline-flex items-center gap-1.5">
+                    {{ label }}
+                    <CommonInfoTooltip
+                      :text="t('admin.productDetail.display.publicTitleHint')"
+                      wide
+                    />
+                  </span>
+                </template>
                 <UInput v-model="editDisplayTitleEn" class="w-full" />
               </UFormField>
               <UFormField
                 :label="t('admin.productDetail.display.shortDescription')"
               >
+                <template #label="{ label }">
+                  <span class="inline-flex items-center gap-1.5">
+                    {{ label }}
+                    <CommonInfoTooltip
+                      :text="
+                        t('admin.productDetail.display.shortDescriptionHint')
+                      "
+                      wide
+                    />
+                  </span>
+                </template>
                 <UTextarea
                   v-model="editDisplayDescEn"
                   :rows="2"
@@ -982,6 +1059,15 @@ async function submitEditDisplay() {
                 />
               </UFormField>
               <UFormField :label="t('admin.productDetail.display.docsUrl')">
+                <template #label="{ label }">
+                  <span class="inline-flex items-center gap-1.5">
+                    {{ label }}
+                    <CommonInfoTooltip
+                      :text="t('admin.productDetail.display.docsUrlHint')"
+                      wide
+                    />
+                  </span>
+                </template>
                 <UInput
                   v-model="editDisplayDocsUrlEn"
                   type="url"

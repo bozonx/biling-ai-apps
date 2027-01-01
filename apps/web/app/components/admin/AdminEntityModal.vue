@@ -132,7 +132,7 @@ function initValues() {
       values[field] = isOptionalField(field)
         ? (config.defaultValue ?? "")
         : (config.defaultValue ?? config.min ?? 1);
-    } else if (config.control === "select") {
+    } else if (config.control === "select" || config.control === "segmented") {
       if (config.options && config.options.length > 0) {
         values[field] = config.options[0];
       } else if (config.getCatalogOptions) {
