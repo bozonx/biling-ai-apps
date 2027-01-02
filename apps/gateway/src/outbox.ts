@@ -5,7 +5,15 @@ import type { InternalBillingClient } from "./internal-client.js";
 
 const CLEANUP_INTERVAL_MS = 10 * 60 * 1000;
 
+export type OpenRouterReconciliation = {
+  action: "reconcile_openrouter";
+  holdId: string;
+  generationId: string;
+  deadline: number;
+};
+
 export type Delivery =
+  | OpenRouterReconciliation
   | {
       holdId: string;
       action: "commit" | "release";
@@ -60,6 +68,12 @@ export class CommitOutbox {
       "commitMetered" | "releaseHold" | "recordByokUsage" | "reportDiscrepancy"
     >,
     private readonly logger: OutboxLogger = new Logger(CommitOutbox.name),
+    private readonly recoverOpenRouter?: (
+      productId: string,
+      generationId: string,
+    ) => Promise<
+      NonNullable<Parameters<InternalBillingClient["commitMetered"]>[2]>
+    >,
   ) {}
 
   async initialize() {
@@ -195,7 +209,35 @@ export class CommitOutbox {
             row.payload.payload,
             row.payload.idempotencyKey,
           );
-        else if (row.payload.action === "report_discrepancy")
+        else if (row.payload.action === "reconcile_openrouter") {
+          const recon = row.payload;
+          if (Date.now() >= recon.deadline || !this.recoverOpenRouter) {
+            await this.billing.reportDiscrepancy(
+              row.product_id,
+              recon.holdId,
+              "provider_outcome_unknown",
+            );
+          } else {
+            const usage = await this.recoverOpenRouter(
+              row.product_id,
+              recon.generationId,
+            );
+            const commit: Delivery = {
+              holdId: recon.holdId,
+              action: "commit",
+              usage,
+            };
+            await this.pool.query(
+              "UPDATE gateway.commit_outbox SET payload=$2::jsonb WHERE request_key=$1",
+              [row.request_key, JSON.stringify(commit)],
+            );
+            await this.billing.commitMetered(
+              row.product_id,
+              recon.holdId,
+              usage,
+            );
+          }
+        } else if (row.payload.action === "report_discrepancy")
           await this.billing.reportDiscrepancy(
             row.product_id,
             row.payload.holdId,

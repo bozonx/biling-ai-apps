@@ -267,6 +267,34 @@ export class InternalController {
     });
   }
 
+  @Post("products/:productId/metering/chat-receipt")
+  async chatReceipt(
+    @Headers("authorization") auth: string | undefined,
+    @Param("productId") product: string,
+    @Body() body: unknown,
+  ) {
+    this.internalAuth.authorize(auth);
+    const productId = parse(z.uuid(), product);
+    const { accountId, requestKey } = parse(
+      z
+        .object({ accountId: z.uuid(), requestKey: z.string().max(200) })
+        .strict(),
+      body,
+    );
+    const hold = await this.db.creditHold.findFirst({
+      where: { productId, accountId, idempotencyKey: requestKey },
+      select: { status: true, committedMilli: true },
+    });
+    if (hold?.status === "open") return { state: "pending" };
+    if (hold?.status === "committed") {
+      return {
+        state: "charged",
+        chargedMilli: String(hold.committedMilli ?? 0n),
+      };
+    }
+    return { state: "released" };
+  }
+
   @Get("products/:productId/entitlements/:accountId")
   async entitlements(
     @Headers("authorization") auth: string | undefined,

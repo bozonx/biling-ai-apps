@@ -105,6 +105,7 @@ export interface LlmExecutionRequest {
         };
       };
   abortSignal?: AbortSignal;
+  onProviderId?: (id: string) => void;
 }
 
 export interface LlmExecutionResult {
@@ -130,6 +131,7 @@ function buildKit(
     hasStructuredOutput?: boolean;
     providerConfigs?: ProviderConfigsMap;
     onRejected: (status?: number) => void;
+    onProviderId?: (id: string) => void;
     onUsageSnapshot?: (raw: Record<string, unknown>) => void;
     onRawUsage: (raw: Record<string, unknown>) => Promise<void>;
   },
@@ -189,6 +191,7 @@ function buildKit(
           response,
           options.onRawUsage,
           options.onUsageSnapshot,
+          options.onProviderId,
         );
       },
     },
@@ -240,6 +243,7 @@ export async function executeLlm(
     hasTools,
     hasStructuredOutput: Boolean(schemaObj),
     providerConfigs,
+    onProviderId: request.onProviderId,
     onRejected: (status) => {
       rejected = true;
       rejectedStatus = status;
@@ -345,6 +349,7 @@ export async function* streamLlm(
     hasTools,
     hasStructuredOutput: false,
     providerConfigs,
+    onProviderId: request.onProviderId,
     onRejected: (status) => {
       rejected = true;
       rejectedStatus = status;

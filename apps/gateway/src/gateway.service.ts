@@ -13,6 +13,8 @@ import type { AiModelKind } from "@billing/contracts";
 import { envProviderKeys } from "./config.js";
 import {
   BadRequestException,
+  ConflictException,
+  NotFoundException,
   ForbiddenException,
   HttpException,
   Injectable,
@@ -64,7 +66,7 @@ import {
   toProviderOptions,
   type OpenAiChatRequest,
 } from "./openai-chat.js";
-import type { MeteredUsagePayload } from "./provider-usage.js";
+import { providerUsage, type MeteredUsagePayload } from "./provider-usage.js";
 
 const DEFAULT_CHAT_MAX_OUTPUT_TOKENS = 4096;
 const CATALOG_CACHE_TTL_MS = 30_000;
@@ -101,7 +103,38 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     this.billing,
     ASYNC_PROVIDER_ADAPTERS,
   );
-  readonly outbox = new CommitOutbox(this.pool, this.billing);
+  readonly outbox = new CommitOutbox(
+    this.pool,
+    this.billing,
+    undefined,
+    async (productId, generationId) => {
+      const { keys } = await this.credentialCache.getPlatformCredentials(
+        productId,
+        this.envProviderKeys(),
+      );
+      if (!keys.openrouter) throw new Error("PROVIDER_NOT_CONFIGURED");
+      const url = new URL("https://openrouter.ai/api/v1/generation");
+      url.searchParams.set("id", generationId);
+      const response = await fetch(url, {
+        headers: { Authorization: `Bearer ${keys.openrouter}` },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) throw new Error("PROVIDER_RECEIPT_UNAVAILABLE");
+      const { data } = (await response.json()) as {
+        data?: Record<string, unknown>;
+      };
+      if (data?.id !== generationId)
+        throw new Error("INVALID_PROVIDER_RECEIPT");
+      return {
+        ...providerUsage("openrouter", {
+          prompt_tokens: data.native_tokens_prompt,
+          completion_tokens: data.native_tokens_completion,
+          cost: data.total_cost,
+        }),
+        status: "partial",
+      };
+    },
+  );
   readonly credentialCache = new CredentialCache(this.billing, {
     url: this.cfg.REDIS_URL,
     host: this.cfg.REDIS_HOST,
@@ -527,6 +560,125 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
+  private chatRequestKey(auth: GatewayAuthContext, id: string): string {
+    if (auth.mode !== "user_jwt" || !auth.accountId)
+      throw new ForbiddenException({ code: "USER_TOKEN_REQUIRED" });
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+        id,
+      )
+    )
+      throw new BadRequestException({ code: "INVALID_REQUEST_ID" });
+    return `chat_${auth.productId}_${auth.accountId}_${id}`;
+  }
+
+  async cancelChatRequest(auth: GatewayAuthContext, id: string) {
+    const key = this.chatRequestKey(auth, id);
+    await this.pool.query(
+      `INSERT INTO gateway.chat_requests (request_key, cancelled_at)
+       VALUES ($1, now()) ON CONFLICT (request_key) DO UPDATE SET cancelled_at = now()
+       WHERE chat_requests.cancelled_at IS NULL`,
+      [key],
+    );
+    return { cancelled: true };
+  }
+
+  async chatRequestStatus(auth: GatewayAuthContext, id: string) {
+    const key = this.chatRequestKey(auth, id);
+    const result = await this.pool.query<{
+      started_at: Date | null;
+      cancelled_at: Date | null;
+      finished_at: Date | null;
+    }>(
+      "SELECT started_at, cancelled_at, finished_at FROM gateway.chat_requests WHERE request_key = $1",
+      [key],
+    );
+    const request = result.rows[0];
+    if (!request) throw new NotFoundException({ code: "REQUEST_NOT_FOUND" });
+    const cancelled = request.cancelled_at !== null;
+    if (
+      !request.finished_at &&
+      request.started_at &&
+      Date.now() - request.started_at.getTime() < 10 * 60_000
+    )
+      return { cancelled, state: "pending" } as const;
+    const receipt = await this.billing.chatReceipt(
+      auth.productId,
+      auth.accountId!,
+      key,
+    );
+    if (receipt.state === "released") {
+      const reconciliation = await this.pool.query(
+        "SELECT 1 FROM gateway.commit_outbox WHERE request_key = $1 AND state = 'pending' AND payload->>'action' IN ('reconcile_openrouter', 'commit')",
+        [key],
+      );
+      if (reconciliation.rowCount)
+        return { cancelled, state: "pending" } as const;
+    }
+    return { cancelled, ...receipt };
+  }
+
+  async trackChatRequest<Result>(
+    auth: GatewayAuthContext,
+    id: string,
+    clientSignal: AbortSignal,
+    execute: (
+      key: string,
+      signal: AbortSignal,
+      beforeDispatch: () => Promise<void>,
+    ) => Promise<Result>,
+  ): Promise<Result> {
+    const key = this.chatRequestKey(auth, id);
+    const claimed = await this.pool.query(
+      `INSERT INTO gateway.chat_requests (request_key, started_at)
+       VALUES ($1, now()) ON CONFLICT DO NOTHING`,
+      [key],
+    );
+    if (!claimed.rowCount)
+      throw new ConflictException({ code: "REQUEST_ALREADY_REGISTERED" });
+    const cancellation = new AbortController();
+    const signal = AbortSignal.any([clientSignal, cancellation.signal]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let finished = false;
+    const check = async () => {
+      const result = await this.pool.query(
+        "SELECT 1 FROM gateway.chat_requests WHERE request_key = $1 AND cancelled_at IS NOT NULL",
+        [key],
+      );
+      if (result.rowCount) cancellation.abort();
+    };
+    const poll = () => {
+      timer = setTimeout(() => {
+        void check()
+          .catch(() => undefined)
+          .finally(() => {
+            if (!finished && !signal.aborted) poll();
+          });
+      }, 500);
+      timer.unref();
+    };
+    try {
+      await check();
+      if (signal.aborted)
+        throw new HttpException(
+          { code: clientDisconnected.code },
+          clientDisconnected.status,
+        );
+      poll();
+      return await execute(key, signal, async () => {
+        await check();
+        signal.throwIfAborted();
+      });
+    } finally {
+      finished = true;
+      clearTimeout(timer);
+      await this.pool.query(
+        "UPDATE gateway.chat_requests SET finished_at = now() WHERE request_key = $1",
+        [key],
+      );
+    }
+  }
+
   async chatCompletion(
     authContext: GatewayAuthContext,
     key: string,
@@ -538,6 +690,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       byokApiKey?: string;
       allowPurchasedCredits?: boolean;
       signal?: AbortSignal;
+      beforeDispatch?: () => Promise<void>;
     },
   ) {
     const productId = authContext.productId;
@@ -562,7 +715,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     let upstreamStarted = false;
     return executeOperation(
       this,
-      { authContext, idempotencyKey: key, ...headers },
+      { ...headers, authContext, idempotencyKey: key },
       {
         accountId,
         featureId,
@@ -595,7 +748,8 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
               abortSignal: signal,
             },
             credentials.keys,
-            (input, init) => {
+            async (input, init) => {
+              await headers.beforeDispatch?.();
               signal?.throwIfAborted();
               upstreamStarted = true;
               return fetch(input, init);
@@ -658,6 +812,8 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       featureId?: string;
       byokMode?: ByokMode;
       byokApiKey?: string;
+      signal?: AbortSignal;
+      beforeDispatch?: () => Promise<void>;
       allowPurchasedCredits?: boolean;
     },
     req: FastifyRequest,
@@ -696,7 +852,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       maxOutputTokens ?? DEFAULT_CHAT_MAX_OUTPUT_TOKENS;
     const estimatedInput = estimateOpenAiInputTokens(input);
 
-    if (reply.raw.destroyed) return;
+    if (reply.raw.destroyed || headers.signal?.aborted) return;
     const execution = await beginMeteredExecution(
       this,
       {
@@ -732,6 +888,12 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
         abortController.abort();
       }
     };
+    const onCancel = () => {
+      clientClosed = true;
+      abortController.abort();
+    };
+    headers.signal?.addEventListener("abort", onCancel, { once: true });
+    if (headers.signal?.aborted) onCancel();
     reply.raw.on("close", onClose);
     if (reply.raw.destroyed) onClose();
     const stopLease =
@@ -764,6 +926,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     let sentRole = false;
     let toolIndex = 0;
     let upstreamStarted = false;
+    let generationId: string | undefined;
     let capturedUsage: MeteredUsagePayload | undefined;
 
     const writeChunk = (payload: unknown) => {
@@ -803,9 +966,17 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
           ...(toolChoice ? { toolChoice } : {}),
           ...(providerOptions ? { providerOptions } : {}),
           abortSignal: abortController.signal,
+          ...(model.provider === "openrouter" && hold
+            ? {
+                onProviderId: (id: string) => {
+                  if (/^gen-[a-zA-Z0-9_-]{1,200}$/.test(id)) generationId = id;
+                },
+              }
+            : {}),
         },
         execCtx.keys,
-        (input, init) => {
+        async (input, init) => {
+          await headers.beforeDispatch?.();
           abortController.signal.throwIfAborted();
           upstreamStarted = true;
           return fetch(input, init);
@@ -909,7 +1080,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       if (finalUsage) {
         await settleMeteredExecution(
           this,
-          { authContext, idempotencyKey: key },
+          { authContext, idempotencyKey: key, signal: headers.signal },
           { accountId, featureId, modelId },
           hold?.id,
           finalUsage,
@@ -994,6 +1165,17 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
             },
             { error: failure },
           );
+        } else if (generationId) {
+          await this.outbox.enqueue(
+            key,
+            {
+              action: "reconcile_openrouter",
+              holdId: hold.id,
+              generationId,
+              deadline: Date.now() + 15 * 60_000,
+            },
+            { error: failure },
+          );
         } else if (clientClosed) {
           await this.outbox.enqueue(
             key,
@@ -1035,6 +1217,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     } finally {
       stopLease?.();
       reply.raw.off("close", onClose);
+      headers.signal?.removeEventListener("abort", onCancel);
       if (!isByok) {
         this.triggerFlush();
       }

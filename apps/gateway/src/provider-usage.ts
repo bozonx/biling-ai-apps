@@ -155,6 +155,7 @@ export async function inspectProviderResponse(
   response: Response,
   onRawUsage: (raw: Record<string, unknown>) => Promise<void> | void,
   onUsageSnapshot?: (raw: Record<string, unknown>) => void,
+  onProviderId?: (id: string) => void,
 ): Promise<Response> {
   const contentType = response.headers.get("content-type") ?? "";
   if (contentType.includes("text/event-stream") && response.body) {
@@ -168,6 +169,13 @@ export async function inspectProviderResponse(
       if (!data || data === "[DONE]") return;
       try {
         const parsed: unknown = JSON.parse(data);
+        if (
+          parsed &&
+          typeof parsed === "object" &&
+          "id" in parsed &&
+          typeof parsed.id === "string"
+        )
+          onProviderId?.(parsed.id);
         const found = extractRawUsageFromChunk(parsed);
         if (found) {
           merged = mergeRawUsage(merged, found);
@@ -202,6 +210,13 @@ export async function inspectProviderResponse(
   const cloned = response.clone();
   try {
     const body = (await cloned.json()) as unknown;
+    if (
+      body &&
+      typeof body === "object" &&
+      "id" in body &&
+      typeof body.id === "string"
+    )
+      onProviderId?.(body.id);
     const found = extractRawUsageFromChunk(body);
     if (found) await onRawUsage(found);
   } catch {

@@ -105,6 +105,68 @@ describe("Gateway CORS config", () => {
 });
 
 describe("CommitOutbox hardening", () => {
+  test("retries OpenRouter reconciliation and commits the recovered usage", async () => {
+    const commits: unknown[][] = [];
+    const updates: Array<{ sql: string; params?: unknown[] }> = [];
+    const row = {
+      request_key: "req-recover",
+      product_id: "product",
+      hold_id: "hold",
+      attempts: 0,
+      payload: {
+        action: "reconcile_openrouter",
+        holdId: "hold",
+        generationId: "gen-example",
+        deadline: Date.now() + 60_000,
+      },
+    };
+    const pool = {
+      async query(sql: string, params?: unknown[]) {
+        updates.push({ sql, params });
+        return { rows: [] };
+      },
+      async connect() {
+        return {
+          async query(sql: string) {
+            return { rows: sql.includes("SKIP LOCKED") ? [row] : [] };
+          },
+          release() {},
+        };
+      },
+    };
+    const usage = {
+      meters: { output_tokens: "3" },
+      providerCostNanos: "500",
+      status: "partial" as const,
+    };
+    let lookups = 0;
+    const outbox = new CommitOutbox(
+      pool as unknown as ConstructorParameters<typeof CommitOutbox>[0],
+      {
+        async commitMetered(...args: unknown[]) {
+          commits.push(args);
+        },
+      } as unknown as ConstructorParameters<typeof CommitOutbox>[1],
+      { warn() {} },
+      async (productId, generationId) => {
+        expect([productId, generationId]).toEqual(["product", "gen-example"]);
+        if (++lookups === 1) throw new Error("Generation is still settling");
+        return usage;
+      },
+    );
+    await outbox.flush();
+    expect(commits).toEqual([]);
+    expect(updates.some(({ sql }) => sql.includes("attempts=attempts+1"))).toBe(
+      true,
+    );
+
+    await outbox.flush();
+    expect(commits).toEqual([["product", "hold", usage]]);
+    expect(updates.some(({ sql }) => sql.includes("state='delivered'"))).toBe(
+      true,
+    );
+  });
+
   test("throws ConflictException on IDEMPOTENCY_CONFLICT in begin()", async () => {
     const pool = {
       query: async (sql: string) => {

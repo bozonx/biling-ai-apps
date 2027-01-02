@@ -202,6 +202,7 @@ test("settles observed OpenRouter usage when the SSE connection aborts", async (
     },
   });
   const captured: unknown[] = [];
+  const providerIds: string[] = [];
   const gen = streamLlm(
     {
       provider: "openrouter",
@@ -209,7 +210,11 @@ test("settles observed OpenRouter usage when the SSE connection aborts", async (
       kind: "llm",
       variant: "standard",
     },
-    { messages: [{ role: "user", content: "Hi" }], abortSignal: abort.signal },
+    {
+      messages: [{ role: "user", content: "Hi" }],
+      abortSignal: abort.signal,
+      onProviderId: (id) => providerIds.push(id),
+    },
     { openrouter: "test-key" },
     async () =>
       new Response(body, { headers: { "content-type": "text/event-stream" } }),
@@ -227,6 +232,7 @@ test("settles observed OpenRouter usage when the SSE connection aborts", async (
   };
 
   await expect(consume()).rejects.toThrow();
+  expect(providerIds).toEqual(["gen-1"]);
   expect(captured).toEqual([
     expect.objectContaining({
       status: "partial",

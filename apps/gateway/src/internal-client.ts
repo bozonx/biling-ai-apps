@@ -186,6 +186,15 @@ export class InternalBillingClient {
     );
   }
 
+  async chatReceipt(productId: string, accountId: string, requestKey: string) {
+    return (await this.request(
+      `/api/v1/internal/products/${encodeURIComponent(productId)}/metering/chat-receipt`,
+      { accountId, requestKey },
+    )) as
+      | { state: "pending" | "released" }
+      | { state: "charged"; chargedMilli: string };
+  }
+
   async reserveMetered(
     productId: string,
     input: {

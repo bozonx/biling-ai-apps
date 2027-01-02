@@ -99,6 +99,7 @@ async function main() {
       origin: corsConfig.origins === "*" ? true : corsConfig.origins,
       methods: ["GET", "POST", "OPTIONS"],
       allowedHeaders: [
+        "x-billing-request-id",
         "Authorization",
         "Content-Type",
         "Idempotency-Key",

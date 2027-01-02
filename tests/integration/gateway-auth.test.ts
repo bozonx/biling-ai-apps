@@ -1,7 +1,7 @@
 import "reflect-metadata";
 import { createServer, type Server } from "node:http";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Module } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import {
@@ -320,10 +320,45 @@ test("gateway enforces two-mode auth (User JWT, S2S), ignores spoofed accountId,
     });
 
     // 1. Mode A (User JWT) LLM & STT ignore spoofed x-billing-account-id
+    const trackedId = randomUUID();
+    const cancelledId = randomUUID();
+    const receiptUrl = (id: string) => `${gwUrl}/api/v1/requests/${id}`;
+    const trackedHeaders = {
+      authorization: `Bearer ${userJwt}`,
+      "content-type": "application/json",
+    };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const cancel = await fetch(`${receiptUrl(cancelledId)}/cancel`, {
+        method: "POST",
+        headers: { authorization: trackedHeaders.authorization },
+      });
+      expect(cancel.status).toBe(200);
+      expect(await cancel.json()).toEqual({ cancelled: true });
+    }
+    const cancelledReceipt = await fetch(receiptUrl(cancelledId), {
+      headers: trackedHeaders,
+    });
+    expect(await cancelledReceipt.json()).toEqual({
+      cancelled: true,
+      state: "released",
+    });
+    const cancelled = await fetch(`${gwUrl}/api/v1/chat/completions`, {
+      method: "POST",
+      headers: { ...trackedHeaders, "x-billing-request-id": cancelledId },
+      body: JSON.stringify({
+        model: "openai/gpt-4o-mini",
+        messages: [{ role: "user", content: "hi" }],
+      }),
+    });
+    expect(cancelled.status).toBe(409);
+    expect(await cancelled.json()).toMatchObject({
+      code: "REQUEST_ALREADY_REGISTERED",
+    });
     const jwtLlmRes = await fetch(`${gwUrl}/api/v1/chat/completions`, {
       method: "POST",
       headers: {
         authorization: `Bearer ${userJwt}`,
+        "x-billing-request-id": trackedId,
         "x-billing-account-id": victimAccount.id,
         "content-type": "application/json",
       },
@@ -364,6 +399,20 @@ test("gateway enforces two-mode auth (User JWT, S2S), ignores spoofed accountId,
     expect(
       (await wallets.balance(jwtResolved.accountId, product.id)).balanceMilli,
     ).toBeLessThan(100000n);
+
+    const receipt = await fetch(receiptUrl(trackedId), {
+      headers: trackedHeaders,
+    });
+    expect(receipt.status).toBe(200);
+    expect(await receipt.json()).toMatchObject({
+      cancelled: false,
+      state: "charged",
+      chargedMilli: expect.stringMatching(/^[1-9]\d*$/),
+    });
+    const unauthorizedReceipt = await fetch(receiptUrl(trackedId), {
+      headers: { authorization: `Bearer ${s2sKey}` },
+    });
+    expect(unauthorizedReceipt.status).toBe(403);
 
     // 3. Mode C (S2S ProductApiKey) still charges x-billing-account-id
     const s2sLlmRes = await fetch(`${gwUrl}/api/v1/chat/completions`, {

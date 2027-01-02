@@ -8,6 +8,7 @@ import {
   HttpCode,
   Inject,
   Post,
+  Param,
   Query,
   Req,
   Res,
@@ -316,11 +317,29 @@ export class GatewayController {
     );
   }
 
+  @Post("requests/:id/cancel")
+  @HttpCode(200)
+  async cancelChatRequest(
+    @Headers("authorization") auth: string | undefined,
+    @Param("id") id: string,
+  ) {
+    return this.service.cancelChatRequest(await this.authenticate(auth), id);
+  }
+
+  @Get("requests/:id")
+  async chatRequestStatus(
+    @Headers("authorization") auth: string | undefined,
+    @Param("id") id: string,
+  ) {
+    return this.service.chatRequestStatus(await this.authenticate(auth), id);
+  }
+
   @Post("chat/completions")
   @HttpCode(200)
   async chatCompletions(
     @Headers("authorization") auth: string | undefined,
     @Headers("idempotency-key") idempotencyKey: string | undefined,
+    @Headers("x-billing-request-id") requestId: string | undefined,
     @Headers("x-billing-account-id") accountId: string | undefined,
     @Headers("x-billing-feature-id") featureId: string | undefined,
     @Headers("x-billing-byok-mode") byokModeRaw: string | undefined,
@@ -342,24 +361,37 @@ export class GatewayController {
       byokApiKey,
       reply.request?.headers["x-billing-allow-purchased-credits"],
     );
-    if (parsed.data.stream) {
-      await this.service.streamChatCompletion(
-        authContext,
-        options.idempotencyKey,
-        parsed.data,
-        options,
-        req,
-        reply,
-      );
-      return;
-    }
+    const execute = async (
+      key: string,
+      signal: AbortSignal,
+      beforeDispatch?: () => Promise<void>,
+    ) => {
+      if (parsed.data.stream) {
+        await this.service.streamChatCompletion(
+          authContext,
+          key,
+          parsed.data,
+          { ...options, signal, beforeDispatch },
+          req,
+          reply,
+        );
+        return;
+      }
+      return this.service.chatCompletion(authContext, key, parsed.data, {
+        ...options,
+        signal,
+        beforeDispatch,
+      });
+    };
     return this.withClientSignal(reply, (signal) =>
-      this.service.chatCompletion(
-        authContext,
-        options.idempotencyKey,
-        parsed.data,
-        { ...options, signal },
-      ),
+      requestId === undefined
+        ? execute(options.idempotencyKey, signal)
+        : this.service.trackChatRequest(
+            authContext,
+            requestId,
+            signal,
+            execute,
+          ),
     );
   }
 
