@@ -327,6 +327,7 @@ describe("WalletService accounting fixes", () => {
           findUnique: async () => ({
             consumed: 0n,
             reserved: 1_000n,
+            windowEnd: new Date("2027-01-03T00:00:00Z"),
           }),
           update: async (args: { data: Record<string, unknown> }) => {
             limitUpdates.push(args.data);
@@ -565,7 +566,7 @@ describe("WalletService accounting fixes", () => {
       { where: { createdAt: { lt: expect.any(Date) } } },
     ]);
     expect(limitCalls).toEqual([
-      { where: { windowEnd: { lt: expect.any(Date) } } },
+      { where: { windowEnd: { lt: expect.any(Date) }, reserved: 0n } },
     ]);
   });
 });

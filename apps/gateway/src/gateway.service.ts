@@ -390,7 +390,11 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       messages: { role: "user" | "assistant"; content: string }[];
       maxOutputTokens: number;
     },
-    headers?: { byokMode?: ByokMode; byokApiKey?: string },
+    headers?: {
+      byokMode?: ByokMode;
+      byokApiKey?: string;
+      allowPurchasedCredits?: boolean;
+    },
   ) {
     const productId = authContext.productId;
     // In User JWT / PAT / WS-ticket modes, body accountId cannot override the
@@ -407,6 +411,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       idempotencyKey: key,
       byokMode: requestedByokMode,
       byokApiKey: requestedByokKey,
+      allowPurchasedCredits: headers?.allowPurchasedCredits,
     };
     const fingerprint = requestFingerprint({
       productId,
@@ -531,6 +536,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       featureId?: string;
       byokMode?: ByokMode;
       byokApiKey?: string;
+      allowPurchasedCredits?: boolean;
       signal?: AbortSignal;
     },
   ) {
@@ -652,6 +658,7 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
       featureId?: string;
       byokMode?: ByokMode;
       byokApiKey?: string;
+      allowPurchasedCredits?: boolean;
     },
     req: FastifyRequest,
     reply: FastifyReply,
@@ -692,7 +699,11 @@ export class GatewayService implements OnModuleInit, OnModuleDestroy {
     if (reply.raw.destroyed) return;
     const execution = await beginMeteredExecution(
       this,
-      { authContext, idempotencyKey: key },
+      {
+        authContext,
+        idempotencyKey: key,
+        allowPurchasedCredits: headers.allowPurchasedCredits,
+      },
       { accountId, featureId, modelId },
       fingerprint,
       () => ({

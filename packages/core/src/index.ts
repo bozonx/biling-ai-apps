@@ -13,4 +13,13 @@ export type {
 
 export { accrualBoundary } from "./accrual.js";
 export { applyCreditGrant } from "./billing.js";
-export { resolveLimits, limitWindow, type LimitRule } from "./limits.js";
+export {
+  resolveLimits,
+  limitWindow,
+  intervalWindow,
+  intervalBoundary,
+  calendarIntervalWindow,
+  limitRuleKey,
+  type LimitRule,
+  type LimitWindow,
+} from "./limits.js";

@@ -7,6 +7,7 @@ import { isDeepStrictEqual } from "node:util";
 import { priceUsage, sumUsageItems, type MeteredUsage } from "./metering.js";
 import {
   reserveLimits,
+  limitStatus,
   extendLimits,
   closeLimits,
   consumeRequestLimits,
@@ -419,6 +420,121 @@ export class WalletService {
     });
   }
 
+  async limits(
+    accountId: string,
+    productId: string,
+    actorId?: string,
+    featureId?: string,
+  ) {
+    return this.db.$transaction(async (tx) => {
+      const wallet = await this.lock(tx, accountId, productId);
+      const rights = await effectiveEntitlements(tx, accountId, productId);
+      const feature = featureId
+        ? await tx.productFeature.findFirst({
+            where: { id: featureId, productId },
+          })
+        : null;
+      if (featureId && !feature) fail("FEATURE_UNAVAILABLE");
+      const buckets = await this.fundingBuckets(
+        tx,
+        accountId,
+        productId,
+        "pack",
+      );
+      const available = buckets.reduce(
+        (sum, bucket) => sum + bucket.remainingMilli,
+        0n,
+      );
+      const walletAvailable = wallet.balanceMilli - wallet.heldMilli;
+      return {
+        limits: await limitStatus(tx, {
+          accountId,
+          productId,
+          actorId,
+          featureId,
+          featureKey: feature?.key,
+          rules: rights.limits,
+        }),
+        purchasedAvailableMilli:
+          wallet.debtMilli > 0n || walletAvailable <= 0n
+            ? 0n
+            : available < walletAvailable
+              ? available
+              : walletAvailable,
+      };
+    });
+  }
+
+  private async fundingBuckets(
+    tx: Transaction,
+    accountId: string,
+    productId: string,
+    fundingSource: "plan" | "pack" | null = null,
+    excludingHold?: string,
+  ) {
+    const now = new Date();
+    const buckets = await tx.creditBucket.findMany({
+      where: {
+        accountId,
+        productId,
+        expiredAt: null,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      },
+    });
+    const holds = await tx.creditHold.groupBy({
+      by: ["fundingSource"],
+      where: {
+        accountId,
+        productId,
+        status: "open",
+        id: { not: excludingHold },
+      },
+      _sum: { amountMilli: true },
+    });
+    const bucketSource = (kind: string) =>
+      kind === "pack"
+        ? "pack"
+        : kind === "plan" || kind === "trial"
+          ? "plan"
+          : null;
+    const unavailable = (source: "plan" | "pack") => {
+      const own =
+        holds.find((hold) => hold.fundingSource === source)?._sum.amountMilli ??
+        0n;
+      const flexible = fundingSource
+        ? (holds.find((hold) => !hold.fundingSource)?._sum.amountMilli ?? 0n)
+        : 0n;
+      return own + flexible;
+    };
+    const protectedAmounts = new Map<string, bigint>();
+    for (const source of ["plan", "pack"] as const) {
+      if (fundingSource && fundingSource !== source) continue;
+      const group = buckets.filter(
+        (bucket) => bucketSource(bucket.kind) === source,
+      );
+      const total = group.reduce(
+        (sum, bucket) => sum + bucket.remainingMilli,
+        0n,
+      );
+      const held = unavailable(source);
+      const protect = held < total ? held : total;
+      if (protect > 0n) {
+        for (const allocation of allocateCredits(group, protect, now))
+          protectedAmounts.set(allocation.bucketId, allocation.amountMilli);
+      }
+    }
+    return buckets
+      .filter(
+        (bucket) =>
+          !fundingSource || bucketSource(bucket.kind) === fundingSource,
+      )
+      .map((bucket) => ({
+        ...bucket,
+        remainingMilli:
+          bucket.remainingMilli - (protectedAmounts.get(bucket.id) ?? 0n),
+      }));
+  }
+
   async maintainWallets() {
     const now = new Date();
     const wallets = await this.db.creditWallet.findMany({
@@ -445,7 +561,7 @@ export class WalletService {
       where: { createdAt: { lt: usageKeyCutoff } },
     });
     await this.db.limitUsageWindow.deleteMany({
-      where: { windowEnd: { lt: limitWindowCutoff } },
+      where: { windowEnd: { lt: limitWindowCutoff }, reserved: 0n },
     });
   }
 
@@ -920,6 +1036,7 @@ export class WalletService {
       dimensions?: PricingDimensions;
       items?: MeteredUsage["items"];
       actorId?: string;
+      allowPurchasedCredits?: boolean;
     },
   ) {
     return this.db.$transaction(async (tx) => {
@@ -974,6 +1091,7 @@ export class WalletService {
           accountId: input.accountId,
           featureId: input.featureId,
           actorId: input.actorId,
+          allowPurchasedCredits: input.allowPurchasedCredits,
           amountMilli: (snapshot.credits || 1n).toString(),
           estimatedCostNanos: snapshot.cost.toString(),
           pricingDimensions: input.dimensions,
@@ -996,6 +1114,7 @@ export class WalletService {
       accountId: string;
       featureId: string;
       amountMilli: string;
+      allowPurchasedCredits?: boolean;
       actorId?: string;
       estimatedCostNanos?: string;
       modelId?: string;
@@ -1017,6 +1136,7 @@ export class WalletService {
       accountId: string;
       featureId: string;
       amountMilli: string;
+      allowPurchasedCredits?: boolean;
       actorId?: string;
       estimatedCostNanos?: string;
       pricingDimensions?: PricingDimensions;
@@ -1049,6 +1169,8 @@ export class WalletService {
         prior.accountId !== input.accountId ||
         prior.featureId !== input.featureId ||
         prior.actorId !== (input.actorId ?? null) ||
+        prior.allowPurchasedCredits !==
+          (input.allowPurchasedCredits ?? false) ||
         !samePricingDimensions(
           prior.pricingDimensions,
           input.pricingDimensions,
@@ -1100,19 +1222,41 @@ export class WalletService {
       wallet.balanceMilli - wallet.heldMilli < amount
     )
       fail("INSUFFICIENT_CREDITS");
-    const limitReservations = await reserveLimits(
-      tx,
-      productId,
-      amount,
-      input.accountId,
-      input.featureId,
-      entitlements.limits,
-      input.actorId,
-      feature.key,
-      input.estimatedCostNanos === undefined
-        ? undefined
-        : BigInt(input.estimatedCostNanos),
+    const governed = entitlements.limits.some(
+      (rule) =>
+        rule.appliesTo === "subscription" &&
+        (!rule.feature ||
+          rule.feature === feature.id ||
+          rule.feature === feature.key),
     );
+    const availableFrom = async (source: "plan" | "pack") =>
+      (
+        await this.fundingBuckets(tx, input.accountId, productId, source)
+      ).reduce((sum, bucket) => sum + bucket.remainingMilli, 0n);
+    const { reservations: limitReservations, fundingSource } =
+      await reserveLimits(
+        tx,
+        {
+          productId,
+          accountId: input.accountId,
+          featureId: feature.id,
+          featureKey: feature.key,
+          actorId: input.actorId,
+          rules: entitlements.limits,
+        },
+        amount,
+        input.estimatedCostNanos === undefined
+          ? undefined
+          : BigInt(input.estimatedCostNanos),
+        {
+          planAvailable: governed ? await availableFrom("plan") : 0n,
+          packAvailable:
+            governed && input.allowPurchasedCredits
+              ? await availableFrom("pack")
+              : 0n,
+          allowPurchasedCredits: input.allowPurchasedCredits ?? false,
+        },
+      );
     const hold = await tx.creditHold.create({
       data: {
         ...input,
@@ -1124,6 +1268,7 @@ export class WalletService {
         productId,
         idempotencyKey: key,
         limitReservations,
+        fundingSource,
         expiresAt: new Date(Date.now() + feature.defaultHoldTtlSec * 1000),
       },
     });
@@ -1272,9 +1417,13 @@ export class WalletService {
             ? await this.expireBuckets(tx, hold.accountId, productId)
             : expiredWallet;
         }
-        const buckets = await tx.creditBucket.findMany({
-          where: { accountId: hold.accountId, productId, expiredAt: null },
-        });
+        const buckets = await this.fundingBuckets(
+          tx,
+          hold.accountId,
+          productId,
+          hold.fundingSource,
+          hold.id,
+        );
         const availableBuckets = buckets
           .filter((b) => b.expiresAt === null || b.expiresAt > new Date())
           .reduce((sum, b) => sum + b.remainingMilli, 0n);
@@ -1422,9 +1571,10 @@ export class WalletService {
           tx,
           hold.limitReservations,
           action === "commit",
-          actual
-            ? { credits: charged, cost_nanos: actual.costNanos }
-            : undefined,
+          {
+            credits: charged,
+            cost_nanos: actual?.costNanos ?? hold.estimatedCostNanos ?? 0n,
+          },
           reserved > 0n,
         );
       return tx.creditHold.update({
@@ -1501,20 +1651,19 @@ export class WalletService {
             : 0n;
         if (deltaMilli > 0n || deltaCostNanos > 0n) {
           if (deltaMilli > 0n) {
-            const buckets = await tx.creditBucket.findMany({
-              where: {
-                accountId: hold.accountId,
-                productId,
-                expiredAt: null,
-                OR: [{ expiresAt: null }, { expiresAt: { gt: new Date(now) } }],
-              },
-            });
+            const buckets = await this.fundingBuckets(
+              tx,
+              hold.accountId,
+              productId,
+              hold.fundingSource,
+              hold.id,
+            );
             const spendable = buckets.reduce(
               (sum, bucket) => sum + bucket.remainingMilli,
               0n,
             );
             if (
-              spendable - wallet.heldMilli < deltaMilli ||
+              spendable < hold.amountMilli + deltaMilli ||
               wallet.debtMilli > 0n ||
               wallet.balanceMilli - wallet.heldMilli < deltaMilli
             ) {

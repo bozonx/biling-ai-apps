@@ -60,6 +60,7 @@ export async function accrueGrants(
       keyPrefix: "grant",
       bucketKind: "plan" as const,
       isTrial: false,
+      subscriptionAnchor: null,
       quantity: 1,
     })),
     ...subscriptions
@@ -85,6 +86,7 @@ export async function accrueGrants(
         planVersion: subscription.planVersion,
         planId: null,
         startsAt: subscription.currentPeriodStart,
+        subscriptionAnchor: subscription.creditGrantAnchor,
         endsAt:
           subscription.status === "trialing"
             ? (subscription.trialEndsAt ?? subscription.currentPeriodEnd)
@@ -129,35 +131,43 @@ export async function accrueGrants(
     const count = version.creditGrantIntervalCount;
     if (count < 1)
       throw new ConflictException({ code: "INVALID_ACCRUAL_CONFIGURATION" });
+    const continuous =
+      version.continuousCreditGrants &&
+      grant.sourceType === "subscription" &&
+      !grant.isTrial;
+    const anchor = continuous
+      ? (grant.subscriptionAnchor ?? grant.startsAt)
+      : grant.startsAt;
+    if (continuous && !grant.subscriptionAnchor) {
+      await tx.subscription.updateMany({
+        where: { id: grant.id, creditGrantAnchor: null },
+        data: { creditGrantAnchor: anchor },
+      });
+    }
     let index = 0;
     // Binary search avoids iterating over missed periods for dormant accounts.
     let high = 1;
-    while (
-      boundary(grant.startsAt, version.creditGrantInterval, count, high) <= now
-    )
+    while (boundary(anchor, version.creditGrantInterval, count, high) <= now)
       high *= 2;
     while (index + 1 < high) {
       const mid = Math.floor((index + high) / 2);
-      if (
-        boundary(grant.startsAt, version.creditGrantInterval, count, mid) <= now
-      )
+      if (boundary(anchor, version.creditGrantInterval, count, mid) <= now)
         index = mid;
       else high = mid;
     }
-    const start = boundary(
-      grant.startsAt,
-      version.creditGrantInterval,
-      count,
-      index,
-    );
+    const start = boundary(anchor, version.creditGrantInterval, count, index);
     const fullEnd = boundary(
-      grant.startsAt,
+      anchor,
       version.creditGrantInterval,
       count,
       index + 1,
     );
-    const end = grant.endsAt && grant.endsAt < fullEnd ? grant.endsAt : fullEnd;
-    if (!nextAccrualAt || end < nextAccrualAt) nextAccrualAt = end;
+    const end =
+      !continuous && grant.endsAt && grant.endsAt < fullEnd
+        ? grant.endsAt
+        : fullEnd;
+    const next = grant.endsAt && grant.endsAt < end ? grant.endsAt : end;
+    if (!nextAccrualAt || next < nextAccrualAt) nextAccrualAt = next;
     const rawGrants = grant.isTrial
       ? version.trialCreditGrants
       : version.creditGrants;

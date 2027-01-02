@@ -231,6 +231,23 @@ function formatLimitMaxValue(meter: string, raw: unknown): string {
   return `${num.toLocaleString()} ${t("admin.planDetail.limitUnits.requests")}`;
 }
 
+function limitWindowLabel(value: unknown) {
+  if (typeof value === "string") return t(localeKeyFor(adminValues, value));
+  if (!value || typeof value !== "object") return "";
+  const window = value as { type: string; interval: string; count: number };
+  const mode =
+    window.type === "session"
+      ? t("admin.planDetail.limitModes.session")
+      : window.type === "subscription"
+        ? t("admin.planDetail.limitModes.subscription")
+        : t("admin.planDetail.limitModes.calendar");
+  return `${formatIntervalForLimit(window.interval, window.count)} · ${mode}`;
+}
+
+function formatIntervalForLimit(interval: string, count: number) {
+  return `${count} × ${t(localeKeyFor(adminValues, interval))}`;
+}
+
 function formatLimitRules(
   limits: unknown,
 ): Array<{ product: string; label: string }> {
@@ -245,9 +262,7 @@ function formatLimitRules(
         rule.scope === "actor"
           ? t("admin.planDetail.limitScopes.actor")
           : t("admin.planDetail.limitScopes.account");
-      const windowLabel = rule.window
-        ? t(localeKeyFor(adminValues, String(rule.window)))
-        : "";
+      const windowLabel = limitWindowLabel(rule.window);
       const maxLabel = formatLimitMaxValue(
         String(rule.meter ?? "requests"),
         rule.max,
@@ -365,9 +380,7 @@ function formatLimitRulesForProduct(limits: unknown, code: string): string[] {
       rule.scope === "actor"
         ? t("admin.planDetail.limitScopes.actor")
         : t("admin.planDetail.limitScopes.account");
-    const windowLabel = rule.window
-      ? t(localeKeyFor(adminValues, String(rule.window)))
-      : "";
+    const windowLabel = limitWindowLabel(rule.window);
     const maxLabel = formatLimitMaxValue(
       String(rule.meter ?? "requests"),
       rule.max,
@@ -847,6 +860,7 @@ function openEditVersionModal(pv: Record<string, any>) {
     entitlements: pv.entitlements ?? {},
     creditGrantInterval: pv.creditGrantInterval ?? "month",
     creditGrantIntervalCount: pv.creditGrantIntervalCount ?? 1,
+    continuousCreditGrants: pv.continuousCreditGrants ?? false,
     requiresBasePlanId: pv.requiresBasePlanId ?? null,
   };
   isVersionModalOpen.value = true;
@@ -863,6 +877,7 @@ function openCloneVersionModal(pv: Record<string, any>) {
     entitlements: pv.entitlements ?? {},
     creditGrantInterval: pv.creditGrantInterval ?? "month",
     creditGrantIntervalCount: pv.creditGrantIntervalCount ?? 1,
+    continuousCreditGrants: pv.continuousCreditGrants ?? false,
     requiresBasePlanId: pv.requiresBasePlanId ?? null,
   };
   isVersionModalOpen.value = true;

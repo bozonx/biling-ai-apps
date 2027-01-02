@@ -79,6 +79,7 @@ export class GatewayController {
     featureId: string | undefined,
     byokModeRaw: string | undefined,
     byokApiKey: string | undefined,
+    purchasedCreditsHeader?: string | string[],
   ) {
     if (
       idempotencyKey !== undefined &&
@@ -91,6 +92,7 @@ export class GatewayController {
       accountId,
       featureId,
       byokMode: this.parseByokMode(byokModeRaw),
+      allowPurchasedCredits: purchasedCreditsHeader === "true" || undefined,
       byokApiKey,
     };
   }
@@ -192,6 +194,7 @@ export class GatewayController {
       featureId,
       byokModeRaw,
       byokApiKey,
+      reply.request?.headers["x-billing-allow-purchased-credits"],
     );
     return this.withClientSignal(reply, (signal) =>
       handleDeepgramBatchHttp(this.service, {
@@ -229,6 +232,7 @@ export class GatewayController {
       featureId,
       byokModeRaw,
       byokApiKey,
+      reply.request?.headers["x-billing-allow-purchased-credits"],
     );
     return this.withClientSignal(reply, (signal) =>
       handleTranslateHttp(this.service, {
@@ -264,6 +268,7 @@ export class GatewayController {
       featureId,
       byokModeRaw,
       byokApiKey,
+      reply.request?.headers["x-billing-allow-purchased-credits"],
     );
     return this.withClientSignal(reply, (signal) =>
       handleWebSearchHttp(this.service, {
@@ -299,6 +304,7 @@ export class GatewayController {
       featureId,
       byokModeRaw,
       byokApiKey,
+      reply.request?.headers["x-billing-allow-purchased-credits"],
     );
     return this.withClientSignal(reply, (signal) =>
       handleWebFetchHttp(this.service, {
@@ -334,6 +340,7 @@ export class GatewayController {
       featureId,
       byokModeRaw,
       byokApiKey,
+      reply.request?.headers["x-billing-allow-purchased-credits"],
     );
     if (parsed.data.stream) {
       await this.service.streamChatCompletion(
@@ -363,6 +370,8 @@ export class GatewayController {
     @Headers("x-billing-byok-mode") byokModeRaw: string | undefined,
     @Headers("x-byok-api-key") byokApiKey: string | undefined,
     @Body() body: unknown,
+    @Headers("x-billing-allow-purchased-credits")
+    purchasedCreditsHeader?: string,
   ) {
     const authContext = await this.authenticate(auth);
     const parsed = z
@@ -392,6 +401,7 @@ export class GatewayController {
     return this.service.call(authContext, key, parsed.data, {
       byokMode,
       byokApiKey,
+      allowPurchasedCredits: purchasedCreditsHeader === "true" || undefined,
     });
   }
 }

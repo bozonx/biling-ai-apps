@@ -217,6 +217,7 @@ export async function handleDeepgramBatchHttp(
     featureId?: string;
     byokMode?: ByokMode;
     byokApiKey?: string;
+    allowPurchasedCredits?: boolean;
     fetchImpl?: typeof fetch;
     signal?: AbortSignal;
   },
@@ -455,7 +456,13 @@ export async function handleDeepgramLiveUpgrade(
   try {
     const execution = await beginMeteredExecution(
       service,
-      { authContext, idempotencyKey: requestKey },
+      {
+        authContext,
+        idempotencyKey: requestKey,
+        allowPurchasedCredits:
+          headerValue(req.headers, "x-billing-allow-purchased-credits") ===
+          "true",
+      },
       { accountId, featureId, modelId: targetModel.id },
       requestFingerprint({
         productId: authContext.productId,

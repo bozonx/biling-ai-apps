@@ -78,14 +78,28 @@ export class InternalBillingClient {
       }
 
       let code: string | undefined;
+      let limitId: string | undefined;
+      let resetsAt: string | null | undefined;
       try {
-        const parsed = (await response.json()) as { code?: unknown };
+        const parsed = (await response.json()) as {
+          code?: unknown;
+          limitId?: unknown;
+          resetsAt?: unknown;
+        };
         if (typeof parsed?.code === "string") code = parsed.code;
+        if (typeof parsed?.limitId === "string") limitId = parsed.limitId;
+        if (typeof parsed?.resetsAt === "string" || parsed?.resetsAt === null)
+          resetsAt = parsed.resetsAt;
       } catch {
         // Ignore non-JSON error body
       }
 
-      lastError = new BillingHttpError(response.status, code);
+      lastError = new BillingHttpError(
+        response.status,
+        code,
+        limitId,
+        resetsAt,
+      );
       if (
         response.status === 401 &&
         code === "INTERNAL_AUTH_REQUIRED" &&
@@ -179,6 +193,7 @@ export class InternalBillingClient {
       featureId: string;
       modelId?: string;
       actorId?: string;
+      allowPurchasedCredits?: boolean;
       meters: Record<string, string>;
       dimensions?: PricingDimensions;
       items?: UsageItem[];

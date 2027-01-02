@@ -1,5 +1,6 @@
 import { resolveLimits, type LimitRule } from "@billing/core";
 import { z } from "zod";
+import { limitRuleSchema } from "@billing/contracts";
 import { ConflictException, NotFoundException } from "@nestjs/common";
 import { resolveEntitlements, type EntitlementValue } from "@billing/core";
 import type { Prisma } from "./generated/prisma/client.js";
@@ -24,13 +25,7 @@ export async function effectiveEntitlements(
     where: { productId },
   });
   const limitSources: LimitRule[][] = [];
-  const limitSchema = z.object({
-    scope: z.enum(["account", "actor"]),
-    window: z.enum(["minute", "hour", "day", "month"]),
-    meter: z.enum(["credits", "requests", "cost_nanos"]),
-    max: z.string().regex(/^(0|[1-9][0-9]{0,18})$/),
-    feature: z.string().optional(),
-  });
+  let defaultLimitPeriod: LimitRule["period"];
   const sources: { values: Record<string, unknown>; readOnly?: boolean }[] = [];
   if (account.status === "active" && product.status === "active") {
     const subscriptions = await tx.subscription.findMany({
@@ -41,6 +36,7 @@ export async function effectiveEntitlements(
         endedAt: null,
       },
       include: { planVersion: { include: { plan: true } } },
+      orderBy: [{ currentPeriodStart: "desc" }, { id: "asc" }],
     });
     const grants = await tx.planGrant.findMany({
       where: {
@@ -77,9 +73,21 @@ export async function effectiveEntitlements(
         !version.plan.productScope.includes(product.code)
       )
         continue;
+      const period =
+        "currentPeriodStart" in source
+          ? version.continuousCreditGrants && source.status === "active"
+            ? { start: source.creditGrantAnchor ?? source.currentPeriodStart }
+            : { start: source.currentPeriodStart, end: source.currentPeriodEnd }
+          : { start: source.startsAt, end: source.endsAt ?? undefined };
+      defaultLimitPeriod ??= period;
       const rawLimits = object(version.limits)[product.code];
       if (rawLimits !== undefined)
-        limitSources.push(z.array(limitSchema).parse(rawLimits));
+        limitSources.push(
+          z
+            .array(limitRuleSchema)
+            .parse(rawLimits)
+            .map((rule) => ({ ...rule, period })),
+        );
       const values = object(version.entitlements)[product.code];
       if (values !== undefined)
         sources.push({
@@ -116,9 +124,18 @@ export async function effectiveEntitlements(
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
+  const baseLimits = resolveLimits(limitSources, []);
   const limits = resolveLimits(
     limitSources,
-    limitOverrides.map((override) => limitSchema.parse(override.rule)),
+    limitOverrides.map((override) => {
+      const rule = limitRuleSchema.parse(override.rule);
+      const period = baseLimits.find((base) => base.id && base.id === rule.id)
+        ?.period ??
+        defaultLimitPeriod ?? {
+          start: account.createdAt,
+        };
+      return { ...rule, period };
+    }),
   );
   return { definitions, values, limits };
 }

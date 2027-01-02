@@ -20,7 +20,14 @@ export function rethrowBillingError(error: unknown): never {
         403,
       );
     if (error.status === 429)
-      throw new HttpException({ code: error.code ?? "LIMIT_EXCEEDED" }, 429);
+      throw new HttpException(
+        {
+          code: error.code ?? "LIMIT_EXCEEDED",
+          limitId: error.limitId,
+          resetsAt: error.resetsAt,
+        },
+        429,
+      );
     if (error.status === 400 || error.status === 404 || error.status === 409)
       throw new HttpException(
         { code: error.code ?? "BILLING_REJECTED" },

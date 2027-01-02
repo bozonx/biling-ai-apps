@@ -230,6 +230,7 @@ export const useAdminStore = defineStore("admin", () => {
           ? Number(val)
           : [
                 "isActive",
+                "continuousCreditGrants",
                 "keepOnReadOnly",
                 "canUseImages",
                 "canUseAudio",
@@ -315,6 +316,7 @@ export const useAdminStore = defineStore("admin", () => {
         if (
           [
             "isActive",
+            "continuousCreditGrants",
             "keepOnReadOnly",
             "canUseImages",
             "canUseAudio",

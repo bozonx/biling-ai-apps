@@ -107,6 +107,7 @@ async function main() {
         "X-Billing-Product-Code",
         "X-Billing-Model",
         "X-Billing-Byok-Mode",
+        "X-Billing-Allow-Purchased-Credits",
         "X-Byok-Api-Key",
       ],
     });

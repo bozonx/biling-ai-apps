@@ -293,6 +293,7 @@ export async function handleTranslateHttp(
     featureId?: string;
     byokMode?: ByokMode;
     byokApiKey?: string;
+    allowPurchasedCredits?: boolean;
     fetchImpl?: typeof fetch;
     signal?: AbortSignal;
   },

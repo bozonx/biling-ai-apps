@@ -25,6 +25,7 @@ export interface ExecutionOptions {
   idempotencyKey: string;
   byokMode?: ByokMode;
   byokApiKey?: string;
+  allowPurchasedCredits?: boolean;
   signal?: AbortSignal;
 }
 
@@ -104,6 +105,11 @@ export async function beginMeteredExecution(
     return { state: "byok" } as const;
   }
 
+  if (options.allowPurchasedCredits)
+    fingerprint = requestFingerprint({
+      fingerprint,
+      allowPurchasedCredits: true,
+    });
   const existing = await service.outbox.findExisting(key);
   if (existing) {
     if (existing.fingerprint !== fingerprint)
@@ -125,6 +131,9 @@ export async function beginMeteredExecution(
       {
         ...input,
         ...estimateHold(),
+        ...(options.allowPurchasedCredits
+          ? { allowPurchasedCredits: true }
+          : {}),
       },
       key,
     )

@@ -333,6 +333,7 @@ export class InternalController {
               modelId: z.uuid().optional(),
               actorId: z.uuid().optional(),
               meters: metersSchema,
+              allowPurchasedCredits: z.boolean().optional(),
               dimensions: pricingDimensionsSchema.optional(),
               items: usageItemsSchema.optional(),
             })

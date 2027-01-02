@@ -1462,6 +1462,24 @@
       "deleteConfirm": "Are you sure you want to delete feature \"{key}\"? This action cannot be undone."
     },
     "planDetail": {
+      "limitMode": "Window schedule",
+      "limitModes": {
+        "legacy": "Calendar unit",
+        "calendar": "Fixed calendar intervals",
+        "subscription": "From the subscription period start",
+        "session": "From the first request"
+      },
+      "limitId": "Rule ID",
+      "limitResetWith": "Reset with rule ID",
+      "limitAppliesTo": "Limit applies to",
+      "limitFunding": {
+        "all": "All usage",
+        "subscription": "Plan and trial credits"
+      },
+      "limitUsePurchased": "Allow purchased credits with user consent",
+      "invalidLimitWindow": "Check interval lengths, rule IDs, and the linked reset rule.",
+      "continuousCreditGrants": "Keep grant intervals across renewals",
+      "continuousCreditGrantsHint": "Full credit grants follow their own schedule across payment periods.",
       "dangerZone": "Danger zone",
       "deleteHint": "Deleting this plan is permanent.",
       "backToPlans": "Back to plans",

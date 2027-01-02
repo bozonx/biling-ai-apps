@@ -1,3 +1,11 @@
+import { limitRuleKey } from "@billing/core";
+import {
+  calendarLimitWindowSchema,
+  limitMeterSchema,
+  limitMaxSchema,
+  limitRuleSchema,
+  planLimitsSchema,
+} from "@billing/contracts";
 import { isDeepStrictEqual } from "node:util";
 import {
   deleteBillingAccount,
@@ -87,13 +95,6 @@ const amount = z
   .string()
   .regex(/^[1-9][0-9]{0,18}$/)
   .refine((v) => BigInt(v) <= 9223372036854775807n);
-const limitRule = z.object({
-  scope: z.enum(["account", "actor"]),
-  window: z.enum(["minute", "hour", "day", "month"]),
-  meter: z.enum(["requests", "credits", "cost_nanos"]),
-  max: z.string().regex(/^(0|[1-9][0-9]{0,18})$/),
-  feature: name.optional(),
-});
 const providerName = z
   .string()
   .trim()
@@ -178,18 +179,18 @@ const actionSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("limitPolicy"),
     productId: id,
-    window: limitRule.shape.window,
-    meter: limitRule.shape.meter,
-    max: limitRule.shape.max,
+    window: calendarLimitWindowSchema,
+    meter: limitMeterSchema,
+    max: limitMaxSchema,
     isActive: z.boolean().default(true),
   }),
   z.object({
     action: z.literal("updateLimitPolicy"),
     expectedLifecycleValue: z.boolean().optional(),
     id,
-    window: limitRule.shape.window.optional(),
-    meter: limitRule.shape.meter.optional(),
-    max: limitRule.shape.max.optional(),
+    window: calendarLimitWindowSchema.optional(),
+    meter: limitMeterSchema.optional(),
+    max: limitMaxSchema.optional(),
     isActive: z.boolean().optional(),
   }),
   z.object({
@@ -311,7 +312,7 @@ const actionSchema = z.discriminatedUnion("action", [
     creditGrants: z.record(z.string(), amount).default({}),
     trialCreditGrants: z.record(z.string(), amount).default({}),
     quotas: z.record(z.string(), z.record(z.string(), amount)).default({}),
-    limits: z.record(z.string(), z.array(limitRule)).default({}),
+    limits: planLimitsSchema.default({}),
     entitlements: z
       .record(
         z.string(),
@@ -322,6 +323,7 @@ const actionSchema = z.discriminatedUnion("action", [
     requiresBasePlanId: id.nullable().optional(),
     creditGrantInterval: z.enum(["day", "week", "month", "year"]),
     creditGrantIntervalCount: z.number().int().min(1).max(120),
+    continuousCreditGrants: z.boolean().optional(),
   }),
   z.object({
     action: z.literal("updateVersion"),
@@ -329,7 +331,7 @@ const actionSchema = z.discriminatedUnion("action", [
     creditGrants: z.record(z.string(), amount).optional(),
     trialCreditGrants: z.record(z.string(), amount).optional(),
     quotas: z.record(z.string(), z.record(z.string(), amount)).optional(),
-    limits: z.record(z.string(), z.array(limitRule)).optional(),
+    limits: planLimitsSchema.optional(),
     entitlements: z
       .record(
         z.string(),
@@ -340,6 +342,7 @@ const actionSchema = z.discriminatedUnion("action", [
     requiresBasePlanId: id.nullable().optional(),
     creditGrantInterval: z.enum(["day", "week", "month", "year"]).optional(),
     creditGrantIntervalCount: z.number().int().min(1).max(120).optional(),
+    continuousCreditGrants: z.boolean().optional(),
   }),
   z.object({
     action: z.literal("offer"),
@@ -1752,15 +1755,7 @@ export class AdminController {
     const parsed = z
       .object({
         productId: id,
-        rule: z
-          .object({
-            scope: z.enum(["account", "actor"]),
-            window: z.enum(["minute", "hour", "day", "month"]),
-            meter: z.enum(["credits", "requests", "cost_nanos"]),
-            max: z.string().regex(/^(0|[1-9][0-9]{0,18})$/),
-            feature: z.string().optional(),
-          })
-          .strict(),
+        rule: limitRuleSchema,
         reason: z.string().trim().min(1).max(500),
         expiresAt: z.iso.datetime().nullable().optional(),
       })
@@ -3088,6 +3083,9 @@ export class AdminController {
               ...(input.creditGrantInterval !== undefined
                 ? { creditGrantInterval: input.creditGrantInterval }
                 : {}),
+              ...(input.continuousCreditGrants !== undefined
+                ? { continuousCreditGrants: input.continuousCreditGrants }
+                : {}),
               ...(input.creditGrantIntervalCount !== undefined
                 ? { creditGrantIntervalCount: input.creditGrantIntervalCount }
                 : {}),
@@ -4204,13 +4202,11 @@ export class AdminController {
       )) {
         if (!Array.isArray(rules)) continue;
         const seen = new Set<string>();
-        for (const rule of rules as Array<Record<string, unknown>>) {
-          const ruleKey = JSON.stringify([
-            rule.scope,
-            rule.window,
-            rule.meter,
-            rule.feature ?? null,
-          ]);
+        for (const rule of rules) {
+          const parsedRule = limitRuleSchema.safeParse(rule);
+          if (!parsedRule.success)
+            throw new BadRequestException({ code: "INVALID_REQUEST" });
+          const ruleKey = limitRuleKey(parsedRule.data);
           if (seen.has(ruleKey)) {
             throw new BadRequestException({ code: "DUPLICATE_LIMIT_RULE" });
           }

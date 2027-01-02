@@ -142,12 +142,103 @@ export type ExternalAccountResponse = z.infer<
   typeof externalAccountResponseSchema
 >;
 
+export const calendarLimitWindowSchema = z.enum([
+  "minute",
+  "hour",
+  "day",
+  "month",
+]);
+export const limitMeterSchema = z.enum(["requests", "credits", "cost_nanos"]);
+export const limitMaxSchema = z
+  .string()
+  .regex(/^(0|[1-9][0-9]{0,18})$/)
+  .refine(
+    (value) =>
+      /^(0|[1-9][0-9]{0,18})$/.test(value) &&
+      BigInt(value) <= 9223372036854775807n,
+  );
+const limitId = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
+export const limitWindowSchema = z.union([
+  z.enum(["minute", "hour", "day", "week", "month"]),
+  z.strictObject({
+    type: z.enum(["calendar", "subscription", "session"]),
+    interval: z.enum(["minute", "hour", "day", "week", "month", "year"]),
+    count: z.number().int().min(1).max(120),
+  }),
+]);
+export const limitRuleSchema = z
+  .strictObject({
+    id: limitId.optional(),
+    scope: z.enum(["account", "actor"]),
+    window: limitWindowSchema,
+    meter: limitMeterSchema,
+    max: limitMaxSchema,
+    feature: z.string().min(1).max(120).optional(),
+    resetWith: limitId.optional(),
+    appliesTo: z.enum(["all", "subscription"]).optional(),
+    onExhausted: z.enum(["block", "use_purchased"]).optional(),
+  })
+  .refine(
+    (rule) =>
+      (!rule.resetWith ||
+        (typeof rule.window !== "string" && rule.window.type === "session")) &&
+      (rule.onExhausted !== "use_purchased" ||
+        rule.appliesTo === "subscription"),
+  );
+
+export const planLimitsSchema = z.record(
+  z.string(),
+  z.array(limitRuleSchema).refine((rules) => {
+    const ids = rules.flatMap((rule) => (rule.id ? [rule.id] : []));
+    return (
+      new Set(ids).size === ids.length &&
+      rules.every((rule) => {
+        if (!rule.resetWith) return true;
+        const parent = rules.find(
+          (candidate) => candidate.id === rule.resetWith,
+        );
+        return (
+          parent &&
+          parent.scope === rule.scope &&
+          !parent.feature &&
+          (parent.appliesTo ?? "all") === (rule.appliesTo ?? "all") &&
+          (typeof parent.window === "string" ||
+            parent.window.type !== "session")
+        );
+      })
+    );
+  }),
+);
+
+export const limitStatusSchema = z.object({
+  limits: z.array(
+    z.object({
+      id: z.string(),
+      scope: z.enum(["deployment", "product", "account", "actor"]),
+      meter: limitMeterSchema,
+      window: limitWindowSchema,
+      resetWith: z.string().optional(),
+      feature: z.string().optional(),
+      appliesTo: z.enum(["all", "subscription"]),
+      onExhausted: z.enum(["block", "use_purchased"]),
+      used: unsignedInteger,
+      reserved: unsignedInteger,
+      max: unsignedInteger,
+      remaining: unsignedInteger,
+      resetsAt: z.iso.datetime().nullable(),
+      blockingReason: z.literal("LIMIT_EXCEEDED").nullable(),
+    }),
+  ),
+  purchasedAvailableMilli: unsignedInteger,
+});
+
 export const holdSchema = z.object({
   id: z.uuid(),
   accountId: z.uuid(),
   productId: z.uuid(),
   amountMilli: unsignedInteger,
   committedMilli: unsignedInteger,
+  fundingSource: z.enum(["plan", "pack"]).nullable().optional(),
   status: z.enum(["open", "committed", "released", "expired"]),
   expiresAt: z.iso.datetime(),
 });
@@ -718,6 +809,7 @@ export const catalogPlanSchema = z.object({
     version: z.number().int(),
     creditGrantInterval: z.enum(["day", "week", "month", "year"]),
     creditGrantIntervalCount: z.number().int(),
+    continuousCreditGrants: z.boolean().optional(),
     creditGrants: z.record(z.string(), z.unknown()),
     trialCreditGrants: z.record(z.string(), z.unknown()),
     entitlements: z.record(z.string(), z.unknown()),

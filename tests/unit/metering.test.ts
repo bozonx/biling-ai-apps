@@ -313,6 +313,7 @@ test("WalletService.extendHold tops up metered hold and rejects insufficient cre
         }),
       },
       creditHold: {
+        groupBy: async () => [],
         findFirst: async () => holdState,
         findUniqueOrThrow: async () => holdState,
         update: async (args: { data: Record<string, unknown> }) => {

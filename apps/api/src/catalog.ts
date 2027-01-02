@@ -163,6 +163,7 @@ export class CatalogService {
             version: v.version,
             creditGrantInterval: v.creditGrantInterval,
             creditGrantIntervalCount: v.creditGrantIntervalCount,
+            continuousCreditGrants: v.continuousCreditGrants,
             creditGrants: pickProductScope(v.creditGrants, productCode),
             trialCreditGrants: pickProductScope(
               v.trialCreditGrants,

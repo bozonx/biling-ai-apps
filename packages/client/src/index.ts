@@ -5,6 +5,7 @@ import {
   operationSchema,
   healthSchema,
   holdSchema,
+  limitStatusSchema,
   entitlementsSchema,
   usageSchema,
   gatewayCatalogSchema,
@@ -24,6 +25,8 @@ export class BillingHttpError extends Error {
   constructor(
     readonly status: number,
     readonly code?: string,
+    readonly limitId?: string,
+    readonly resetsAt?: string | null,
   ) {
     super(`Billing HTTP ${status}`);
     this.name = "BillingHttpError";
@@ -50,13 +53,22 @@ export class BillingClient {
     });
     if (!response.ok) {
       let code: string | undefined;
+      let limitId: string | undefined;
+      let resetsAt: string | null | undefined;
       try {
-        const parsed = (await response.json()) as { code?: unknown };
+        const parsed = (await response.json()) as {
+          code?: unknown;
+          limitId?: unknown;
+          resetsAt?: unknown;
+        };
         if (typeof parsed?.code === "string") code = parsed.code;
+        if (typeof parsed?.limitId === "string") limitId = parsed.limitId;
+        if (typeof parsed?.resetsAt === "string" || parsed?.resetsAt === null)
+          resetsAt = parsed.resetsAt;
       } catch {
         // Ignore non-JSON error body
       }
-      throw new BillingHttpError(response.status, code);
+      throw new BillingHttpError(response.status, code, limitId, resetsAt);
     }
     return response.json();
   }
@@ -64,6 +76,21 @@ export class BillingClient {
     return walletSchema.parse(
       await this.read(
         `/api/v1/s2s/wallets/${encodeURIComponent(accountId)}`,
+        apiKey,
+      ),
+    );
+  }
+  async limits(
+    accountId: string,
+    apiKey: string,
+    filters: { actorId?: string; featureId?: string } = {},
+  ) {
+    const query = new URLSearchParams();
+    if (filters.actorId) query.set("actorId", filters.actorId);
+    if (filters.featureId) query.set("featureId", filters.featureId);
+    return limitStatusSchema.parse(
+      await this.read(
+        `/api/v1/s2s/limits/${encodeURIComponent(accountId)}?${query}`,
         apiKey,
       ),
     );
@@ -84,6 +111,7 @@ export class BillingClient {
       amountMilli: string;
       actorId?: string;
       estimatedCostNanos?: string;
+      allowPurchasedCredits?: boolean;
     },
     apiKey: string,
     idempotencyKey: string,
@@ -108,6 +136,7 @@ export class BillingClient {
       dimensions?: PricingDimensions;
       items?: UsageItem[];
       actorId?: string;
+      allowPurchasedCredits?: boolean;
     },
     apiKey: string,
     key: string,

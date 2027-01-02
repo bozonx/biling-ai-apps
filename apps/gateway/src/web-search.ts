@@ -518,6 +518,7 @@ export interface WebRequestOptions {
   featureId?: string;
   byokMode?: ByokMode;
   byokApiKey?: string;
+  allowPurchasedCredits?: boolean;
   signal?: AbortSignal;
   fetchImpl?: typeof fetch;
 }

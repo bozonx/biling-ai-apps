@@ -1,7 +1,18 @@
 <script setup lang="ts">
+import { type limitRuleSchema, planLimitsSchema } from "@billing/contracts";
+import type { z } from "zod";
+
+type PlanLimit = z.infer<typeof limitRuleSchema>;
+
 interface LimitRuleRow {
   scope: "account" | "actor";
-  window: "minute" | "hour" | "day" | "month";
+  window: "minute" | "hour" | "day" | "week" | "month" | "year";
+  mode: "legacy" | "calendar" | "subscription" | "session";
+  count: number;
+  id: string;
+  resetWith: string;
+  appliesTo: "all" | "subscription";
+  usePurchased: boolean;
   meter: "requests" | "credits" | "cost_nanos";
   max: string;
   feature: string;
@@ -40,6 +51,7 @@ const ANY_BASE_PLAN = "__any__";
 const ALL_FEATURES = "__all__";
 const creditGrantInterval = ref<"day" | "week" | "month" | "year">("month");
 const creditGrantIntervalCount = ref<number>(1);
+const continuousCreditGrants = ref(false);
 const requiresBasePlanId = ref<string>(ANY_BASE_PLAN);
 const drafts = reactive<Record<string, ProductVersionDraft>>({});
 
@@ -87,12 +99,27 @@ const scopeOptions = computed(() => [
 ]);
 
 const windowOptions = computed(() =>
-  (["minute", "hour", "day", "month"] as const).map((val) => ({
+  (["minute", "hour", "day", "week", "month", "year"] as const).map((val) => ({
     value: val,
     label: t(localeKeyFor(adminValues, val)),
   })),
 );
-
+const limitModes = computed(() => [
+  { value: "legacy", label: t("admin.planDetail.limitModes.legacy") },
+  { value: "calendar", label: t("admin.planDetail.limitModes.calendar") },
+  {
+    value: "subscription",
+    label: t("admin.planDetail.limitModes.subscription"),
+  },
+  { value: "session", label: t("admin.planDetail.limitModes.session") },
+]);
+const limitFunding = computed(() => [
+  { value: "all", label: t("admin.planDetail.limitFunding.all") },
+  {
+    value: "subscription",
+    label: t("admin.planDetail.limitFunding.subscription"),
+  },
+]);
 const meterOptions = computed(() =>
   (["requests", "credits", "cost_nanos"] as const).map((val) => ({
     value: val,
@@ -264,13 +291,24 @@ function buildProductDraft(
     }
   }
 
-  const productLimits = Array.isArray(srcLimits[code])
-    ? srcLimits[code].map((rule) => {
-        const meter =
-          (rule.meter as "requests" | "credits" | "cost_nanos") || "requests";
+  const parsedLimits = planLimitsSchema.safeParse({
+    [code]: srcLimits[code] ?? [],
+  });
+  const productLimits: LimitRuleRow[] = parsedLimits.success
+    ? (parsedLimits.data[code] ?? []).map((rule) => {
+        const meter = rule.meter;
         return {
           scope: (rule.scope as "account" | "actor") || "account",
-          window: (rule.window as "minute" | "hour" | "day" | "month") || "day",
+          window:
+            typeof rule.window === "object"
+              ? rule.window.interval
+              : rule.window,
+          mode: typeof rule.window === "object" ? rule.window.type : "legacy",
+          count: typeof rule.window === "object" ? rule.window.count : 1,
+          id: rule.id ?? "",
+          resetWith: rule.resetWith ?? "",
+          appliesTo: rule.appliesTo ?? "all",
+          usePurchased: rule.onExhausted === "use_purchased",
           meter,
           max: fromRawLimitMax(meter, rule.max),
           feature: rule.feature ? String(rule.feature) : ALL_FEATURES,
@@ -356,6 +394,7 @@ function initForm() {
   creditGrantInterval.value =
     (src?.creditGrantInterval as "day" | "week" | "month" | "year") || "month";
   creditGrantIntervalCount.value = Number(src?.creditGrantIntervalCount) || 1;
+  continuousCreditGrants.value = src?.continuousCreditGrants === true;
   requiresBasePlanId.value = src?.requiresBasePlanId
     ? String(src.requiresBasePlanId)
     : ANY_BASE_PLAN;
@@ -379,6 +418,12 @@ function addLimitRule(code: string) {
   drafts[code]?.limits.push({
     scope: "account",
     window: "day",
+    mode: "legacy",
+    count: 1,
+    id: "",
+    resetWith: "",
+    appliesTo: "all",
+    usePurchased: false,
     meter: "requests",
     max: "100",
     feature: ALL_FEATURES,
@@ -400,16 +445,7 @@ async function onSubmit() {
       string,
       Record<string, boolean | number | string>
     > = {};
-    const limits: Record<
-      string,
-      Array<{
-        scope: "account" | "actor";
-        window: "minute" | "hour" | "day" | "month";
-        meter: "requests" | "credits" | "cost_nanos";
-        max: string;
-        feature?: string;
-      }>
-    > = {};
+    const limits: Record<string, PlanLimit[]> = {};
 
     for (const code of props.productScope) {
       const draft = drafts[code];
@@ -470,33 +506,46 @@ async function onSubmit() {
               rule.feature && rule.feature !== ALL_FEATURES
                 ? rule.feature.trim()
                 : undefined;
+            const window =
+              rule.mode === "legacy" && rule.window !== "year"
+                ? rule.window
+                : {
+                    type:
+                      rule.mode === "legacy"
+                        ? ("calendar" as const)
+                        : rule.mode,
+                    interval: rule.window,
+                    count: rule.mode === "legacy" ? 1 : rule.count,
+                  };
+            const item: PlanLimit = {
+              scope: rule.scope,
+              window,
+              meter: rule.meter,
+              max: rawMax,
+              ...(featureKey ? { feature: featureKey } : {}),
+              ...(rule.id.trim() ? { id: rule.id.trim() } : {}),
+              ...(rule.mode === "session" && rule.resetWith.trim()
+                ? { resetWith: rule.resetWith.trim() }
+                : {}),
+              ...(rule.appliesTo === "subscription"
+                ? {
+                    appliesTo: "subscription",
+                    onExhausted: rule.usePurchased ? "use_purchased" : "block",
+                  }
+                : {}),
+            };
             const dedupKey = JSON.stringify([
-              rule.scope,
-              rule.window,
-              rule.meter,
-              featureKey ?? null,
+              item.scope,
+              item.id ?? item.window,
+              item.meter,
+              item.feature ?? null,
+              item.appliesTo ?? "all",
             ]);
             if (seenKeys.has(dedupKey)) {
               formError.value = t("admin.planDetail.duplicateLimitRule");
-              isSubmitting.value = false;
               return;
             }
             seenKeys.add(dedupKey);
-            const item: {
-              scope: "account" | "actor";
-              window: "minute" | "hour" | "day" | "month";
-              meter: "requests" | "credits" | "cost_nanos";
-              max: string;
-              feature?: string;
-            } = {
-              scope: rule.scope,
-              window: rule.window,
-              meter: rule.meter,
-              max: rawMax,
-            };
-            if (featureKey) {
-              item.feature = featureKey;
-            }
             parsedRules.push(item);
           }
           if (parsedRules.length > 0) {
@@ -504,6 +553,11 @@ async function onSubmit() {
           }
         }
       }
+    }
+
+    if (!planLimitsSchema.safeParse(limits).success) {
+      formError.value = t("admin.planDetail.invalidLimitWindow");
+      return;
     }
 
     const intervalCount = Math.max(
@@ -522,6 +576,7 @@ async function onSubmit() {
             "entitlements",
             "creditGrantInterval",
             "creditGrantIntervalCount",
+            "continuousCreditGrants",
             ...(isAddon.value ? ["requiresBasePlanId"] : []),
           ],
           {
@@ -532,6 +587,7 @@ async function onSubmit() {
             entitlements,
             creditGrantInterval: creditGrantInterval.value,
             creditGrantIntervalCount: intervalCount,
+            continuousCreditGrants: continuousCreditGrants.value,
             ...(isAddon.value
               ? {
                   requiresBasePlanId:
@@ -553,6 +609,7 @@ async function onSubmit() {
             "entitlements",
             "creditGrantInterval",
             "creditGrantIntervalCount",
+            "continuousCreditGrants",
             ...(isAddon.value ? ["requiresBasePlanId"] : []),
           ],
           {
@@ -564,6 +621,7 @@ async function onSubmit() {
             entitlements,
             creditGrantInterval: creditGrantInterval.value,
             creditGrantIntervalCount: intervalCount,
+            continuousCreditGrants: continuousCreditGrants.value,
             ...(isAddon.value
               ? {
                   requiresBasePlanId:
@@ -670,6 +728,12 @@ async function onSubmit() {
           </UFormField>
         </div>
       </div>
+
+      <UCheckbox
+        v-model="continuousCreditGrants"
+        :label="t('admin.planDetail.continuousCreditGrants')"
+        :description="t('admin.planDetail.continuousCreditGrantsHint')"
+      />
 
       <!-- Add-on base plan requirement -->
       <UFormField v-if="isAddon">
@@ -925,7 +989,13 @@ async function onSubmit() {
                   <div class="sm:col-span-2">
                     <USelect
                       v-model="rule.window"
-                      :items="windowOptions"
+                      :items="
+                        rule.mode === 'legacy'
+                          ? windowOptions.filter(
+                              (option) => option.value !== 'year',
+                            )
+                          : windowOptions
+                      "
                       value-key="value"
                       label-key="label"
                       size="xs"
@@ -971,6 +1041,49 @@ async function onSubmit() {
                       size="xs"
                       icon="i-lucide-trash-2"
                       @click="removeLimitRule(code, idx)"
+                    />
+                  </div>
+                  <div
+                    class="col-span-full grid grid-cols-2 sm:grid-cols-4 gap-2"
+                  >
+                    <UFormField :label="t('admin.planDetail.limitMode')">
+                      <USelect
+                        v-model="rule.mode"
+                        :items="limitModes"
+                        class="w-full"
+                      />
+                    </UFormField>
+                    <UFormField
+                      v-if="rule.mode !== 'legacy'"
+                      :label="t('admin.fields.creditGrantIntervalCount')"
+                    >
+                      <AppNumberInput
+                        v-model="rule.count"
+                        :min="1"
+                        :max="120"
+                        :step="1"
+                      />
+                    </UFormField>
+                    <UFormField :label="t('admin.planDetail.limitId')">
+                      <UInput v-model="rule.id" class="w-full" />
+                    </UFormField>
+                    <UFormField
+                      v-if="rule.mode === 'session'"
+                      :label="t('admin.planDetail.limitResetWith')"
+                    >
+                      <UInput v-model="rule.resetWith" class="w-full" />
+                    </UFormField>
+                    <UFormField :label="t('admin.planDetail.limitAppliesTo')">
+                      <USelect
+                        v-model="rule.appliesTo"
+                        :items="limitFunding"
+                        class="w-full"
+                      />
+                    </UFormField>
+                    <UCheckbox
+                      v-if="rule.appliesTo === 'subscription'"
+                      v-model="rule.usePurchased"
+                      :label="t('admin.planDetail.limitUsePurchased')"
                     />
                   </div>
                 </div>

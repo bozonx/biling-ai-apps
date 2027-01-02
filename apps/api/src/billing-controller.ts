@@ -59,6 +59,7 @@ const reserveSchema = z
   .object({
     accountId: z.uuid(),
     amountMilli: amount,
+    allowPurchasedCredits: z.boolean().optional(),
     featureId: z.uuid(),
     actorId: z.uuid().optional(),
     estimatedCostNanos: z
@@ -327,6 +328,24 @@ export class BillingController {
       ),
     );
   }
+  @Get("limits/:accountId")
+  async limits(
+    @Headers("authorization") auth: string | undefined,
+    @Param("accountId") accountId: string,
+    @Query("actorId") actorId?: string,
+    @Query("featureId") featureId?: string,
+  ) {
+    const productId = await this.authorize(auth, "entitlements:read");
+    return json(
+      await this.wallets.limits(
+        parse(z.uuid(), accountId),
+        productId,
+        parse(z.uuid().optional(), actorId),
+        parse(z.uuid().optional(), featureId),
+      ),
+    );
+  }
+
   @Get("wallets/:accountId")
   async balance(
     @Headers("authorization") auth: string | undefined,
@@ -742,6 +761,7 @@ export class BillingController {
               modelId: z.uuid().optional(),
               actorId: z.uuid().optional(),
               meters: metersSchema,
+              allowPurchasedCredits: z.boolean().optional(),
               dimensions: pricingDimensionsSchema.optional(),
               items: usageItemsSchema.optional(),
             })

@@ -305,6 +305,9 @@ test("wallet transactions serialize reservations and preserve an append-only led
         effectiveFrom: new Date(),
         publishedAt: new Date(),
         creditGrants: { [product.code]: "500" },
+        creditGrantInterval: "week",
+        continuousCreditGrants: true,
+        entitlements: { [product.code]: { "ai.enabled": true } },
       },
     });
     const balances = await Promise.all([
@@ -343,7 +346,7 @@ test("wallet transactions serialize reservations and preserve an append-only led
       where: { planId: plan.id, version: 2 },
     });
     const periodStart = new Date();
-    const periodEnd = new Date(periodStart.getTime() + 365 * 86400000);
+    const periodEnd = new Date(periodStart.getTime() + 3 * 86400000);
     const subscription = await db.subscription.create({
       data: {
         accountId: account.id,
@@ -389,13 +392,112 @@ test("wallet transactions serialize reservations and preserve an append-only led
     expect(
       await db.creditBucket.count({ where: { sourceType: "subscription" } }),
     ).toBe(1);
+    expect(
+      await db.subscription.findUnique({ where: { id: subscription.id } }),
+    ).toMatchObject({ creditGrantAnchor: periodStart });
+    expect(
+      await db.creditBucket.findFirst({ where: { sourceId: subscription.id } }),
+    ).toMatchObject({
+      expiresAt: new Date(periodStart.getTime() + 7 * 86400000),
+    });
     await db.subscription.update({
       where: { id: subscription.id },
-      data: { status: "past_due" },
+      data: {
+        status: "past_due",
+        currentPeriodEnd: new Date(Date.now() + 3600000),
+      },
     });
     expect((await service.balance(account.id, product.id)).balanceMilli).toBe(
       1300n,
     );
+    for (const rule of [
+      {
+        id: "weekly",
+        window: { type: "subscription", interval: "week", count: 1 },
+        max: "300",
+      },
+      {
+        id: "session",
+        window: { type: "session", interval: "hour", count: 5 },
+        max: "150",
+        resetWith: "weekly",
+      },
+      {
+        id: "independent",
+        window: { type: "session", interval: "hour", count: 5 },
+        max: "200",
+      },
+    ]) {
+      await db.limitOverride.create({
+        data: {
+          accountId: account.id,
+          productId: product.id,
+          createdBy: identity.id,
+          reason: "Window test",
+          rule: {
+            ...rule,
+            scope: "account",
+            meter: "credits",
+            appliesTo: "subscription",
+            onExhausted: "use_purchased",
+          },
+        },
+      });
+    }
+    const pack = await service.grant(product.id, "pack-fixture", {
+      ...input,
+      amountMilli: "200",
+    });
+    await db.creditBucket.updateMany({
+      where: { operationId: pack.id },
+      data: { kind: "pack" },
+    });
+    const request = {
+      accountId: account.id,
+      featureId: feature.id,
+      amountMilli: "100",
+    };
+    const planHold = await service.reserve(product.id, "window-plan", request);
+    expect(planHold.fundingSource).toBe("plan");
+    const before = await service.limits(account.id, product.id);
+    expect(
+      before.limits.filter((limit) =>
+        ["weekly", "session", "independent"].includes(limit.id),
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "weekly", reserved: 100n }),
+        expect.objectContaining({ id: "session", reserved: 100n }),
+        expect.objectContaining({ id: "independent", reserved: 100n }),
+      ]),
+    );
+    const weeklyReset = before.limits.find(
+      (limit) => limit.id === "weekly",
+    )!.resetsAt!;
+    expect(
+      before.limits.find((limit) => limit.id === "session")!.resetsAt,
+    ).toEqual(weeklyReset);
+    expect(
+      before.limits
+        .find((limit) => limit.id === "independent")!
+        .resetsAt!.getTime(),
+    ).toBeGreaterThan(weeklyReset.getTime());
+    await expect(
+      service.reserve(product.id, "window-block", request),
+    ).rejects.toMatchObject({ status: 429, response: { limitId: "session" } });
+    const extraHold = await service.reserve(product.id, "window-pack", {
+      ...request,
+      allowPurchasedCredits: true,
+    });
+    expect(extraHold.fundingSource).toBe("pack");
+    await service.close(product.id, extraHold.id, "commit");
+    await service.close(product.id, planHold.id, "commit");
+    const after = await service.limits(account.id, product.id);
+    expect(after.purchasedAvailableMilli).toBe(100n);
+    expect(after.limits.find((limit) => limit.id === "session")).toMatchObject({
+      used: 100n,
+      reserved: 0n,
+    });
     const admin = new AdminController(db, service, {
       authorize: async () => identity.id,
     } as unknown as StaffAccess);

@@ -644,6 +644,18 @@ export class MeController {
     );
   }
 
+  @Get("limits")
+  async limits(
+    @Query("productId") productIdQuery?: string,
+    @Query("productCode") productCodeQuery?: string,
+    @Headers("authorization") auth?: string,
+  ) {
+    const { accountId, productId } = await this.context(auth, productIdQuery, {
+      productCodeQuery,
+    });
+    return json(await this.wallets.limits(accountId, productId));
+  }
+
   @Get("entitlements")
   async entitlements(
     @Query("productId") productIdQuery?: string,

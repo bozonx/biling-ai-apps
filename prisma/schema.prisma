@@ -573,6 +573,7 @@ model PlanVersion {
   trialCreditGrants        Json            @default("{}")
   creditGrantInterval      BillingInterval @default(month)
   creditGrantIntervalCount Int             @default(1)
+  continuousCreditGrants   Boolean         @default(false)
   revokedAt                DateTime?       @db.Timestamptz(3)
   id                       String          @id @default(uuid(7)) @db.Uuid
   planId                   String          @db.Uuid
@@ -878,6 +879,11 @@ model CreditLedgerEntry {
 
 /// hold — под одно действие (featureId обязателен); lease — пачка на
 /// (account, product, actor) для многих действий (§8.7).
+enum HoldFundingSource {
+  plan
+  pack
+}
+
 /// RAW: CHECK (kind = 'lease' OR featureId IS NOT NULL)
 /// RAW: CHECK (amountMilli > 0 AND committedMilli >= 0)
 /// RAW: CHECK (modelPriceVersionId IS NULL OR featurePriceId IS NULL)
@@ -905,6 +911,8 @@ model CreditHold {
   limitReservations     Json       @default("[]")
   estimatedCostNanos    BigInt?
   pricingDimensions     Json?
+  fundingSource         HoldFundingSource?
+  allowPurchasedCredits Boolean @default(false)
   createdAt             DateTime   @default(now()) @db.Timestamptz(3)
 
   account           BillingAccount     @relation(fields: [accountId], references: [id], onDelete: Restrict)
@@ -1070,6 +1078,7 @@ model Subscription {
   externalSubscriptionId String
   externalCustomerId     String?
   status                 SubscriptionStatus
+  creditGrantAnchor      DateTime?          @db.Timestamptz(3)
   currentPeriodStart     DateTime           @db.Timestamptz(3)
   currentPeriodEnd       DateTime           @db.Timestamptz(3)
   trialEndsAt            DateTime?          @db.Timestamptz(3)

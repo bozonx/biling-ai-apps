@@ -473,7 +473,13 @@ export async function handleGeminiLiveUpgrade(
     isByok = execCtx.mode === "byok";
     const execution = await beginMeteredExecution(
       service,
-      { authContext, idempotencyKey: requestKey },
+      {
+        authContext,
+        idempotencyKey: requestKey,
+        allowPurchasedCredits:
+          headerValue(req.headers, "x-billing-allow-purchased-credits") ===
+          "true",
+      },
       { accountId, featureId, modelId: targetModel.id },
       requestFingerprint({
         productId: authContext.productId,
