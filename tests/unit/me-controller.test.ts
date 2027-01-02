@@ -47,6 +47,7 @@ test("updateProfile resets emailVerifiedAt when email changes", async () => {
 
     let updatedData: Record<string, unknown> | undefined;
     const db = {
+      $queryRaw: async () => [],
       billingAccount: {
         findUnique: async () => ({
           id: process.env.DEV_ACCOUNT_ID,

@@ -118,7 +118,10 @@ export class CatalogService {
         productScope: { has: productCode },
         ...(extraIds.length > 0
           ? {
-              OR: [{ visibility: "public" }, { id: { in: extraIds } }],
+              OR: [
+                { visibility: "public" },
+                { id: { in: extraIds }, visibility: "unlisted" },
+              ],
             }
           : { visibility: "public" }),
       },

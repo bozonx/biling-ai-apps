@@ -279,8 +279,8 @@ export const useAdminStore = defineStore("admin", () => {
       secret.value = typeof result.secret === "string" ? result.secret : "";
       await load();
       return true;
-    } catch {
-      error.value = localeKey("admin.failed");
+    } catch (cause) {
+      error.value = errorMessageKey(cause);
       return false;
     } finally {
       busy.value = false;
@@ -462,6 +462,7 @@ export const useAdminStore = defineStore("admin", () => {
     accountId: string,
     payload: {
       status?: "active" | "suspended";
+      expectedStatus?: "active" | "suspended";
       reviewFlag?: boolean;
       email?: string | null;
       displayName?: string | null;
@@ -477,6 +478,14 @@ export const useAdminStore = defineStore("admin", () => {
         body: payload,
         headers: authHeaders(),
       },
+    );
+  }
+
+  async function setPartnerStatus(accountId: string, enabled: boolean) {
+    if (!hasCredential.value) return null;
+    return $fetch<Record<string, unknown>>(
+      `/api/v1/admin/accounts/${encodeURIComponent(accountId)}/partner/status`,
+      { method: "POST", body: { enabled }, headers: authHeaders() },
     );
   }
 
@@ -596,9 +605,10 @@ export const useAdminStore = defineStore("admin", () => {
     );
   }
 
-  async function fetchAudit() {
+  async function fetchAudit(targetId?: string) {
     if (!hasCredential.value) return [];
     return $fetch<Array<Record<string, unknown>>>("/api/v1/admin/audit", {
+      query: { targetId },
       headers: authHeaders(),
     });
   }
@@ -916,6 +926,7 @@ export const useAdminStore = defineStore("admin", () => {
     createAccount,
     fetchAccountDetail,
     updateAccount,
+    setPartnerStatus,
     deleteAccount,
     createPlanGrant,
     revokePlanGrant,

@@ -6,6 +6,7 @@ interface EntitlementKeyItem {
   type: "bool" | "int" | "enum";
   enumValues?: string[];
   description?: string | null;
+  deprecatedAt?: string | null;
 }
 
 interface RequirementRow {
@@ -65,7 +66,9 @@ const usedKeys = computed(
 );
 
 const unusedEntitlements = computed(() =>
-  entitlementKeys.value.filter((item) => !usedKeys.value.has(item.key)),
+  entitlementKeys.value.filter(
+    (item) => !item.deprecatedAt && !usedKeys.value.has(item.key),
+  ),
 );
 
 function getDefaultValue(def: EntitlementKeyItem): unknown {
@@ -119,7 +122,11 @@ function updateRowValue(index: number, newValue: unknown) {
 
 function getKeyOptionsForRow(currentKey: string) {
   return entitlementKeys.value
-    .filter((item) => item.key === currentKey || !usedKeys.value.has(item.key))
+    .filter(
+      (item) =>
+        item.key === currentKey ||
+        (!item.deprecatedAt && !usedKeys.value.has(item.key)),
+    )
     .map((item) => ({
       label: item.key,
       value: item.key,

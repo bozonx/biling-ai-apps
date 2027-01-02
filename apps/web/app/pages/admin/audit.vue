@@ -3,6 +3,10 @@ definePageMeta({ layout: "admin" });
 
 const { t } = useI18n();
 const admin = useAdminStore();
+const route = useRoute();
+const targetId = computed(() =>
+  typeof route.query.targetId === "string" ? route.query.targetId : undefined,
+);
 useHead({ title: () => t("admin.nav.audit") });
 
 const rows = ref<Array<Record<string, any>>>([]);
@@ -19,7 +23,7 @@ async function loadAudit() {
   if (!admin.isAuthenticated) return;
   loading.value = true;
   try {
-    rows.value = await admin.fetchAudit();
+    rows.value = await admin.fetchAudit(targetId.value);
   } catch {
     rows.value = [];
   } finally {
@@ -27,15 +31,12 @@ async function loadAudit() {
   }
 }
 
-onMounted(() => {
-  if (admin.isAuthenticated) void loadAudit();
-});
-
 watch(
-  () => admin.isAuthenticated,
-  (auth) => {
+  [() => admin.isAuthenticated, targetId],
+  ([auth]) => {
     if (auth) void loadAudit();
   },
+  { immediate: true },
 );
 
 function actionLabel(action: string): string {
@@ -71,6 +72,12 @@ function shortId(id: string): string {
       :title="t('admin.nav.audit')"
       :info="t('admin.audit.info')"
     />
+    <div v-if="targetId" class="flex items-center gap-2">
+      <AppCopyValue :value="targetId" />
+      <UButton to="/admin/audit" color="neutral" variant="ghost" size="sm">
+        {{ t("admin.lifecycle.allHistory") }}
+      </UButton>
+    </div>
 
     <UCard :ui="{ body: 'p-0 overflow-x-auto' }">
       <template #header>

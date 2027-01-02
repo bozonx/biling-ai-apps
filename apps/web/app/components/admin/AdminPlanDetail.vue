@@ -379,16 +379,46 @@ function formatLimitRulesForProduct(limits: unknown, code: string): string[] {
 
 const isEditModalOpen = ref(false);
 const isDeleteConfirmOpen = ref(false);
-const planActions = computed<DropdownMenuItem[]>(() => [
-  {
-    label: t("common.delete"),
-    icon: "i-lucide-trash-2",
-    color: "error",
-    onSelect: () => {
-      isDeleteConfirmOpen.value = true;
+const lifecycle = useCatalogLifecycle();
+const planActions = computed<DropdownMenuItem[]>(() => {
+  if (!plan.value || !admin.can("catalog:write")) return [];
+  const { id, visibility } = plan.value;
+  const archived = visibility === "archived";
+  const actions: DropdownMenuItem[] = [
+    {
+      label: archived
+        ? t("admin.lifecycle.unarchive")
+        : t("admin.lifecycle.archive"),
+      icon: archived ? "i-lucide-archive-restore" : "i-lucide-archive",
+      onSelect: () =>
+        void lifecycle.apply(
+          id,
+          "updatePlan",
+          "visibility",
+          visibility,
+          archived ? "unlisted" : "archived",
+        ),
     },
-  },
-]);
+  ];
+  if (admin.can("audit:read")) {
+    actions.push({
+      label: t("admin.lifecycle.history"),
+      icon: "i-lucide-history",
+      to: { path: "/admin/audit", query: { targetId: id } },
+    });
+  }
+  if (!hasPublishedVersions.value) {
+    actions.push({
+      label: t("common.delete"),
+      icon: "i-lucide-trash-2",
+      color: "error",
+      onSelect: () => {
+        isDeleteConfirmOpen.value = true;
+      },
+    });
+  }
+  return actions;
+});
 const isDeleting = ref(false);
 const isHistoryExpanded = ref(false);
 const isVersionModalOpen = ref(false);
@@ -1095,7 +1125,11 @@ async function confirmDelete() {
             >
               {{ t("common.edit") }}
             </UButton>
-            <UDropdownMenu :items="planActions" :content="{ align: 'end' }">
+            <UDropdownMenu
+              v-if="planActions.length"
+              :items="planActions"
+              :content="{ align: 'end' }"
+            >
               <UButton
                 color="neutral"
                 variant="ghost"

@@ -1,3 +1,4 @@
+import { requireWritableAccount } from "./account-deletion.js";
 import { json } from "./json.js";
 import {
   BadRequestException,
@@ -497,10 +498,7 @@ export class MeController {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     const input = parsed.data;
     await this.db.$transaction(async (tx) => {
-      const existing = await tx.billingAccount.findUnique({
-        where: { id: accountId },
-      });
-      if (!existing) throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND" });
+      const existing = await requireWritableAccount(tx, accountId);
       await tx.billingAccount.update({
         where: { id: accountId },
         data: {

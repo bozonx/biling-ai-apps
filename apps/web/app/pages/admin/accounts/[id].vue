@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { DropdownMenuItem } from "@nuxt/ui";
+import { errorMessageKey } from "~/utils/api-error";
 import { localeKeyFor } from "~/utils/locale-keys";
 import {
   billingAccountKinds,
@@ -10,6 +11,7 @@ definePageMeta({ layout: "admin" });
 
 const { t } = useI18n();
 const route = useRoute();
+const toast = useToast();
 const admin = useAdminStore();
 
 const accountId = computed(() => String(route.params.id || ""));
@@ -42,14 +44,44 @@ const isStaff = computed(() =>
   Boolean(staffLink.value && account.value?.owner?._count?.staffRoles),
 );
 const accountActions = computed<DropdownMenuItem[][]>(() => {
-  if (account.value?.status === "deleted") return [];
   const regular: DropdownMenuItem[] = [];
+  if (admin.can("audit:read")) {
+    regular.push({
+      label: t("admin.lifecycle.history"),
+      icon: "i-lucide-history",
+      to: { path: "/admin/audit", query: { targetId: accountId.value } },
+    });
+  }
+  if (account.value?.status === "deleted")
+    return regular.length ? [regular] : [];
   if (canWriteCustomers.value) {
     regular.push({
       label: t("common.edit"),
       icon: "i-lucide-pencil",
       onSelect: openEditModal,
     });
+    const current = account.value?.status;
+    if (current === "active" || current === "suspended") {
+      const next = current === "active" ? "suspended" : "active";
+      regular.push({
+        label:
+          next === "suspended"
+            ? t("admin.lifecycle.suspendAccount")
+            : t("admin.lifecycle.activateAccount"),
+        icon: next === "suspended" ? "i-lucide-lock" : "i-lucide-lock-open",
+        onSelect: () => void changeStatus(accountId.value, current, next),
+      });
+    }
+    if (account.value?.partner) {
+      const enabled = Boolean(account.value.partner.disabledAt);
+      regular.push({
+        label: enabled
+          ? t("admin.lifecycle.enablePartner")
+          : t("admin.lifecycle.disablePartner"),
+        icon: enabled ? "i-lucide-user-check" : "i-lucide-user-x",
+        onSelect: () => void changePartnerStatus(accountId.value, enabled),
+      });
+    }
   }
   if (canManageStaff.value && staffLink.value && !isStaff.value) {
     regular.push({
@@ -185,6 +217,41 @@ async function submitEdit() {
   }
 }
 
+async function changeStatus(
+  id: string,
+  current: "active" | "suspended",
+  next: "active" | "suspended",
+  allowUndo = true,
+) {
+  try {
+    await admin.updateAccount(id, { status: next, expectedStatus: current });
+    if (accountId.value === id) await loadAccount();
+    toast.add({
+      title: t("admin.lifecycle.stateSaved"),
+      actions: allowUndo
+        ? [
+            {
+              label: t("admin.lifecycle.undo"),
+              onClick: () => void changeStatus(id, next, current, false),
+            },
+          ]
+        : [],
+    });
+  } catch (error) {
+    toast.add({ title: t(errorMessageKey(error)), color: "error" });
+  }
+}
+
+async function changePartnerStatus(id: string, enabled: boolean) {
+  try {
+    await admin.setPartnerStatus(id, enabled);
+    if (id === accountId.value) await loadAccount();
+    toast.add({ title: t("admin.lifecycle.stateSaved") });
+  } catch (error) {
+    toast.add({ title: t(errorMessageKey(error)), color: "error" });
+  }
+}
+
 async function confirmDelete() {
   deleteBusy.value = true;
   try {
@@ -280,6 +347,24 @@ async function confirmDelete() {
               <div
                 class="flex flex-wrap items-center gap-3 text-xs text-muted pt-1"
               >
+                <i18n-t
+                  v-if="account.deletedAt"
+                  keypath="admin.lifecycle.deletedAt"
+                  tag="span"
+                >
+                  <template #date
+                    ><AppDateTime :value="String(account.deletedAt)"
+                  /></template>
+                </i18n-t>
+                <i18n-t
+                  v-if="account.deletedBy"
+                  keypath="admin.lifecycle.deletedBy"
+                  tag="span"
+                >
+                  <template #actor
+                    ><AppCopyValue :value="String(account.deletedBy)"
+                  /></template>
+                </i18n-t>
                 <span v-if="account.email">{{ account.email }}</span>
                 <span v-if="account.country">· {{ account.country }}</span>
                 <span v-if="account.locale">· {{ account.locale }}</span>

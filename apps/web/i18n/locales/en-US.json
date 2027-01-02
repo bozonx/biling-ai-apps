@@ -296,6 +296,13 @@
     }
   },
   "errors": {
+    "RETIRED_CATALOG_KEY": "This key is retired. It cannot be added or changed in a configuration.",
+    "MODEL_IS_DEFAULT": "Replace this model as the default for features that use it before disabling it.",
+    "PLAN_ARCHIVED": "This plan is archived.",
+    "PLAN_IS_DEFAULT": "Replace or remove the default plan in product settings first.",
+    "PUBLISHED_IMMUTABLE": "Published versions cannot be deleted or changed.",
+    "CATALOG_ENTITY_IN_USE": "This item is referenced by other records. Disable or archive it if available.",
+    "LIFECYCLE_STATE_CHANGED": "The status changed since you opened this page. Refresh and try again.",
     "title": "Something went wrong",
     "UNKNOWN": "Unknown error. Please try again.",
     "INVALID_REQUEST": "Invalid request.",
@@ -720,6 +727,27 @@
       "aiModels": "AI Models"
     },
     "lifecycle": {
+      "enablePartner": "Enable partner",
+      "disablePartner": "Disable partner",
+      "history": "Change history",
+      "allHistory": "Full audit log",
+      "confirmProviderErasureDescription": "Confirm once the provider has stopped billing and processed the data erasure request. Confirmation removes external identifiers from the task.",
+      "allStates": "All statuses",
+      "activeEntries": "Active entries",
+      "inactiveEntries": "Inactive entries",
+      "archive": "Archive",
+      "unarchive": "Restore as unlisted",
+      "enable": "Enable",
+      "disable": "Disable",
+      "undo": "Undo",
+      "stateSaved": "Status updated",
+      "deprecate": "Retire key",
+      "reinstate": "Reinstate key",
+      "confirmProviderErasure": "Confirm provider cancellation and erasure",
+      "deletedAt": "Anonymized on {date}",
+      "deletedBy": "Anonymized by {actor}",
+      "suspendAccount": "Suspend account",
+      "activateAccount": "Reactivate account",
       "publish": "Publish",
       "publishTitle": "Publish version",
       "publishDesc": "Once published, the version becomes immutable and takes effect at the specified timestamp.",
@@ -874,6 +902,7 @@
       "before": "Before",
       "empty": "No audit log entries yet.",
       "targetTypes": {
+        "partner": "Partner",
         "product": "Product",
         "plan": "Plan",
         "planVersion": "Plan version",
@@ -907,6 +936,7 @@
         "webhookDelivery": "Webhook delivery"
       },
       "actions": {
+        "updatePartnerStatus": "Partner status updated",
         "product": "Created product",
         "updateProduct": "Updated product",
         "reorderProducts": "Reordered products",

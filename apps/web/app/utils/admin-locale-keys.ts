@@ -174,6 +174,7 @@ export const auditActions = defineLocaleKeys({
   updateKey: "admin.audit.actions.updateKey",
   revokeKey: "admin.audit.actions.revokeKey",
   resolveTask: "admin.audit.actions.resolveTask",
+  "partner.updateStatus": "admin.audit.actions.updatePartnerStatus",
   updateStaff: "admin.audit.actions.updateStaff",
   delete: "admin.audit.actions.delete",
   "webhookEndpoint.rotateSecret":
@@ -203,6 +204,7 @@ export const auditActions = defineLocaleKeys({
 });
 
 export const auditTargets = defineLocaleKeys({
+  partner: "admin.audit.targetTypes.partner",
   product: "admin.audit.targetTypes.product",
   plan: "admin.audit.targetTypes.plan",
   planVersion: "admin.audit.targetTypes.planVersion",

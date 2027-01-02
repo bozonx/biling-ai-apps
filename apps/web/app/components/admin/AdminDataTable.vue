@@ -96,9 +96,85 @@ function formatEnum(value: unknown): string {
   return t(localeKeyFor(adminValues, str));
 }
 
+const lifecycle = useCatalogLifecycle();
+const toast = useToast();
+const lifecycleFilter = ref("all");
+const lifecycleOptions = computed(() => [
+  { value: "all", label: t("admin.lifecycle.allStates") },
+  { value: "active", label: t("admin.lifecycle.activeEntries") },
+  { value: "inactive", label: t("admin.lifecycle.inactiveEntries") },
+]);
+
+const lifecycleActions = {
+  plans: ["updatePlan", "visibility", "archived", "unlisted"],
+  creditPacks: ["updateCreditPack", "visibility", "archived", "unlisted"],
+  products: ["updateProduct", "status", "disabled", "active"],
+  aiModels: ["updateAiModel", "status", "disabled", "active"],
+  features: ["updateFeature", "status", "disabled", "active"],
+  webhookEndpoints: ["updateWebhookEndpoint", "status", "disabled", "active"],
+  offers: ["updateOffer", "isActive", false, true],
+  creditPackOffers: ["updateCreditPackOffer", "isActive", false, true],
+  limitPolicies: ["updateLimitPolicy", "isActive", false, true],
+  entitlementKeys: ["updateEntitlementKey", "deprecated", true, false],
+  quotaKeys: ["updateQuotaKey", "deprecated", true, false],
+} as const;
+const lifecycleAction = computed(
+  () => lifecycleActions[props.section as keyof typeof lifecycleActions],
+);
+
+function lifecycleValue(row: unknown): unknown {
+  const config = lifecycleAction.value;
+  if (!config) return undefined;
+  const record = row as Record<string, unknown>;
+  return config[1] === "deprecated"
+    ? Boolean(record.deprecatedAt)
+    : record[config[1]];
+}
+
+function isInactive(row: unknown) {
+  const value = lifecycleValue(row);
+  return (
+    value === lifecycleAction.value?.[2] ||
+    (props.section === "aiModels" && value === "deprecated")
+  );
+}
+
+function lifecycleLabel(row: unknown) {
+  if (lifecycleAction.value?.[1] === "deprecated")
+    return isInactive(row)
+      ? t("admin.lifecycle.reinstate")
+      : t("admin.lifecycle.deprecate");
+  if (lifecycleAction.value?.[1] === "visibility")
+    return isInactive(row)
+      ? t("admin.lifecycle.unarchive")
+      : t("admin.lifecycle.archive");
+  return isInactive(row)
+    ? t("admin.lifecycle.enable")
+    : t("admin.lifecycle.disable");
+}
+
+function changeLifecycle(row: unknown) {
+  const config = lifecycleAction.value;
+  const current = lifecycleValue(row);
+  if (!config || (typeof current !== "string" && typeof current !== "boolean"))
+    return;
+  const [action, field, inactive, active] = config;
+  void lifecycle.apply(
+    String((row as Record<string, unknown>).id),
+    action,
+    field,
+    current,
+    isInactive(row) ? active : inactive,
+    field !== "deprecated",
+  );
+}
+
 const effectiveRows = computed(() => {
-  if (props.rows !== undefined) return props.rows;
-  return (admin.catalog[props.section] ?? []) as Row[];
+  const rows = props.rows ?? ((admin.catalog[props.section] ?? []) as Row[]);
+  if (!lifecycleAction.value || lifecycleFilter.value === "all") return rows;
+  return rows.filter(
+    (row) => isInactive(row) === (lifecycleFilter.value === "inactive"),
+  );
 });
 
 const effectiveColumns = computed(() => {
@@ -147,6 +223,7 @@ const hasEdit = computed(() => {
 });
 
 const hasDelete = computed(() => {
+  if (props.section === "keys" || props.section === "quotaKeys") return false;
   if (props.canDelete !== undefined) return props.canDelete;
   return Boolean(effectiveAction.value) && canWriteSection.value;
 });
@@ -197,6 +274,7 @@ const hasRowActions = computed(
     ["products", "plans", "aiModels", "features"].includes(props.section) ||
     hasEdit.value ||
     hasBuiltInLifecycleActions.value ||
+    Boolean(lifecycleAction.value) ||
     Boolean(slots["row-actions"]),
 );
 
@@ -366,16 +444,34 @@ async function confirmRevokeVersion() {
   }
 }
 
+const providerTask = ref<unknown>(null);
+const isProviderTaskConfirmOpen = computed({
+  get: () => providerTask.value !== null,
+  set: (value) => {
+    if (!value) providerTask.value = null;
+  },
+});
+
+function reviewTask(row: unknown) {
+  if ((row as { kind?: string }).kind === "account_provider_erasure") {
+    providerTask.value = row;
+  } else {
+    void resolveTask(row);
+  }
+}
+
 async function resolveTask(
   row: unknown,
   status: "resolved" | "dismissed" = "resolved",
 ) {
   const r = row as Record<string, any>;
   if (!r?.id) return;
-  await admin.executeAction("resolveTask", ["id", "status"], {
+  const ok = await admin.executeAction("resolveTask", ["id", "status"], {
     id: r.id,
     status,
   });
+  if (ok) providerTask.value = null;
+  else toast.add({ title: t(admin.error), color: "error" });
 }
 
 function openCreateModal() {
@@ -528,6 +624,13 @@ async function confirmDelete() {
           </UBadge>
         </div>
         <div class="flex items-center gap-2">
+          <USelect
+            v-if="lifecycleAction"
+            v-model="lifecycleFilter"
+            :items="lifecycleOptions"
+            :aria-label="t('admin.lifecycle.allStates')"
+            size="xs"
+          />
           <slot name="actions" />
           <UButton
             v-if="hasCreate"
@@ -1127,12 +1230,20 @@ async function confirmDelete() {
                     size="xs"
                     icon="i-lucide-check"
                     :loading="admin.busy"
-                    @click="resolveTask(row, 'resolved')"
+                    @click="reviewTask(row)"
                   >
-                    {{ t("admin.lifecycle.resolveTask") }}
+                    {{
+                      (row as any).kind === "account_provider_erasure"
+                        ? t("admin.lifecycle.confirmProviderErasure")
+                        : t("admin.lifecycle.resolveTask")
+                    }}
                   </UButton>
                   <UButton
-                    v-if="section === 'tasks' && (row as any).status === 'open'"
+                    v-if="
+                      section === 'tasks' &&
+                      (row as any).status === 'open' &&
+                      (row as any).kind !== 'account_provider_erasure'
+                    "
                     color="neutral"
                     variant="ghost"
                     size="xs"
@@ -1143,6 +1254,16 @@ async function confirmDelete() {
                   />
                 </template>
 
+                <UButton
+                  v-if="canWriteSection && lifecycleAction"
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  :disabled="admin.busy"
+                  @click="changeLifecycle(row)"
+                >
+                  {{ lifecycleLabel(row) }}
+                </UButton>
                 <UButton
                   v-if="canEditRow(row)"
                   color="neutral"
@@ -1169,6 +1290,15 @@ async function confirmDelete() {
       </table>
     </div>
   </UCard>
+
+  <AppConfirmModal
+    v-model:open="isProviderTaskConfirmOpen"
+    :title="t('admin.lifecycle.confirmProviderErasure')"
+    :description="t('admin.lifecycle.confirmProviderErasureDescription')"
+    :confirm-text="t('admin.lifecycle.resolveTask')"
+    :loading="admin.busy"
+    @confirm="resolveTask(providerTask)"
+  />
 
   <!-- Create / Edit Entity Modal -->
   <AdminEntityModal

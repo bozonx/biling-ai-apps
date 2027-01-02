@@ -230,6 +230,9 @@ test("upsertAccountCredential enforces byok.allowed entitlement", async () => {
   let allowed = false;
 
   const db = {
+    $transaction: async <T>(fn: (tx: unknown) => Promise<T>) => fn(db),
+    $queryRaw: async () => [],
+    billingAccount: { findUnique: async () => ({ status: "active" }) },
     accountProviderCredential: {
       upsert: async ({ create }: { create: Record<string, unknown> }) => ({
         id: "019a85e0-5555-7555-8555-555555555555",

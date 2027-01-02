@@ -5,6 +5,7 @@ import { config } from "./config.js";
 import { resolveRedisConnection, toBullMqConnection } from "./redis.js";
 import { startMaintenanceQueue } from "./maintenance-queue.js";
 import { NestFactory } from "@nestjs/core";
+import { cleanUpTechnicalData } from "./data-retention.js";
 import { Database } from "./database.js";
 import { WalletService } from "./wallet.js";
 import { WebhookOutboxService } from "./webhooks.js";
@@ -20,6 +21,7 @@ import {
 class HoldExpiryWorker implements OnApplicationBootstrap, OnModuleDestroy {
   private close?: () => Promise<void>;
   constructor(
+    @Inject(Database) private readonly db: Database,
     @Inject(WalletService) private readonly wallets: WalletService,
     @Inject(WebhookOutboxService)
     private readonly webhooks: WebhookOutboxService,
@@ -53,6 +55,7 @@ class HoldExpiryWorker implements OnApplicationBootstrap, OnModuleDestroy {
       },
       (error) =>
         logger.error({ errorType: error.name }, "Maintenance job failed"),
+      () => cleanUpTechnicalData(this.db),
     );
   }
   async onModuleDestroy() {

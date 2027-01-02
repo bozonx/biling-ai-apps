@@ -1,3 +1,8 @@
+import { isDeepStrictEqual } from "node:util";
+import {
+  deleteBillingAccount,
+  requireWritableAccount,
+} from "./account-deletion.js";
 import { validateModelPrice } from "./metering.js";
 import { meterNameSchema, modelPriceTierSchema } from "@billing/contracts";
 import {
@@ -59,10 +64,17 @@ import {
 import { json } from "./json.js";
 import {
   buildAuditAfterSummary,
+  buildCatalogAuditSnapshot,
   enrichAuditLogs,
   inferAuditTargetType,
 } from "./admin-audit-helpers.js";
 import { PricingSyncService } from "./pricing-sync.js";
+function toRecord(value: unknown) {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
 const id = z.uuid();
 const productCredentialTestSchema = z
   .object({
@@ -173,6 +185,7 @@ const actionSchema = z.discriminatedUnion("action", [
   }),
   z.object({
     action: z.literal("updateLimitPolicy"),
+    expectedLifecycleValue: z.boolean().optional(),
     id,
     window: limitRule.shape.window.optional(),
     meter: limitRule.shape.meter.optional(),
@@ -192,6 +205,7 @@ const actionSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("updateEntitlementKey"),
     id,
+    deprecated: z.boolean().optional(),
     enumValues: z.array(name).optional(),
     keepOnReadOnly: z.boolean().optional(),
     description: z.string().max(500).optional(),
@@ -349,6 +363,7 @@ const actionSchema = z.discriminatedUnion("action", [
   }),
   z.object({
     action: z.literal("updateOffer"),
+    expectedLifecycleValue: z.boolean().optional(),
     id,
     source: z.enum(["paddle", "polar", "revenuecat", "manual"]).optional(),
     interval: z.enum(["day", "week", "month", "year"]).optional(),
@@ -388,6 +403,7 @@ const actionSchema = z.discriminatedUnion("action", [
   }),
   z.object({
     action: z.literal("updateCreditPackOffer"),
+    expectedLifecycleValue: z.boolean().optional(),
     id,
     externalPriceId: z.string().trim().min(1).max(200).nullable().optional(),
     amountMicros: z
@@ -414,6 +430,7 @@ const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("revokeKey"), id }),
   z.object({
     action: z.literal("updateProduct"),
+    expectedLifecycleValue: z.enum(["active", "disabled"]).optional(),
     id,
     name: name.optional(),
     status: z.enum(["active", "disabled"]).optional(),
@@ -423,6 +440,9 @@ const actionSchema = z.discriminatedUnion("action", [
   }),
   z.object({
     action: z.literal("updatePlan"),
+    expectedLifecycleValue: z
+      .enum(["public", "unlisted", "archived"])
+      .optional(),
     id,
     name: name.optional(),
     kind: z.enum(["base", "addon", "bundle"]).optional(),
@@ -433,6 +453,7 @@ const actionSchema = z.discriminatedUnion("action", [
   }),
   z.object({
     action: z.literal("updateFeature"),
+    expectedLifecycleValue: z.enum(["active", "disabled"]).optional(),
     id,
     pricing: z.enum(["fixed", "metered"]).optional(),
     status: z.enum(["active", "disabled"]).optional(),
@@ -443,6 +464,9 @@ const actionSchema = z.discriminatedUnion("action", [
   }),
   z.object({
     action: z.literal("updateCreditPack"),
+    expectedLifecycleValue: z
+      .enum(["public", "unlisted", "archived"])
+      .optional(),
     id,
     creditsMilli: amount.optional(),
     validityDays: z.number().int().min(1).optional(),
@@ -452,10 +476,12 @@ const actionSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("updateQuotaKey"),
     id,
+    deprecated: z.boolean().optional(),
     overPolicy: quotaOverPolicySchema.optional(),
   }),
   z.object({
     action: z.literal("updateWebhookEndpoint"),
+    expectedLifecycleValue: z.enum(["active", "disabled"]).optional(),
     id,
     url: z.string().url().max(500).optional(),
     events: z.array(productWebhookEventSchema).min(1).optional(),
@@ -463,6 +489,7 @@ const actionSchema = z.discriminatedUnion("action", [
   }),
   z.object({
     action: z.literal("updateAiModel"),
+    expectedLifecycleValue: aiModelStatusSchema.optional(),
     id,
     provider: providerName.optional(),
     model: name.optional(),
@@ -507,7 +534,6 @@ const actionSchema = z.discriminatedUnion("action", [
       "feature",
       "aiModel",
       "productAiModel",
-      "key",
       "price",
       "rate",
       "markup",
@@ -1233,6 +1259,7 @@ export class AdminController {
           },
         },
         wallets: true,
+        partner: { select: { id: true, disabledAt: true } },
         buckets: { take: 50, orderBy: { createdAt: "desc" } },
         operations: { take: 50, orderBy: { createdAt: "desc" } },
         planGrants: {
@@ -1257,6 +1284,18 @@ export class AdminController {
     if (!account) {
       throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND" });
     }
+    if (account.status === "deleted") {
+      const deletion = await this.db.adminAuditLog.findFirst({
+        where: {
+          action: "account.delete",
+          targetType: "BillingAccount",
+          targetId: accountId,
+        },
+        orderBy: { createdAt: "desc" },
+        select: { actorIdentityId: true },
+      });
+      return json({ ...account, deletedBy: deletion?.actorIdentityId ?? null });
+    }
     return json(account);
   }
 
@@ -1272,6 +1311,7 @@ export class AdminController {
     }
     const parsed = z
       .object({
+        expectedStatus: z.enum(["active", "suspended"]).optional(),
         status: z.enum(["active", "suspended"]).optional(),
         reviewFlag: z.boolean().optional(),
         email: z.string().trim().email().max(320).nullable().optional(),
@@ -1292,16 +1332,12 @@ export class AdminController {
     }
     const input = parsed.data;
     const result = await this.db.$transaction(async (tx) => {
-      const existing = await tx.billingAccount.findUnique({
-        where: { id: accountId },
-        include: { owner: true },
-      });
-      if (!existing) {
-        throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND" });
-      }
-      if (existing.status === "deleted") {
-        throw new ConflictException({ code: "ACCOUNT_DELETED" });
-      }
+      const existing = await requireWritableAccount(tx, accountId);
+      if (
+        input.expectedStatus !== undefined &&
+        existing.status !== input.expectedStatus
+      )
+        throw new ConflictException({ code: "LIFECYCLE_STATE_CHANGED" });
       const updated = await tx.billingAccount.update({
         where: { id: accountId },
         data: {
@@ -1348,6 +1384,48 @@ export class AdminController {
     return json(result.updated);
   }
 
+  @Post("accounts/:id/partner/status")
+  async setPartnerStatus(
+    @Headers("authorization") auth: string | undefined,
+    @Param("id") accountId: string,
+    @Body() body: unknown,
+  ) {
+    const actorIdentityId = await this.staff.authorize(auth, "customers:write");
+    const parsed = z.object({ enabled: z.boolean() }).strict().safeParse(body);
+    if (!id.safeParse(accountId).success || !parsed.success) {
+      throw new BadRequestException({ code: "INVALID_REQUEST" });
+    }
+    return json(
+      await this.db.$transaction(async (tx) => {
+        await requireWritableAccount(tx, accountId);
+        const partner = await tx.partner.findUnique({ where: { accountId } });
+        if (!partner) throw new NotFoundException({ code: "NOT_FOUND" });
+        if (parsed.data.enabled === !partner.disabledAt) return partner;
+        const updated = await tx.partner.update({
+          where: { accountId },
+          data: { disabledAt: parsed.data.enabled ? null : new Date() },
+        });
+        await tx.adminAuditLog.create({
+          data: {
+            actorIdentityId,
+            action: "partner.updateStatus",
+            targetType: "partner",
+            targetId: partner.id,
+            before: {
+              accountId,
+              disabledAt: partner.disabledAt?.toISOString() ?? null,
+            },
+            after: {
+              accountId,
+              disabledAt: updated.disabledAt?.toISOString() ?? null,
+            },
+          },
+        });
+        return updated;
+      }),
+    );
+  }
+
   @Post("accounts/:id/delete")
   async deleteAccount(
     @Headers("authorization") auth: string | undefined,
@@ -1357,54 +1435,9 @@ export class AdminController {
     if (!id.safeParse(accountId).success) {
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     }
-    const result = await this.db.$transaction(async (tx) => {
-      const existing = await tx.billingAccount.findUnique({
-        where: { id: accountId },
-      });
-      if (!existing) {
-        throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND" });
-      }
-      if (existing.status === "deleted") {
-        return { updated: existing, deletedNow: false };
-      }
-      const now = new Date();
-      const updated = await tx.billingAccount.update({
-        where: { id: accountId },
-        data: {
-          status: "deleted",
-          email: null,
-          country: null,
-          reviewFlag: false,
-        },
-      });
-      if (existing.ownerIdentityId && existing.kind === "personal") {
-        await tx.identityBinding.updateMany({
-          where: { identityId: existing.ownerIdentityId, deletedAt: null },
-          data: { issuer: null, subject: null, deletedAt: now },
-        });
-        await tx.identity.update({
-          where: { id: existing.ownerIdentityId },
-          data: { displayName: null, deletedAt: now },
-        });
-      }
-      await tx.mailOutbox.deleteMany({ where: { accountId } });
-      await tx.accountProviderCredential.deleteMany({ where: { accountId } });
-      await tx.billingWebhookEvent.updateMany({
-        where: { accountId },
-        data: { payload: Prisma.DbNull, payloadPurgedAt: now },
-      });
-      await tx.adminAuditLog.create({
-        data: {
-          actorIdentityId,
-          action: "account.delete",
-          targetType: "BillingAccount",
-          targetId: accountId,
-          before: { status: existing.status },
-          after: { status: "deleted" },
-        },
-      });
-      return { updated, deletedNow: true };
-    });
+    const result = await this.db.$transaction((tx) =>
+      deleteBillingAccount(tx, accountId, actorIdentityId),
+    );
     if (result.deletedNow) {
       await this.apiKeyInvalidation?.publish({ scope: "account", accountId });
     }
@@ -1452,22 +1485,21 @@ export class AdminController {
       (isDefault ? `default:${accountId}` : `admin:${crypto.randomUUID()}`);
     return json(
       await this.db.$transaction(async (tx) => {
-        const [account, product] = await Promise.all([
-          tx.billingAccount.findUnique({ where: { id: accountId } }),
-          tx.product.findUnique({ where: { id: input.productId } }),
-        ]);
-        if (!account)
-          throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND" });
-        if (account.status === "deleted")
-          throw new ConflictException({ code: "ACCOUNT_DELETED" });
+        await requireWritableAccount(tx, accountId);
+        const product = await tx.product.findUnique({
+          where: { id: input.productId },
+        });
         if (!product)
           throw new NotFoundException({ code: "PRODUCT_NOT_FOUND" });
 
         if (isDefault) {
+          await this.lockPlan(tx, input.planId!);
           const plan = await tx.plan.findUnique({
             where: { id: input.planId! },
           });
           if (!plan) throw new NotFoundException({ code: "PLAN_NOT_FOUND" });
+          if (plan.visibility === "archived")
+            throw new ConflictException({ code: "PLAN_ARCHIVED" });
           if (!plan.productScope.includes(product.code)) {
             throw new BadRequestException({
               code: "PLAN_PRODUCT_SCOPE_MISMATCH",
@@ -1483,7 +1515,13 @@ export class AdminController {
           if (!version.publishedAt || version.revokedAt) {
             throw new ConflictException({ code: "PLAN_VERSION_NOT_ACTIVE" });
           }
-          if (!version.plan.productScope.includes(product.code)) {
+          await this.lockPlan(tx, version.planId);
+          const plan = await tx.plan.findUniqueOrThrow({
+            where: { id: version.planId },
+          });
+          if (plan.visibility === "archived")
+            throw new ConflictException({ code: "PLAN_ARCHIVED" });
+          if (!plan.productScope.includes(product.code)) {
             throw new BadRequestException({
               code: "PLAN_PRODUCT_SCOPE_MISMATCH",
             });
@@ -1604,11 +1642,16 @@ export class AdminController {
     const input = parsed.data;
     return json(
       await this.db.$transaction(async (tx) => {
-        const account = await tx.billingAccount.findUnique({
-          where: { id: accountId },
+        await requireWritableAccount(tx, accountId);
+        const definition = await tx.productEntitlementKey.findUnique({
+          where: {
+            productId_key: { productId: input.productId, key: input.key },
+          },
+          select: { deprecatedAt: true },
         });
-        if (!account)
-          throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND" });
+        if (definition?.deprecatedAt)
+          throw new BadRequestException({ code: "RETIRED_CATALOG_KEY" });
+
         const override = await tx.entitlementOverride.create({
           data: {
             accountId,
@@ -1729,11 +1772,7 @@ export class AdminController {
     const input = parsed.data;
     return json(
       await this.db.$transaction(async (tx) => {
-        const account = await tx.billingAccount.findUnique({
-          where: { id: accountId },
-        });
-        if (!account)
-          throw new NotFoundException({ code: "ACCOUNT_NOT_FOUND" });
+        await requireWritableAccount(tx, accountId);
         const override = await tx.limitOverride.create({
           data: {
             accountId,
@@ -1818,9 +1857,13 @@ export class AdminController {
   }
 
   @Get("audit")
-  async audit(@Headers("authorization") auth?: string) {
+  async audit(
+    @Headers("authorization") auth?: string,
+    @Query("targetId") targetId?: string,
+  ) {
     await this.staff.authorize(auth, "audit:read");
     const rows = await this.db.adminAuditLog.findMany({
+      ...(targetId ? { where: { targetId } } : {}),
       take: 200,
       orderBy: { createdAt: "desc" },
     });
@@ -2309,7 +2352,7 @@ export class AdminController {
       modelPrices,
       markups,
       productAiModels,
-      tasks,
+      tasks: await this.visibleCatalogTasks(auth, tasks),
       limitPolicies,
       entitlementKeys,
       quotaKeys,
@@ -2319,6 +2362,17 @@ export class AdminController {
       productProviderCredentials,
     });
   }
+  private async visibleCatalogTasks<
+    T extends { kind: string; details: unknown },
+  >(auth: string | undefined, tasks: T[]) {
+    if (!tasks.some((task) => task.kind === "account_provider_erasure"))
+      return tasks;
+    const { permissions } = await this.staff.resolveStaff(auth);
+    return permissions.includes("customers:write")
+      ? tasks
+      : tasks.filter((task) => task.kind !== "account_provider_erasure");
+  }
+
   @Post("products/reorder")
   async reorderProducts(
     @Headers("authorization") auth: string | undefined,
@@ -2403,16 +2457,20 @@ export class AdminController {
     @Headers("authorization") auth: string | undefined,
     @Body() body: unknown,
   ) {
-    const actorIdentityId = await this.staff.authorize(auth, true);
     const parsed = actionSchema.safeParse(body);
     if (!parsed.success)
       throw new BadRequestException({ code: "INVALID_REQUEST" });
     const input = parsed.data;
+    const actorIdentityId = await this.staff.authorize(
+      auth,
+      input.action === "resolveTask" ? "customers:write" : true,
+    );
     let invalidation: ApiKeyInvalidationPayload | undefined;
-    const response = await this.db.$transaction(async (tx) => {
+    const operation = this.db.$transaction(async (tx) => {
       const now = new Date();
       let result: { id: string };
       let secret: string | undefined;
+      let before: Prisma.InputJsonObject | undefined;
       switch (input.action) {
         case "aiModel":
           result = await tx.aiModel.create({
@@ -2517,9 +2575,21 @@ export class AdminController {
             },
           });
           break;
-        case "updateLimitPolicy":
+        case "updateLimitPolicy": {
+          if (input.isActive !== undefined) {
+            const previous = await tx.limitPolicy.findUnique({
+              where: { id: input.id },
+              select: { id: true, isActive: true },
+            });
+            if (previous) before = buildCatalogAuditSnapshot(previous);
+          }
           result = await tx.limitPolicy.update({
-            where: { id: input.id },
+            where: {
+              id: input.id,
+              ...(input.expectedLifecycleValue === undefined
+                ? {}
+                : { isActive: input.expectedLifecycleValue }),
+            },
             data: {
               ...(input.window ? { window: input.window } : {}),
               ...(input.meter ? { meter: input.meter } : {}),
@@ -2530,6 +2600,7 @@ export class AdminController {
             },
           });
           break;
+        }
         case "entitlementKey": {
           const validMerge =
             input.type === "bool"
@@ -2564,6 +2635,13 @@ export class AdminController {
           break;
         }
         case "updateEntitlementKey": {
+          if (input.deprecated !== undefined) {
+            const previous = await tx.productEntitlementKey.findUnique({
+              where: { id: input.id },
+              select: { id: true, deprecatedAt: true },
+            });
+            if (previous) before = buildCatalogAuditSnapshot(previous);
+          }
           const existing = await tx.productEntitlementKey.findUnique({
             where: { id: input.id },
           });
@@ -2585,6 +2663,9 @@ export class AdminController {
           result = await tx.productEntitlementKey.update({
             where: { id: input.id },
             data: {
+              ...(input.deprecated !== undefined
+                ? { deprecatedAt: input.deprecated ? now : null }
+                : {}),
               ...(enumValues !== undefined ? { enumValues } : {}),
               ...(input.keepOnReadOnly !== undefined
                 ? { keepOnReadOnly: input.keepOnReadOnly }
@@ -2596,15 +2677,36 @@ export class AdminController {
           });
           break;
         }
-        case "resolveTask":
+        case "resolveTask": {
+          const task = await tx.adminTask.findUniqueOrThrow({
+            where: { id: input.id },
+          });
+          const erasure = task.kind === "account_provider_erasure";
+          if (erasure) {
+            if (input.status === "dismissed" || task.status !== "open") {
+              throw new ConflictException({ code: "INVALID_REQUEST" });
+            }
+            if (task.accountId) {
+              await tx.subscription.updateMany({
+                where: {
+                  accountId: task.accountId,
+                  source: { not: "manual" },
+                  status: { not: "expired" },
+                },
+                data: { status: "expired", endedAt: now },
+              });
+            }
+          }
           result = await tx.adminTask.update({
             where: { id: input.id },
             data: {
               status: input.status ?? "resolved",
               resolvedAt: now,
+              ...(erasure ? { details: {} } : {}),
             },
           });
           break;
+        }
         case "endVersion":
           result = await tx.planVersion.update({
             where: { id: input.id },
@@ -2630,14 +2732,19 @@ export class AdminController {
             });
             if (draft && !draft.publishedAt) {
               await this.lockPlan(tx, draft.planId);
-              await this.validatePlanVersionPayload(tx, draft.planId, {
-                creditGrants: draft.creditGrants,
-                trialCreditGrants: draft.trialCreditGrants,
-                quotas: draft.quotas,
-                limits: draft.limits,
-                entitlements: draft.entitlements,
-                requiresBasePlanId: draft.requiresBasePlanId,
-              });
+              await this.validatePlanVersionPayload(
+                tx,
+                draft.planId,
+                {
+                  creditGrants: draft.creditGrants,
+                  trialCreditGrants: draft.trialCreditGrants,
+                  quotas: draft.quotas,
+                  limits: draft.limits,
+                  entitlements: draft.entitlements,
+                  requiresBasePlanId: draft.requiresBasePlanId,
+                },
+                draft,
+              );
             }
           }
           if (input.target === "modelPrice") {
@@ -2779,7 +2886,9 @@ export class AdminController {
           }
           if (input.defaultModelId) {
             if (input.pricing !== "metered") {
-              throw new BadRequestException({ code: "INVALID_DEFAULT_MODEL" });
+              throw new BadRequestException({
+                code: "INVALID_DEFAULT_MODEL",
+              });
             }
             const linked = await tx.productAiModel.findUnique({
               where: {
@@ -2795,7 +2904,9 @@ export class AdminController {
               !linked.isActive ||
               linked.aiModel.status === "disabled"
             ) {
-              throw new BadRequestException({ code: "INVALID_DEFAULT_MODEL" });
+              throw new BadRequestException({
+                code: "INVALID_DEFAULT_MODEL",
+              });
             }
           }
           result = await tx.productFeature.create({
@@ -2914,6 +3025,7 @@ export class AdminController {
           });
           break;
         case "version": {
+          await this.lockPlan(tx, input.planId);
           const { action: _, rules, ...data } = input;
           void _;
           await this.validatePlanVersionPayload(tx, input.planId, data);
@@ -2936,18 +3048,23 @@ export class AdminController {
           if (existing.publishedAt) {
             throw new ConflictException({ code: "VERSION_NOT_DRAFT" });
           }
-          await this.validatePlanVersionPayload(tx, existing.planId, {
-            creditGrants: input.creditGrants ?? existing.creditGrants,
-            trialCreditGrants:
-              input.trialCreditGrants ?? existing.trialCreditGrants,
-            quotas: input.quotas ?? existing.quotas,
-            limits: input.limits ?? existing.limits,
-            entitlements: input.entitlements ?? existing.entitlements,
-            requiresBasePlanId:
-              input.requiresBasePlanId !== undefined
-                ? input.requiresBasePlanId
-                : existing.requiresBasePlanId,
-          });
+          await this.validatePlanVersionPayload(
+            tx,
+            existing.planId,
+            {
+              creditGrants: input.creditGrants ?? existing.creditGrants,
+              trialCreditGrants:
+                input.trialCreditGrants ?? existing.trialCreditGrants,
+              quotas: input.quotas ?? existing.quotas,
+              limits: input.limits ?? existing.limits,
+              entitlements: input.entitlements ?? existing.entitlements,
+              requiresBasePlanId:
+                input.requiresBasePlanId !== undefined
+                  ? input.requiresBasePlanId
+                  : existing.requiresBasePlanId,
+            },
+            existing,
+          );
           result = await tx.planVersion.update({
             where: { id: input.id },
             data: {
@@ -2994,9 +3111,21 @@ export class AdminController {
             },
           });
           break;
-        case "updateOffer":
+        case "updateOffer": {
+          if (input.isActive !== undefined) {
+            const previous = await tx.offer.findUnique({
+              where: { id: input.id },
+              select: { id: true, isActive: true },
+            });
+            if (previous) before = buildCatalogAuditSnapshot(previous);
+          }
           result = await tx.offer.update({
-            where: { id: input.id },
+            where: {
+              id: input.id,
+              ...(input.expectedLifecycleValue === undefined
+                ? {}
+                : { isActive: input.expectedLifecycleValue }),
+            },
             data: {
               ...(input.source !== undefined ? { source: input.source } : {}),
               ...(input.interval !== undefined
@@ -3024,6 +3153,7 @@ export class AdminController {
             },
           });
           break;
+        }
         case "creditPackOffer":
           result = await tx.creditPackOffer.create({
             data: {
@@ -3037,9 +3167,21 @@ export class AdminController {
             },
           });
           break;
-        case "updateCreditPackOffer":
+        case "updateCreditPackOffer": {
+          if (input.isActive !== undefined) {
+            const previous = await tx.creditPackOffer.findUnique({
+              where: { id: input.id },
+              select: { id: true, isActive: true },
+            });
+            if (previous) before = buildCatalogAuditSnapshot(previous);
+          }
           result = await tx.creditPackOffer.update({
-            where: { id: input.id },
+            where: {
+              id: input.id,
+              ...(input.expectedLifecycleValue === undefined
+                ? {}
+                : { isActive: input.expectedLifecycleValue }),
+            },
             data: {
               ...(input.externalPriceId !== undefined
                 ? { externalPriceId: input.externalPriceId }
@@ -3057,6 +3199,7 @@ export class AdminController {
             },
           });
           break;
+        }
         case "key": {
           secret = formatPrefixedApiKey(
             "product",
@@ -3087,9 +3230,28 @@ export class AdminController {
           };
           break;
         }
-        case "updateProduct":
+        case "updateProduct": {
+          if (input.status !== undefined) {
+            const previous = await tx.product.findUnique({
+              where: { id: input.id },
+              select: { id: true, status: true },
+            });
+            if (previous) before = buildCatalogAuditSnapshot(previous);
+          }
+          const defaultPlanId = input.settings?.defaultPlanId;
+          if (typeof defaultPlanId === "string") {
+            if (!id.safeParse(defaultPlanId).success)
+              throw new BadRequestException({ code: "INVALID_REQUEST" });
+            await this.lockPlan(tx, defaultPlanId);
+            const plan = await tx.plan.findUnique({
+              where: { id: defaultPlanId },
+            });
+            if (!plan) throw new NotFoundException({ code: "PLAN_NOT_FOUND" });
+            if (plan.visibility === "archived")
+              throw new ConflictException({ code: "PLAN_ARCHIVED" });
+          }
           result = await tx.product.update({
-            where: { id: input.id },
+            where: { id: input.id, status: input.expectedLifecycleValue },
             data: {
               ...(input.name ? { name: input.name } : {}),
               ...(input.status ? { status: input.status } : {}),
@@ -3111,7 +3273,15 @@ export class AdminController {
             };
           }
           break;
+        }
         case "updatePlan": {
+          if (input.visibility !== undefined) {
+            const previous = await tx.plan.findUnique({
+              where: { id: input.id },
+              select: { id: true, visibility: true },
+            });
+            if (previous) before = buildCatalogAuditSnapshot(previous);
+          }
           await this.lockPlan(tx, input.id);
           const current = await tx.plan.findUnique({
             where: { id: input.id },
@@ -3127,6 +3297,9 @@ export class AdminController {
           });
           if (!current) {
             throw new NotFoundException({ code: "PLAN_NOT_FOUND" });
+          }
+          if (input.visibility === "archived") {
+            await this.requirePlanIsNotDefault(tx, input.id);
           }
           const hasPublishedVersions = current.versions.length > 0;
           const kindChanged =
@@ -3146,7 +3319,7 @@ export class AdminController {
             });
           }
           result = await tx.plan.update({
-            where: { id: input.id },
+            where: { id: input.id, visibility: input.expectedLifecycleValue },
             data: {
               ...(input.name ? { name: input.name } : {}),
               ...(kindChanged ? { kind: input.kind } : {}),
@@ -3167,20 +3340,39 @@ export class AdminController {
           break;
         }
         case "updateFeature": {
+          if (input.status !== undefined) {
+            const previous = await tx.productFeature.findUnique({
+              where: { id: input.id },
+              select: { id: true, status: true },
+            });
+            if (previous) before = buildCatalogAuditSnapshot(previous);
+          }
           const current = await tx.productFeature.findUnique({
             where: { id: input.id },
-            select: { productId: true, pricing: true, defaultModelId: true },
+            select: {
+              productId: true,
+              pricing: true,
+              defaultModelId: true,
+              requires: true,
+            },
           });
           if (!current) {
             throw new NotFoundException({ code: "FEATURE_NOT_FOUND" });
           }
           if (input.requires && Object.keys(input.requires).length > 0) {
-            await this.validateRequires(tx, current.productId, input.requires);
+            await this.validateRequires(
+              tx,
+              current.productId,
+              input.requires,
+              current.requires,
+            );
           }
           const nextPricing = input.pricing ?? current.pricing;
           if (input.defaultModelId) {
             if (nextPricing !== "metered") {
-              throw new BadRequestException({ code: "INVALID_DEFAULT_MODEL" });
+              throw new BadRequestException({
+                code: "INVALID_DEFAULT_MODEL",
+              });
             }
             const linked = await tx.productAiModel.findUnique({
               where: {
@@ -3196,7 +3388,9 @@ export class AdminController {
               !linked.isActive ||
               linked.aiModel.status === "disabled"
             ) {
-              throw new BadRequestException({ code: "INVALID_DEFAULT_MODEL" });
+              throw new BadRequestException({
+                code: "INVALID_DEFAULT_MODEL",
+              });
             }
           }
           const nextDefaultModelId =
@@ -3206,7 +3400,7 @@ export class AdminController {
                 ? input.defaultModelId
                 : undefined;
           result = await tx.productFeature.update({
-            where: { id: input.id },
+            where: { id: input.id, status: input.expectedLifecycleValue },
             data: {
               ...(input.pricing ? { pricing: input.pricing } : {}),
               ...(input.status ? { status: input.status } : {}),
@@ -3226,9 +3420,16 @@ export class AdminController {
           });
           break;
         }
-        case "updateCreditPack":
+        case "updateCreditPack": {
+          if (input.visibility !== undefined) {
+            const previous = await tx.creditPack.findUnique({
+              where: { id: input.id },
+              select: { id: true, visibility: true },
+            });
+            if (previous) before = buildCatalogAuditSnapshot(previous);
+          }
           result = await tx.creditPack.update({
-            where: { id: input.id },
+            where: { id: input.id, visibility: input.expectedLifecycleValue },
             data: {
               ...(input.creditsMilli !== undefined
                 ? { creditsMilli: BigInt(input.creditsMilli) }
@@ -3245,17 +3446,36 @@ export class AdminController {
             },
           });
           break;
-        case "updateQuotaKey":
+        }
+        case "updateQuotaKey": {
+          if (input.deprecated !== undefined) {
+            const previous = await tx.productQuotaKey.findUnique({
+              where: { id: input.id },
+              select: { id: true, deprecatedAt: true },
+            });
+            if (previous) before = buildCatalogAuditSnapshot(previous);
+          }
           result = await tx.productQuotaKey.update({
             where: { id: input.id },
             data: {
+              ...(input.deprecated !== undefined
+                ? { deprecatedAt: input.deprecated ? now : null }
+                : {}),
               ...(input.overPolicy !== undefined
                 ? { overPolicy: input.overPolicy as Prisma.InputJsonValue }
                 : {}),
             },
           });
           break;
+        }
         case "updateWebhookEndpoint": {
+          if (input.status !== undefined) {
+            const previous = await tx.productWebhookEndpoint.findUnique({
+              where: { id: input.id },
+              select: { id: true, status: true },
+            });
+            if (previous) before = buildCatalogAuditSnapshot(previous);
+          }
           if (input.url !== undefined) {
             try {
               validateWebhookUrl(input.url);
@@ -3269,7 +3489,7 @@ export class AdminController {
           const events =
             input.events !== undefined ? [...new Set(input.events)] : undefined;
           result = await tx.productWebhookEndpoint.update({
-            where: { id: input.id },
+            where: { id: input.id, status: input.expectedLifecycleValue },
             data: {
               ...(input.url !== undefined ? { url: input.url } : {}),
               ...(events !== undefined ? { events } : {}),
@@ -3279,6 +3499,13 @@ export class AdminController {
           break;
         }
         case "updateAiModel": {
+          if (input.status !== undefined) {
+            const previous = await tx.aiModel.findUnique({
+              where: { id: input.id },
+              select: { id: true, status: true },
+            });
+            if (previous) before = buildCatalogAuditSnapshot(previous);
+          }
           const current = await tx.aiModel.findUnique({
             where: { id: input.id },
             include: {
@@ -3311,10 +3538,13 @@ export class AdminController {
           ) {
             throw new ConflictException({ code: "MODEL_IN_USE" });
           }
+          if (input.status === "disabled" && current._count.features > 0) {
+            throw new ConflictException({ code: "MODEL_IS_DEFAULT" });
+          }
           if (input.status === "active")
             await this.validateActiveModelPrice(tx, input.id, now);
           result = await tx.aiModel.update({
-            where: { id: input.id },
+            where: { id: input.id, status: input.expectedLifecycleValue },
             data: {
               ...(input.provider ? { provider: input.provider } : {}),
               ...(input.model ? { model: input.model } : {}),
@@ -3333,19 +3563,27 @@ export class AdminController {
               ),
             },
           });
-          if (input.status === "disabled") {
-            await tx.productFeature.updateMany({
-              where: { defaultModelId: input.id },
-              data: { defaultModelId: null },
-            });
-          }
           break;
         }
         case "updateProductAiModel": {
           if (input.isActive === true)
             await this.validateActiveModelPrice(tx, input.modelId, now);
           if (input.requires && Object.keys(input.requires).length > 0) {
-            await this.validateRequires(tx, input.productId, input.requires);
+            const existing = await tx.productAiModel.findUnique({
+              where: {
+                productId_modelId: {
+                  productId: input.productId,
+                  modelId: input.modelId,
+                },
+              },
+              select: { requires: true },
+            });
+            await this.validateRequires(
+              tx,
+              input.productId,
+              input.requires,
+              existing?.requires,
+            );
           }
           await tx.productAiModel.update({
             where: {
@@ -3489,6 +3727,7 @@ export class AdminController {
               },
             });
             result = { id: `${input.productId}_${input.modelId}` };
+            before = { productId: input.productId, modelId: input.modelId };
           } else {
             if (!input.id) {
               throw new BadRequestException({ code: "INVALID_REQUEST" });
@@ -3496,16 +3735,69 @@ export class AdminController {
             const targetId = input.id;
             switch (input.target) {
               case "product":
+                if (
+                  await tx.usageEvent.findFirst({
+                    where: { productId: targetId },
+                    select: { id: true },
+                  })
+                )
+                  throw new ConflictException({
+                    code: "CATALOG_ENTITY_IN_USE",
+                  });
                 result = await tx.product.delete({ where: { id: targetId } });
                 break;
               case "plan":
+                await this.lockPlan(tx, targetId);
+                await this.requirePlanIsNotDefault(tx, targetId);
+                if (
+                  await tx.planVersion.findFirst({
+                    where: { planId: targetId, publishedAt: { not: null } },
+                    select: { id: true },
+                  })
+                )
+                  throw new ConflictException({
+                    code: "PUBLISHED_IMMUTABLE",
+                  });
                 result = await tx.plan.delete({ where: { id: targetId } });
                 break;
-              case "feature":
+              case "feature": {
+                const feature = await tx.productFeature.findUniqueOrThrow({
+                  where: { id: targetId },
+                  select: {
+                    key: true,
+                    productId: true,
+                    product: { select: { code: true } },
+                  },
+                });
+                const usage = await tx.usageEvent.findFirst({
+                  where: { featureId: targetId },
+                  select: { id: true },
+                });
+                const plan = await tx.planVersion.findFirst({
+                  where: {
+                    limits: {
+                      path: [feature.product.code],
+                      array_contains: [{ feature: feature.key }],
+                    },
+                  },
+                  select: { id: true },
+                });
+                const override = await tx.limitOverride.findFirst({
+                  where: {
+                    productId: feature.productId,
+                    rule: { path: ["feature"], equals: feature.key },
+                  },
+                  select: { id: true },
+                });
+                if (usage || plan || override)
+                  throw new ConflictException({
+                    code: "CATALOG_ENTITY_IN_USE",
+                  });
                 result = await tx.productFeature.delete({
                   where: { id: targetId },
                 });
                 break;
+              }
               case "aiModel": {
                 const existingModel = await tx.aiModel.findUnique({
                   where: { id: targetId },
@@ -3521,7 +3813,9 @@ export class AdminController {
                   holdCount,
                   usageEventCount,
                 ] = await Promise.all([
-                  tx.modelPriceVersion.count({ where: { modelId: targetId } }),
+                  tx.modelPriceVersion.count({
+                    where: { modelId: targetId },
+                  }),
                   tx.productAiModel.count({ where: { modelId: targetId } }),
                   tx.productFeature.count({
                     where: { defaultModelId: targetId },
@@ -3543,52 +3837,76 @@ export class AdminController {
                 });
                 break;
               }
-              case "key": {
-                const existingKey = await tx.productApiKey.findUnique({
+              case "price": {
+                const existing = await tx.featurePrice.findUnique({
                   where: { id: targetId },
+                  select: { publishedAt: true },
                 });
-                if (!existingKey)
-                  throw new NotFoundException({ code: "KEY_NOT_FOUND" });
-                if (existingKey.status === "active" && !existingKey.revokedAt) {
-                  throw new ConflictException({ code: "KEY_NOT_REVOKED" });
-                }
-                result = await tx.productApiKey.delete({
-                  where: { id: targetId },
-                });
-                break;
-              }
-              case "price":
+                if (existing?.publishedAt)
+                  throw new ConflictException({
+                    code: "PUBLISHED_IMMUTABLE",
+                  });
                 result = await tx.featurePrice.delete({
                   where: { id: targetId },
                 });
                 break;
-              case "rate":
+              }
+              case "rate": {
+                const existing = await tx.creditRateVersion.findUnique({
+                  where: { id: targetId },
+                  select: { publishedAt: true },
+                });
+                if (existing?.publishedAt)
+                  throw new ConflictException({
+                    code: "PUBLISHED_IMMUTABLE",
+                  });
                 result = await tx.creditRateVersion.delete({
                   where: { id: targetId },
                 });
                 break;
+              }
               case "markup": {
                 const existing = await tx.markupPolicyVersion.findUnique({
                   where: { id: targetId },
                 });
                 if (existing?.publishedAt) {
-                  throw new ConflictException({ code: "PUBLISHED_IMMUTABLE" });
+                  throw new ConflictException({
+                    code: "PUBLISHED_IMMUTABLE",
+                  });
                 }
                 result = await tx.markupPolicyVersion.delete({
                   where: { id: targetId },
                 });
                 break;
               }
-              case "modelPrice":
+              case "modelPrice": {
+                const existing = await tx.modelPriceVersion.findUnique({
+                  where: { id: targetId },
+                  select: { publishedAt: true },
+                });
+                if (existing?.publishedAt)
+                  throw new ConflictException({
+                    code: "PUBLISHED_IMMUTABLE",
+                  });
                 result = await tx.modelPriceVersion.delete({
                   where: { id: targetId },
                 });
                 break;
-              case "version":
+              }
+              case "version": {
+                const existing = await tx.planVersion.findUnique({
+                  where: { id: targetId },
+                  select: { publishedAt: true },
+                });
+                if (existing?.publishedAt)
+                  throw new ConflictException({
+                    code: "PUBLISHED_IMMUTABLE",
+                  });
                 result = await tx.planVersion.delete({
                   where: { id: targetId },
                 });
                 break;
+              }
               case "offer":
                 result = await tx.offer.delete({
                   where: { id: targetId },
@@ -3702,6 +4020,7 @@ export class AdminController {
                 throw new BadRequestException({ code: "INVALID_TARGET" });
             }
           }
+          before ??= buildCatalogAuditSnapshot(result);
           break;
         }
       }
@@ -3717,6 +4036,7 @@ export class AdminController {
               : undefined,
           ),
           targetId: result.id,
+          before,
           after: buildAuditAfterSummary(
             input as unknown as Record<string, unknown>,
             result.id,
@@ -3724,6 +4044,25 @@ export class AdminController {
         },
       });
       return { id: result.id, ...(secret ? { secret } : {}) };
+    });
+    const response = await operation.catch((error: unknown) => {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2025" &&
+        "expectedLifecycleValue" in input &&
+        input.expectedLifecycleValue !== undefined
+      )
+        throw new ConflictException({ code: "LIFECYCLE_STATE_CHANGED" });
+      if (
+        input.action === "delete" &&
+        error instanceof Prisma.PrismaClientKnownRequestError
+      ) {
+        if (error.code === "P2003" || error.code === "P2004")
+          throw new ConflictException({ code: "CATALOG_ENTITY_IN_USE" });
+        if (error.code === "P2025")
+          throw new NotFoundException({ code: "NOT_FOUND" });
+      }
+      throw error;
     });
     if (invalidation) {
       await this.apiKeyInvalidation?.publish(invalidation);
@@ -3735,6 +4074,7 @@ export class AdminController {
     tx: Prisma.TransactionClient,
     productId: string,
     requires: Record<string, unknown>,
+    previous?: unknown,
   ) {
     const keys = await tx.productEntitlementKey.findMany({
       where: { productId },
@@ -3745,6 +4085,8 @@ export class AdminController {
       if (!def) {
         throw new BadRequestException({ code: "INVALID_REQUIRES_KEY" });
       }
+      if (def.deprecatedAt && !isDeepStrictEqual(v, toRecord(previous)?.[k]))
+        throw new BadRequestException({ code: "RETIRED_CATALOG_KEY" });
       if (def.type === "bool" && typeof v !== "boolean") {
         throw new BadRequestException({ code: "INVALID_REQUIRES_VALUE" });
       }
@@ -3780,6 +4122,17 @@ export class AdminController {
     if (price) validateModelPrice(price.aiModel, price.items);
   }
 
+  private async requirePlanIsNotDefault(
+    tx: Prisma.TransactionClient,
+    planId: string,
+  ) {
+    const product = await tx.product.findFirst({
+      where: { settings: { path: ["defaultPlanId"], equals: planId } },
+      select: { id: true },
+    });
+    if (product) throw new ConflictException({ code: "PLAN_IS_DEFAULT" });
+  }
+
   private async lockPlan(tx: Prisma.TransactionClient, planId: string) {
     await tx.$queryRaw`SELECT "id" FROM "Plan" WHERE "id" = ${planId}::uuid FOR UPDATE`;
   }
@@ -3795,6 +4148,7 @@ export class AdminController {
       entitlements?: unknown;
       requiresBasePlanId?: string | null;
     },
+    previous?: { entitlements: unknown; quotas: unknown },
   ) {
     const plan = await tx.plan.findUnique({
       where: { id: planId },
@@ -3861,6 +4215,39 @@ export class AdminController {
             throw new BadRequestException({ code: "DUPLICATE_LIMIT_RULE" });
           }
           seen.add(ruleKey);
+        }
+      }
+    }
+
+    for (const [keyType, next, prior] of [
+      ["entitlement", payload.entitlements, previous?.entitlements],
+      ["quota", payload.quotas, previous?.quotas],
+    ] as const) {
+      const scoped = toRecord(next);
+      if (!scoped || Object.keys(scoped).length === 0) continue;
+      const previousScoped = toRecord(prior);
+      const where = {
+        deprecatedAt: { not: null },
+        product: { code: { in: Object.keys(scoped) } },
+      };
+      const select = {
+        key: true,
+        product: { select: { code: true } },
+      } as const;
+      const retired =
+        keyType === "entitlement"
+          ? await tx.productEntitlementKey.findMany({ where, select })
+          : await tx.productQuotaKey.findMany({ where, select });
+      for (const { key, product } of retired) {
+        const value = toRecord(scoped[product.code])?.[key];
+        if (
+          value !== undefined &&
+          !isDeepStrictEqual(
+            value,
+            toRecord(previousScoped?.[product.code])?.[key],
+          )
+        ) {
+          throw new BadRequestException({ code: "RETIRED_CATALOG_KEY" });
         }
       }
     }

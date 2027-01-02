@@ -1,3 +1,4 @@
+import { requireWritableAccount } from "./account-deletion.js";
 import { lookup as dnsLookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import {
@@ -726,29 +727,32 @@ export class ProviderCredentialsService implements OnModuleDestroy {
     const keyHint = makeKeyHint(trimmedKey);
     const status = input.status ?? "active";
 
-    const saved = await this.db.accountProviderCredential.upsert({
-      where: {
-        accountId_productId_provider: { accountId, productId, provider },
-      },
-      create: {
-        accountId,
-        productId,
-        provider,
-        secretEncrypted: ciphertext,
-        keyVersion,
-        keyHint,
-        config: (config ?? undefined) as Prisma.InputJsonValue | undefined,
-        status,
-      },
-      update: {
-        secretEncrypted: ciphertext,
-        keyVersion,
-        keyHint,
-        ...(config !== undefined
-          ? { config: (config ?? Prisma.DbNull) as Prisma.InputJsonValue }
-          : {}),
-        status,
-      },
+    const saved = await this.db.$transaction(async (tx) => {
+      await requireWritableAccount(tx, accountId);
+      return tx.accountProviderCredential.upsert({
+        where: {
+          accountId_productId_provider: { accountId, productId, provider },
+        },
+        create: {
+          accountId,
+          productId,
+          provider,
+          secretEncrypted: ciphertext,
+          keyVersion,
+          keyHint,
+          config: (config ?? undefined) as Prisma.InputJsonValue | undefined,
+          status,
+        },
+        update: {
+          secretEncrypted: ciphertext,
+          keyVersion,
+          keyHint,
+          ...(config !== undefined
+            ? { config: (config ?? Prisma.DbNull) as Prisma.InputJsonValue }
+            : {}),
+          status,
+        },
+      });
     });
     await this.publishInvalidation({
       scope: "account",

@@ -419,6 +419,8 @@ model ProductEntitlementKey {
   createdAt      DateTime         @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime         @updatedAt @db.Timestamptz(3)
 
+  deprecatedAt DateTime? @db.Timestamptz(3)
+
   product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
 
   @@unique([productId, key])
@@ -464,6 +466,8 @@ model BillingAccount {
   createdAt       DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime      @updatedAt @db.Timestamptz(3)
 
+  deletedAt DateTime? @db.Timestamptz(3)
+
   owner         Identity? @relation("AccountOwner", fields: [ownerIdentityId], references: [id], onDelete: Restrict)
   personalOwner Identity? @relation("PersonalAccount", fields: [personalOwnerId], references: [id], onDelete: Restrict)
   product       Product?  @relation(fields: [productId], references: [id], onDelete: Restrict)
@@ -479,7 +483,7 @@ model BillingAccount {
   payments             Payment[]
   planGrants           PlanGrant[]
   partner              Partner?
-  referredBy           Referral[]            @relation("ReferredAccount")
+  referredBy           Referral[]                  @relation("ReferredAccount")
   referralRewards      ReferralReward[]
   promotionRedemptions PromotionRedemption[]
   entitlementOverrides EntitlementOverride[]
@@ -499,7 +503,7 @@ model AccountCustomer {
   id                 String        @id @default(uuid(7)) @db.Uuid
   accountId          String        @db.Uuid
   source             PaymentSource
-  externalCustomerId String
+  externalCustomerId String?
   createdAt          DateTime      @default(now()) @db.Timestamptz(3)
 
   account BillingAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
@@ -1254,6 +1258,8 @@ model Partner {
   tier      PartnerTier @default(user)
   createdAt DateTime    @default(now()) @db.Timestamptz(3)
 
+  disabledAt DateTime? @db.Timestamptz(3)
+
   account BillingAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
   codes   ReferralCode[]
 }
@@ -1407,6 +1413,8 @@ model ProductQuotaKey {
   overPolicy Json
   createdAt  DateTime @default(now()) @db.Timestamptz(3)
   updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+
+  deprecatedAt DateTime? @db.Timestamptz(3)
 
   product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
 
@@ -1724,7 +1732,7 @@ model CheckoutSession {
   creditPackOfferId String?               @db.Uuid
   promotionId       String?               @db.Uuid
   referralId        String?               @db.Uuid
-  returnUrl         String
+  returnUrl         String?
   status            CheckoutSessionStatus @default(pending)
   expiresAt         DateTime              @db.Timestamptz(3)
   createdAt         DateTime              @default(now()) @db.Timestamptz(3)

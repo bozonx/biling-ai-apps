@@ -2,6 +2,7 @@ import {
   pricingDimensionsSchema,
   type PricingDimensions,
 } from "@billing/contracts";
+import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
 import { priceUsage, sumUsageItems, type MeteredUsage } from "./metering.js";
 import {
@@ -267,7 +268,7 @@ export class WalletService {
       typeof settings?.defaultPlanId === "string"
         ? settings.defaultPlanId
         : null;
-    if (!defaultPlanId) return;
+    if (!defaultPlanId || !z.uuid().safeParse(defaultPlanId).success) return;
     const idempotencyKey = `default:${accountId}`;
     const existing = await tx.planGrant.findUnique({
       where: {
@@ -277,6 +278,11 @@ export class WalletService {
     });
     if (existing) return;
     await tx.$queryRaw`SELECT "id" FROM "BillingAccount" WHERE "id" = ${accountId}::uuid FOR UPDATE`;
+    const account = await tx.billingAccount.findUnique({
+      where: { id: accountId },
+      select: { status: true },
+    });
+    if (!account || account.status === "deleted") return;
     const lockedExisting = await tx.planGrant.findUnique({
       where: {
         productId_idempotencyKey: { productId, idempotencyKey },
@@ -284,11 +290,17 @@ export class WalletService {
       select: { id: true },
     });
     if (lockedExisting) return;
+    await tx.$queryRaw`SELECT "id" FROM "Plan" WHERE "id" = ${defaultPlanId}::uuid FOR SHARE`;
     const plan = await tx.plan.findUnique({
       where: { id: defaultPlanId },
-      select: { id: true, productScope: true },
+      select: { id: true, productScope: true, visibility: true },
     });
-    if (!plan || !plan.productScope.includes(product.code)) return;
+    if (
+      !plan ||
+      plan.visibility === "archived" ||
+      !plan.productScope.includes(product.code)
+    )
+      return;
     await tx.planGrant.create({
       data: {
         accountId,

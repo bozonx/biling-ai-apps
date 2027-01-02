@@ -100,7 +100,7 @@ export class IdentityResolverService {
         : null
       : new Date();
     await this.db.billingAccount.update({
-      where: { id: account.id },
+      where: { id: account.id, status: { not: "deleted" } },
       data: {
         ...(emailChanged ? { email: nextEmail } : {}),
         emailVerifiedAt: nextEmailVerifiedAt,
@@ -133,6 +133,9 @@ export class IdentityResolverService {
       existing.identity.personalAccount
     ) {
       const account = existing.identity.personalAccount;
+      if (account.status === "deleted") {
+        throw new ForbiddenException({ code: "ACCOUNT_DELETED" });
+      }
       let email = input.email;
       let emailVerified = input.emailVerified;
       let displayName = input.displayName;
@@ -148,7 +151,7 @@ export class IdentityResolverService {
 
       if (existing.identity.displayName === null && displayName) {
         await this.db.identity.update({
-          where: { id: existing.identityId },
+          where: { id: existing.identityId, deletedAt: null },
           data: { displayName },
         });
       }

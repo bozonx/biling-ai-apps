@@ -70,6 +70,7 @@ export function inferAuditTargetType(
   if (action === "delete" && actionTarget) return actionTarget;
   if (action === "publish" && actionTarget)
     return PUBLISH_TARGET_TYPE[actionTarget] ?? actionTarget;
+  if (targetType === "BillingAccount") return "account";
   if (targetType && targetType !== "catalog") return targetType;
   return ACTION_TARGET_TYPE[action] ?? targetType;
 }
@@ -105,6 +106,46 @@ export function buildAuditAfterSummary(
     }
   }
   return summary;
+}
+
+const CATALOG_AUDIT_FIELDS = [
+  "id",
+  "name",
+  "code",
+  "key",
+  "productId",
+  "planId",
+  "planVersionId",
+  "creditPackId",
+  "featureId",
+  "modelId",
+  "provider",
+  "model",
+  "variant",
+  "version",
+  "visibility",
+  "status",
+  "isActive",
+  "publishedAt",
+  "deprecatedAt",
+  "effectiveFrom",
+] as const;
+
+export function buildCatalogAuditSnapshot(row: { id: string }) {
+  const source = row as Record<string, unknown>;
+  const snapshot: Record<string, string | number | boolean | null> = {};
+  for (const key of CATALOG_AUDIT_FIELDS) {
+    const value = source[key];
+    if (value instanceof Date) snapshot[key] = value.toISOString();
+    else if (
+      typeof value === "string" ||
+      typeof value === "number" ||
+      typeof value === "boolean" ||
+      value === null
+    )
+      snapshot[key] = value;
+  }
+  return snapshot;
 }
 
 export interface RawAuditRow {
@@ -347,6 +388,14 @@ export async function enrichAuditLogs(db: Database, rows: RawAuditRow[]) {
       const a = aid ? accountMap.get(aid) : undefined;
       if (a) targetLabel = a.email ?? a.externalRef ?? null;
       if (aid) targetPath = `/admin/accounts/${aid}`;
+    }
+
+    if (row.action === "delete") {
+      const snapshot = row.before as Record<string, unknown> | null;
+      const label =
+        snapshot?.name ?? snapshot?.code ?? snapshot?.key ?? snapshot?.model;
+      if (!targetLabel && typeof label === "string") targetLabel = label;
+      if (snapshot) targetPath = null;
     }
 
     return {

@@ -148,7 +148,11 @@ function getEntitlementKeysForProduct(
   const list = (admin.catalog.entitlementKeys ?? []) as Array<
     Record<string, any>
   >;
-  return list.filter((ek) => ek.productId === product.id);
+  const previous = props.initialData?.entitlements?.[code] ?? {};
+  return list.filter(
+    (ek) =>
+      ek.productId === product.id && (!ek.deprecatedAt || ek.key in previous),
+  );
 }
 
 function getFeatureOptionsForProduct(code: string, currentValue?: string) {

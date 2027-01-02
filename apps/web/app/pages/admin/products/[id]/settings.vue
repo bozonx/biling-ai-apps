@@ -224,10 +224,12 @@ const debtPolicyOptionItems = computed(() => [
 
 const defaultPlanOptionItems = computed(() => [
   { label: t("admin.productDetail.defaultPlanNone"), value: NO_DEFAULT_PLAN },
-  ...productPlans.value.map((p: Record<string, any>) => ({
-    label: `${String(p.name ?? p.code)} (${String(p.code ?? "")})`,
-    value: String(p.id),
-  })),
+  ...productPlans.value
+    .filter((p) => p.visibility !== "archived")
+    .map((p: Record<string, any>) => ({
+      label: `${String(p.name ?? p.code)} (${String(p.code ?? "")})`,
+      value: String(p.id),
+    })),
 ]);
 
 const resolvedDefaultPlanLabel = computed(() => {

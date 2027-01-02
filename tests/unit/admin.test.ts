@@ -204,6 +204,10 @@ test("supports limitPolicy update, entitlementKey CRUD, and resolveTask actions"
   const created: unknown[] = [];
   const tx = {
     limitPolicy: {
+      findUnique: async () => ({
+        isActive: true,
+        id: "019a85e0-2222-7222-8222-222222222222",
+      }),
       update: async (args: unknown) => {
         updated.push(["limitPolicy", args]);
         return { id: "019a85e0-2222-7222-8222-222222222222" };
@@ -216,6 +220,7 @@ test("supports limitPolicy update, entitlementKey CRUD, and resolveTask actions"
       },
     },
     adminTask: {
+      findUniqueOrThrow: async () => ({ kind: "test", status: "open" }),
       update: async (args: unknown) => {
         updated.push(["adminTask", args]);
         return { id: "019a85e0-4444-7444-8444-444444444444" };
@@ -256,7 +261,7 @@ test("supports limitPolicy update, entitlementKey CRUD, and resolveTask actions"
   expect(updated).toHaveLength(2);
 });
 
-test("clears defaultModelId when unassigning or disabling an AI model and blocks identity change when assigned", async () => {
+test("clears defaultModelId on unassignment and blocks disabling a default model", async () => {
   const clearedDefaults: unknown[] = [];
   let usageEventCount = 0;
   const modelId = "019a85e0-5555-7555-8555-555555555555";
@@ -270,7 +275,7 @@ test("clears defaultModelId when unassigning or disabling an AI model and blocks
         variant: "standard",
         kind: "llm",
         status: "active",
-        _count: { priceVersions: 0, holds: 0, products: 1, features: 0 },
+        _count: { priceVersions: 0, holds: 0, products: 1, features: 1 },
       }),
       update: async () => ({ id: modelId }),
     },
@@ -304,17 +309,14 @@ test("clears defaultModelId when unassigning or disabling an AI model and blocks
     }),
   ).rejects.toThrow();
 
-  // Disabling a model clears defaultModelId on referencing features
-  await controller.change("Bearer staff", {
-    action: "updateAiModel",
-    id: modelId,
-    status: "disabled",
-  });
-  expect(clearedDefaults).toHaveLength(1);
-  expect(clearedDefaults[0]).toEqual({
-    where: { defaultModelId: modelId },
-    data: { defaultModelId: null },
-  });
+  await expect(
+    controller.change("Bearer staff", {
+      action: "updateAiModel",
+      id: modelId,
+      status: "disabled",
+    }),
+  ).rejects.toMatchObject({ response: { code: "MODEL_IS_DEFAULT" } });
+  expect(clearedDefaults).toHaveLength(0);
 
   // Unassigning a model from a product clears defaultModelId for that product
   await controller.change("Bearer staff", {
@@ -323,8 +325,8 @@ test("clears defaultModelId when unassigning or disabling an AI model and blocks
     productId,
     modelId,
   });
-  expect(clearedDefaults).toHaveLength(2);
-  expect(clearedDefaults[1]).toEqual({
+  expect(clearedDefaults).toHaveLength(1);
+  expect(clearedDefaults[0]).toEqual({
     where: { productId, defaultModelId: modelId },
     data: { defaultModelId: null },
   });
